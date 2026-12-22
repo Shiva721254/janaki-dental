@@ -433,9 +433,8 @@ async function runSuiteForBrowser(browser, baseDebugPort) {
       actual: `swBefore=[${swBefore.join(',')}], swAfter=[${swActivation.caches.join(',')}], activated=${swActivation.ok}`
     });
 
-    // NEG-01: Automatic user-switch negative test (dentist -> reception WITHOUT explicit lockScreen())
+    // NEG-01a: Successful direct dentist -> receptionist online switching (no manual lockScreen())
     await pcA.eval(`P00App.loginAndSync('dentist1', 'Den1-Synthetic-Pass!')`);
-    // Intentionally omit lockScreen() to prove loginAndSync() clears prior user's clinical key automatically
     await pcA.eval(`P00App.loginAndSync('reception1', 'Rec1-Synthetic-Pass!')`);
     const negRoleLocal = await pcA.eval(`P00App.readPartition('clinical')`);
     const negRoleApiStatus = await pcA.eval(`fetch('/api/v1/clinical/notes/${crypto.randomUUID()}', {
@@ -444,11 +443,59 @@ async function runSuiteForBrowser(browser, baseDebugPort) {
         allergiesStatus: 'None', diagnosis: 'Unauthorized', noteText: 'Should fail', offlineAuthor: 'reception1' })
     }).then(r => r.status)`);
     results.push({
-      id: 'NEG-01',
+      id: 'NEG-01a',
       browser: browser.name,
       pass: !negRoleLocal.ok && negRoleApiStatus === 403,
       status: 'PASS',
-      actual: `direct dentist->reception switch (no manual lock): localClinical=${negRoleLocal.reason}, clinicalApiStatus=${negRoleApiStatus}`
+      actual: `direct dentist->reception online switch: localClinical=${negRoleLocal.reason}, clinicalApiStatus=${negRoleApiStatus}`
+    });
+
+    // NEG-01b: Failed online switching from authenticated dentist (JDC-SEC-003)
+    await pcA.eval(`P00App.loginAndSync('dentist1', 'Den1-Synthetic-Pass!')`);
+    const failedSwitch = await pcA.eval(`P00App.loginAndSync('reception1', 'WRONG-ONLINE-PASS')`);
+    const clinAfterFailedOnline = await pcA.eval(`P00App.readPartition('clinical')`);
+    const apiNoteAfterFailedOnline = await pcA.eval(`fetch('/api/v1/clinical/notes/${crypto.randomUUID()}', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operationId: '${crypto.randomUUID()}', patientId: '00000000-0000-0000-0000-000000000001',
+        allergiesStatus: 'None', diagnosis: 'Stale cookie', noteText: 'Must be 401', offlineAuthor: 'dentist1' })
+    }).then(r => r.status)`);
+    const apiCopyAfterFailedOnline = await pcA.eval(`fetch('/api/v1/offline-copy').then(r => r.status)`);
+    results.push({
+      id: 'NEG-01b',
+      browser: browser.name,
+      pass: !failedSwitch.ok && failedSwitch.status === 401 && !clinAfterFailedOnline.ok &&
+            apiNoteAfterFailedOnline === 401 && apiCopyAfterFailedOnline === 401,
+      status: 'PASS',
+      actual: `failed online switch from dentist: loginStatus=${failedSwitch.status}, localClinical=${clinAfterFailedOnline.reason}, clinicalApi=${apiNoteAfterFailedOnline}, offlineCopyApi=${apiCopyAfterFailedOnline}`
+    });
+
+    // NEG-01c: Direct offline role switching (dentist unlocked -> reception unlockOffline without manual lockScreen())
+    await pcA.eval(`P00App.loginAndSync('dentist1', 'Den1-Synthetic-Pass!')`);
+    await pcA.setOffline(true);
+    const offlineSwitch = await pcA.eval(`P00App.unlockOffline('reception1', 'Rec1-Synthetic-Pass!')`);
+    const clinAfterOfflineSwitch = await pcA.eval(`P00App.readPartition('clinical')`);
+    const recAfterOfflineSwitch = await pcA.eval(`P00App.readPartition('reception')`);
+    results.push({
+      id: 'NEG-01c',
+      browser: browser.name,
+      pass: offlineSwitch.ok && !clinAfterOfflineSwitch.ok && recAfterOfflineSwitch.ok,
+      status: 'PASS',
+      actual: `direct offline dentist->reception switch: opened=[${offlineSwitch.openedParts?.join(',')}], localClinical=${clinAfterOfflineSwitch.reason}, localReceptionOk=${recAfterOfflineSwitch.ok}`
+    });
+
+    // NEG-01d: Failed offline unlocking while previous dentist account was unlocked
+    await pcA.eval(`P00App.unlockOffline('dentist1', 'Den1-Synthetic-Pass!')`);
+    const failedOfflineUnlock = await pcA.eval(`P00App.unlockOffline('reception1', 'WRONG-OFFLINE-PASS')`);
+    const clinAfterFailedOffline = await pcA.eval(`P00App.readPartition('clinical')`);
+    const recAfterFailedOffline = await pcA.eval(`P00App.readPartition('reception')`);
+    await pcA.setOffline(false);
+    await pcA.eval(`P00App.loginAndSync('reception1', 'Rec1-Synthetic-Pass!')`);
+    results.push({
+      id: 'NEG-01d',
+      browser: browser.name,
+      pass: !failedOfflineUnlock.ok && !clinAfterFailedOffline.ok && !recAfterFailedOffline.ok,
+      status: 'PASS',
+      actual: `failed offline unlock from unlocked dentist: reason=${failedOfflineUnlock.reason}, localClinical=${clinAfterFailedOffline.reason}, localReception=${recAfterFailedOffline.reason}`
     });
 
     // NEG-02: Encrypted sync receipts negative test (no plaintext bill number or conflict patient name in IndexedDB)

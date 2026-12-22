@@ -1,8 +1,8 @@
 {
-  "runUtc": "2026-12-22T23:00:10.046Z",
+  "runUtc": "2026-12-22T23:11:38.276Z",
   "summary": {
-    "total": 32,
-    "pass": 24,
+    "total": 38,
+    "pass": 30,
     "partial": 8,
     "fail": 0
   },
@@ -18,7 +18,7 @@
       "browser": "Chrome",
       "pass": true,
       "status": "PARTIAL",
-      "actual": "persistDenied=true (already=false, requested=false), usage=197082B, quota=10738MB (installed-PWA clinic check still required)"
+      "actual": "persistDenied=true (already=false, requested=false), usage=197083B, quota=10738MB (installed-PWA clinic check still required)"
     },
     {
       "id": "OFF-03",
@@ -45,7 +45,7 @@
       "browser": "Chrome",
       "pass": true,
       "status": "PARTIAL",
-      "actual": "simulatedV18Sync=957ms (180ms/1.6Mbps; real Kathmandu link unmeasured), offlineRead=5ms (200 patients, 212 appts, 40 notes), 7-day lock=offline_7_day_lock"
+      "actual": "simulatedV18Sync=968ms (180ms/1.6Mbps; real Kathmandu link unmeasured), offlineRead=5ms (200 patients, 212 appts, 40 notes), 7-day lock=offline_7_day_lock"
     },
     {
       "id": "OFF-07",
@@ -81,11 +81,32 @@
       "actual": "swBefore=[p00-proof-cache-v1], swAfter=[p00-proof-cache-v2], activated=true"
     },
     {
-      "id": "NEG-01",
+      "id": "NEG-01a",
       "browser": "Chrome",
       "pass": true,
       "status": "PASS",
-      "actual": "direct dentist->reception switch (no manual lock): localClinical=part_not_unlocked, clinicalApiStatus=403"
+      "actual": "direct dentist->reception online switch: localClinical=part_not_unlocked, clinicalApiStatus=403"
+    },
+    {
+      "id": "NEG-01b",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "failed online switch from dentist: loginStatus=401, localClinical=part_not_unlocked, clinicalApi=401, offlineCopyApi=401"
+    },
+    {
+      "id": "NEG-01c",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "direct offline dentist->reception switch: opened=[reception], localClinical=part_not_unlocked, localReceptionOk=true"
+    },
+    {
+      "id": "NEG-01d",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "failed offline unlock from unlocked dentist: reason=invalid_secret_or_no_lock, localClinical=part_not_unlocked, localReception=part_not_unlocked"
     },
     {
       "id": "NEG-02",
@@ -153,7 +174,7 @@
       "browser": "Edge",
       "pass": true,
       "status": "PARTIAL",
-      "actual": "simulatedV18Sync=999ms (180ms/1.6Mbps; real Kathmandu link unmeasured), offlineRead=5ms (200 patients, 218 appts, 41 notes), 7-day lock=offline_7_day_lock"
+      "actual": "simulatedV18Sync=978ms (180ms/1.6Mbps; real Kathmandu link unmeasured), offlineRead=5ms (200 patients, 218 appts, 41 notes), 7-day lock=offline_7_day_lock"
     },
     {
       "id": "OFF-07",
@@ -189,11 +210,32 @@
       "actual": "swBefore=[p00-proof-cache-v1], swAfter=[p00-proof-cache-v2], activated=true"
     },
     {
-      "id": "NEG-01",
+      "id": "NEG-01a",
       "browser": "Edge",
       "pass": true,
       "status": "PASS",
-      "actual": "direct dentist->reception switch (no manual lock): localClinical=part_not_unlocked, clinicalApiStatus=403"
+      "actual": "direct dentist->reception online switch: localClinical=part_not_unlocked, clinicalApiStatus=403"
+    },
+    {
+      "id": "NEG-01b",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "failed online switch from dentist: loginStatus=401, localClinical=part_not_unlocked, clinicalApi=401, offlineCopyApi=401"
+    },
+    {
+      "id": "NEG-01c",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "direct offline dentist->reception switch: opened=[reception], localClinical=part_not_unlocked, localReceptionOk=true"
+    },
+    {
+      "id": "NEG-01d",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "failed offline unlock from unlocked dentist: reason=invalid_secret_or_no_lock, localClinical=part_not_unlocked, localReception=part_not_unlocked"
     },
     {
       "id": "NEG-02",

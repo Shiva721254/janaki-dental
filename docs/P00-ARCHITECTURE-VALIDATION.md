@@ -1,7 +1,7 @@
 # P00 — Architecture Validation Work Package
 
 - **Baseline:** JDC-ARCH-001 rev 1.0 (`docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and the 170-page approved project document dated 22 Dec 2026)
-- **Status:** **`P00-R01` accepted (`JDC-REV-002` + explicit owner residual-risk acceptance recorded 22 Dec 2026).** Ready for PR review into `develop` (`feature/p00-r01-remediation` → `develop`); P01 foundation starts after PR review.
+- **Status:** **`P00-R01` + `JDC-SEC-003` complete (`30 PASS, 8 PARTIAL, 0 FAIL` across 38 Chrome/Edge checks; `JDC-REV-003`).** Ready for final PR merge gate into `develop` (`feature/p00-r01-remediation` → `develop`); P01 foundation (`feature/p01-solution-foundation`) starts after merge into `develop`.
 - **Evidence retained:** Non-production proof harness and results retained in `proofs/p00-offline-proof/` (prototype authentication and key recovery are explicitly **non-production**).
 
 ---
@@ -120,7 +120,7 @@ Covers all 7 open questions from p. 161 plus the P00 checklist in `docs/ROADMAP.
 
 ### 4.3 Recorded Proof Evidence (`P00-R01`, Executed 22 Dec 2026)
 
-Executed via isolated disposable **non-production** harness (`proofs/p00-offline-proof/`, `.NET 10` server + Web Crypto `PBKDF2-SHA256` / `AES-GCM-256` + IndexedDB + Service Worker) against **Google Chrome** and **Microsoft Edge** on Windows 11. **Result: 32/32 executed (24 full `PASS`, 8 honest `PARTIAL`, 0 `FAIL`)**; raw log in `proofs/p00-offline-proof/proof-results.json`.
+Executed via isolated disposable **non-production** harness (`proofs/p00-offline-proof/`, `.NET 10` server + Web Crypto `PBKDF2-SHA256` / `AES-GCM-256` + IndexedDB + Service Worker) against **Google Chrome** and **Microsoft Edge** on Windows 11. **Result: `30 PASS, 8 PARTIAL, 0 FAIL (38 executed)`**; raw log in `proofs/p00-offline-proof/proof-results.json`.
 
 > **Non-Production Prototype Disclaimers:**
 > - Prototype cookie authentication (`p00_session`), hardcoded synthetic passwords, and in-memory recovery-key map are **non-production** (not ASP.NET Core Identity, MFA, or KMS).
@@ -141,11 +141,14 @@ Executed via isolated disposable **non-production** harness (`proofs/p00-offline
 | **OFF-09** | In-memory conflict: PC-A `accepted`, PC-B HTTP 409 `conflict` (`Test Patient 004`); 0 silent overwrites | Same: PC-A `accepted`, PC-B HTTP 409 `conflict` (`Test Patient 004`) | **Partial** *(In-Memory Only)* | **In-memory appointment conflicts do NOT prove PostgreSQL 18 `EXCLUDE USING gist` (`btree_gist`) constraints.** Must be proven with real PostgreSQL 18 (Testcontainers) in P01/P03. | Accepted by owner (22 Dec 2026) |
 | **OFF-10** | IndexedDB schema v1 → v2 while 3 ops queued; all 9 stored ops preserved; 3/3 v1 queued ops `accepted` by v2 server | Same: schema v2, preserved=9, 3/3 v1 queued ops `accepted` | **Pass** | Offline clients >30 days old must update before syncing. | Accepted by owner (22 Dec 2026) |
 
-#### Added Negative & Lifecycle Tests (`NEG-01`–`NEG-06`)
+#### Added Negative & Lifecycle Tests (`NEG-01a`–`NEG-01d`, `NEG-02`–`NEG-06`)
 
 | Test ID | Target | Chrome Actual Outcome | Edge Actual Outcome | Result |
 |---|---|---|---|---|
-| **NEG-01** | Automatic user switching (`dentist1` → `reception1` **without** manual `lockScreen()`) | `loginAndSync()` auto-cleared prior keys; local clinical read=`part_not_unlocked`; direct `PUT /api/v1/clinical/notes/*` → HTTP `403` | Same: auto-cleared; local denied; direct clinical API → HTTP `403` | **Pass** |
+| **NEG-01a** | Successful direct online switch (`dentist1` → `reception1`, no manual `lockScreen()`) | `loginAndSync()` auto-cleared prior keys; local clinical=`part_not_unlocked`; `PUT /api/v1/clinical/notes/*` → HTTP `403` | Same: auto-cleared; local denied; clinical API → HTTP `403` | **Pass** |
+| **NEG-01b** | Failed online switch from authenticated `dentist1` (`JDC-SEC-003`) | `POST /api/v1/auth/login` invalidated prior `p00_session` cookie & returned `401`; local clinical=`part_not_unlocked`; `PUT /api/v1/clinical/notes/*` → `401`; `GET /api/v1/offline-copy` → `401` | Same: login `401`, local denied, clinical API `401`, offline-copy API `401` | **Pass** |
+| **NEG-01c** | Direct offline role switch (`dentist1` → `reception1`, no manual `lockScreen()`) | `unlockOffline()` auto-cleared prior keys; opened `[reception]`; local clinical=`part_not_unlocked`; local reception=`ok` | Same: opened `[reception]`, local clinical denied, reception ok | **Pass** |
+| **NEG-01d** | Failed offline unlock while `dentist1` was unlocked | Wrong offline password returned `invalid_secret_or_no_lock`; both `clinical` and `reception` partitions locked (`part_not_unlocked`) | Same: wrong password rejected; both partitions locked (`part_not_unlocked`) | **Pass** |
 | **NEG-02** | Encrypted sync receipts in IndexedDB `outbox` | `plaintextReceiptLeaks=0` (no bill no., conflict name, or balance in raw IDB); `encryptedReceiptPresent=true` | Same: `plaintextReceiptLeaks=0`; `encryptedReceiptPresent=true` | **Pass** |
 | **NEG-03** | Offline storage eviction detection | IndexedDB deleted offline → `evictedDetected=true`, explicit warning returned; online re-sync succeeded | Same: `evictedDetected=true`, warning returned; re-sync succeeded | **Pass** |
 | **NEG-04** | Recovery key authorization negatives | Unauth GET → `401`; `reception1` GET `clinical` → `403`; `reception1` POST `clinical` → `403` | Same: unauth `401`, cross-role GET `403`, cross-role POST `403` | **Pass** |

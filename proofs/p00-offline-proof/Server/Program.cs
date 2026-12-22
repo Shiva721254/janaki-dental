@@ -30,6 +30,8 @@ app.MapPost("/api/v1/admin/sw-version/{version}", (string version) =>
 
 app.MapPost("/api/v1/auth/login", (LoginRequest req, SyntheticStore store, HttpContext ctx) =>
 {
+    // JDC-SEC-003: always invalidate any prior session cookie before authenticating a new login attempt
+    ctx.Response.Cookies.Delete("p00_session", new CookieOptions { Path = "/" });
     var user = store.Authenticate(req.Username, req.Password);
     if (user is null) return Results.Unauthorized();
     ctx.Response.Cookies.Append("p00_session", user.Username, new CookieOptions
