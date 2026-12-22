@@ -2,8 +2,22 @@
 
 - Project: Janaki Dental Clinic Digital Platform
 - Architecture: JDC-ARCH-001 revision 1.0; 12 source ADRs accepted, implementation refinements proposed.
-- Current phase: P00 (not passed).
-- Repository foundation: documentation only; no application, test suite, CI workflow, or deployment created.
-- Next: confirm V16 (role boundaries), V18 (outages and shared devices); run second offline proof with synthetic data; identify operations owner; review evidence before P01.
-- Open: clinic workflows, connectivity from Kathmandu to Europe, hosting budget/provider capability, actual data and device volumes, retention/legal decisions.
-- Release authorization: none. This is not permission to handle real patient data.
+- Current phase: **P00-R01 + `JDC-SEC-003` complete (`JDC-REV-003`); ready for final PR merge gate (`feature/p00-r01-remediation` → `develop`) before starting P01 on `feature/p01-solution-foundation`.**
+- Branch: `feature/p00-r01-remediation` (branched from `develop`; reviewed P00-R01 docs, pinned `SS-STD-001 v1.0`, and non-production proof staged only — ZIP and full PDF excluded).
+- Recorded decisions:
+  - Architectural review `JDC-REV-003`: `JDC-SEC-003` resolved (`POST /api/v1/auth/login` unconditionally deletes prior `p00_session` cookie before authenticating); `P01-IMPLEMENTATION-PLAN.md` approved architecturally (starts on `feature/p01-solution-foundation` from updated `develop` after P00 merge).
+  - Engineering standard: `SS-STD-001 v1.0` adopted and pinned locally in `docs/engineering/` from `Shiva721254/shiva-engineering` commit `5fcd88a646e4b869c2d71b426580175b7aa2eee9` (recorded in `docs/engineering/BASELINE.md`).
+  - Operational owner (OP-01): Shiva (verifying 5 EU managed PostgreSQL 18 + 2nd backup provider criteria for OP-02).
+  - V16 draft defaults: all 5 least-privilege defaults retained pending clinic staff confirmation (2 sources).
+  - Mandatory P01+ security rule: all clinic `/api/*` endpoints must emit `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache`.
+  - Non-production proof harness retained in `proofs/p00-offline-proof/` (documented non-production exclusion in `docs/engineering/BASELINE.md`).
+- Repository foundation: documentation + pinned `SS-STD-001 v1.0` policy snapshot + P00-R01 non-production proof harness; no production `src/`, `tests/`, `deploy/`, or CI workflow created yet.
+- Tests run (`P00-R01` / `JDC-REV-003`, 22–23 Dec 2026):
+  - `dotnet build proofs/p00-offline-proof/Server/P00ProofServer.csproj --nologo` → **0 warnings, 0 errors**.
+  - `node proofs/p00-offline-proof/run-proof.mjs` (Chrome + Edge) → **`30 PASS, 8 PARTIAL, 0 FAIL (38 executed)`** (added `NEG-01a`–`NEG-01d` proving `JDC-SEC-003` server cookie invalidation on failed login and direct/failed offline switching).
+- Owner approvals recorded (22 Dec 2026):
+  - Explicit owner acceptance of documented `P00-R01` residual risks (`OFF-02`, `OFF-03`, `OFF-05`, `OFF-06`, `OFF-09`).
+  - Explicit owner approval to commit `feature/p00-r01-remediation` and push to `origin` for PR into `develop`.
+- Open parallel items (tracked before P02/P03 clinic logic & P07 live data): V16 staff confirmation (2 sources), V18 real Kathmandu-to-EU connectivity/outage/device confirmation (2 sources), OP-02 written EU provider verification (5 PostgreSQL 18 points + 2nd backup provider), installed-PWA persistence check, OS reboot check, and PostgreSQL 18 `btree_gist` Testcontainers verification (planned in P01).
+- Next: review & merge PR `feature/p00-r01-remediation` → `develop`, then begin **P01** foundation (`docs/P01-IMPLEMENTATION-PLAN.md`).
+- Release authorization: none. No production provisioning, deployment, real patient data, or merge to `main`.

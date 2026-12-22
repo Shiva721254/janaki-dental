@@ -1,0 +1,269 @@
+{
+  "runUtc": "2026-12-22T23:11:38.276Z",
+  "summary": {
+    "total": 38,
+    "pass": 30,
+    "partial": 8,
+    "fail": 0
+  },
+  "results": [
+    {
+      "id": "OFF-01",
+      "browser": "Chrome",
+      "pass": true,
+      "actual": "reception clinical read=part_not_unlocked; rawIDB leaks=0; profile disk leaks=0"
+    },
+    {
+      "id": "OFF-02",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PARTIAL",
+      "actual": "persistDenied=true (already=false, requested=false), usage=197083B, quota=10738MB (installed-PWA clinic check still required)"
+    },
+    {
+      "id": "OFF-03",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "jsKeyRefsCleared=true (not guaranteed physical memory zeroization), colleague sync=accepted, audit author=reception1 -> sender=reception2"
+    },
+    {
+      "id": "OFF-04",
+      "browser": "Chrome",
+      "pass": true,
+      "actual": "wrongPass=invalid_secret_or_no_lock, recoveryOk=true, unlockNewPass=true, blockedDeviceStatus=403"
+    },
+    {
+      "id": "OFF-05",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PARTIAL",
+      "actual": "browserKillSurvived=true, syncedAfterRelaunch=accepted (OS reboot not tested)"
+    },
+    {
+      "id": "OFF-06",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PARTIAL",
+      "actual": "simulatedV18Sync=968ms (180ms/1.6Mbps; real Kathmandu link unmeasured), offlineRead=5ms (200 patients, 212 appts, 40 notes), 7-day lock=offline_7_day_lock"
+    },
+    {
+      "id": "OFF-07",
+      "browser": "Chrome",
+      "pass": true,
+      "actual": "note=accepted, bill=JDC-2026-1001, balance=NPR 6000"
+    },
+    {
+      "id": "OFF-08",
+      "browser": "Chrome",
+      "pass": true,
+      "actual": "1st(drop)=pending_retry, 2nd(retry)=accepted, idempotentReplay=true, balance=NPR 6000"
+    },
+    {
+      "id": "OFF-09",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PARTIAL",
+      "actual": "inMemoryConflict: PC-A=accepted, PC-B=conflict (HTTP 409, conflictWith=Test Patient 004; PostgreSQL 18 btree_gist not yet proven)"
+    },
+    {
+      "id": "OFF-10",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "schema v2, preserved=9, 3/3 v1 queued ops accepted by v2=true"
+    },
+    {
+      "id": "NEG-06",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "swBefore=[p00-proof-cache-v1], swAfter=[p00-proof-cache-v2], activated=true"
+    },
+    {
+      "id": "NEG-01a",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "direct dentist->reception online switch: localClinical=part_not_unlocked, clinicalApiStatus=403"
+    },
+    {
+      "id": "NEG-01b",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "failed online switch from dentist: loginStatus=401, localClinical=part_not_unlocked, clinicalApi=401, offlineCopyApi=401"
+    },
+    {
+      "id": "NEG-01c",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "direct offline dentist->reception switch: opened=[reception], localClinical=part_not_unlocked, localReceptionOk=true"
+    },
+    {
+      "id": "NEG-01d",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "failed offline unlock from unlocked dentist: reason=invalid_secret_or_no_lock, localClinical=part_not_unlocked, localReception=part_not_unlocked"
+    },
+    {
+      "id": "NEG-02",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "plaintextReceiptLeaks=0, encryptedReceiptPresent=true"
+    },
+    {
+      "id": "NEG-04",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "unauthGet=401, receptionGetClinical=403, receptionPostClinical=403"
+    },
+    {
+      "id": "NEG-05",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "1st=200 (accepted), tamperedReplay=409 (operation_id_payload_mismatch)"
+    },
+    {
+      "id": "NEG-03",
+      "browser": "Chrome",
+      "pass": true,
+      "status": "PASS",
+      "actual": "evictedDetected=true, warning=\"Offline copy evicted by browser storage; online re-sync required.\", resyncOk=true"
+    },
+    {
+      "id": "OFF-01",
+      "browser": "Edge",
+      "pass": true,
+      "actual": "reception clinical read=part_not_unlocked; rawIDB leaks=0; profile disk leaks=0"
+    },
+    {
+      "id": "OFF-02",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PARTIAL",
+      "actual": "persistDenied=true (already=false, requested=false), usage=200658B, quota=10738MB (installed-PWA clinic check still required)"
+    },
+    {
+      "id": "OFF-03",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "jsKeyRefsCleared=true (not guaranteed physical memory zeroization), colleague sync=accepted, audit author=reception1 -> sender=reception2"
+    },
+    {
+      "id": "OFF-04",
+      "browser": "Edge",
+      "pass": true,
+      "actual": "wrongPass=invalid_secret_or_no_lock, recoveryOk=true, unlockNewPass=true, blockedDeviceStatus=403"
+    },
+    {
+      "id": "OFF-05",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PARTIAL",
+      "actual": "browserKillSurvived=true, syncedAfterRelaunch=accepted (OS reboot not tested)"
+    },
+    {
+      "id": "OFF-06",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PARTIAL",
+      "actual": "simulatedV18Sync=978ms (180ms/1.6Mbps; real Kathmandu link unmeasured), offlineRead=5ms (200 patients, 218 appts, 41 notes), 7-day lock=offline_7_day_lock"
+    },
+    {
+      "id": "OFF-07",
+      "browser": "Edge",
+      "pass": true,
+      "actual": "note=accepted, bill=JDC-2026-1004, balance=NPR 6000"
+    },
+    {
+      "id": "OFF-08",
+      "browser": "Edge",
+      "pass": true,
+      "actual": "1st(drop)=pending_retry, 2nd(retry)=accepted, idempotentReplay=true, balance=NPR 6000"
+    },
+    {
+      "id": "OFF-09",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PARTIAL",
+      "actual": "inMemoryConflict: PC-A=accepted, PC-B=conflict (HTTP 409, conflictWith=Test Patient 004; PostgreSQL 18 btree_gist not yet proven)"
+    },
+    {
+      "id": "OFF-10",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "schema v2, preserved=9, 3/3 v1 queued ops accepted by v2=true"
+    },
+    {
+      "id": "NEG-06",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "swBefore=[p00-proof-cache-v1], swAfter=[p00-proof-cache-v2], activated=true"
+    },
+    {
+      "id": "NEG-01a",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "direct dentist->reception online switch: localClinical=part_not_unlocked, clinicalApiStatus=403"
+    },
+    {
+      "id": "NEG-01b",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "failed online switch from dentist: loginStatus=401, localClinical=part_not_unlocked, clinicalApi=401, offlineCopyApi=401"
+    },
+    {
+      "id": "NEG-01c",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "direct offline dentist->reception switch: opened=[reception], localClinical=part_not_unlocked, localReceptionOk=true"
+    },
+    {
+      "id": "NEG-01d",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "failed offline unlock from unlocked dentist: reason=invalid_secret_or_no_lock, localClinical=part_not_unlocked, localReception=part_not_unlocked"
+    },
+    {
+      "id": "NEG-02",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "plaintextReceiptLeaks=0, encryptedReceiptPresent=true"
+    },
+    {
+      "id": "NEG-04",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "unauthGet=401, receptionGetClinical=403, receptionPostClinical=403"
+    },
+    {
+      "id": "NEG-05",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "1st=200 (accepted), tamperedReplay=409 (operation_id_payload_mismatch)"
+    },
+    {
+      "id": "NEG-03",
+      "browser": "Edge",
+      "pass": true,
+      "status": "PASS",
+      "actual": "evictedDetected=true, warning=\"Offline copy evicted by browser storage; online re-sync required.\", resyncOk=true"
+    }
+  ]
+}
