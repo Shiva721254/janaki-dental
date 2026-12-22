@@ -1,23 +1,25 @@
 # Project state
 
 - Project: Janaki Dental Clinic Digital Platform
-- Architecture: JDC-ARCH-001 revision 1.0; 12 source ADRs accepted, implementation refinements proposed.
-- Current phase: **P00-R01 + `JDC-SEC-003` complete (`JDC-REV-003`); ready for final PR merge gate (`feature/p00-r01-remediation` → `develop`) before starting P01 on `feature/p01-solution-foundation`.**
-- Branch: `feature/p00-r01-remediation` (branched from `develop`; reviewed P00-R01 docs, pinned `SS-STD-001 v1.0`, and non-production proof staged only — ZIP and full PDF excluded).
-- Recorded decisions:
-  - Architectural review `JDC-REV-003`: `JDC-SEC-003` resolved (`POST /api/v1/auth/login` unconditionally deletes prior `p00_session` cookie before authenticating); `P01-IMPLEMENTATION-PLAN.md` approved architecturally (starts on `feature/p01-solution-foundation` from updated `develop` after P00 merge).
-  - Engineering standard: `SS-STD-001 v1.0` adopted and pinned locally in `docs/engineering/` from `Shiva721254/shiva-engineering` commit `5fcd88a646e4b869c2d71b426580175b7aa2eee9` (recorded in `docs/engineering/BASELINE.md`).
-  - Operational owner (OP-01): Shiva (verifying 5 EU managed PostgreSQL 18 + 2nd backup provider criteria for OP-02).
-  - V16 draft defaults: all 5 least-privilege defaults retained pending clinic staff confirmation (2 sources).
-  - Mandatory P01+ security rule: all clinic `/api/*` endpoints must emit `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache`.
-  - Non-production proof harness retained in `proofs/p00-offline-proof/` (documented non-production exclusion in `docs/engineering/BASELINE.md`).
-- Repository foundation: documentation + pinned `SS-STD-001 v1.0` policy snapshot + P00-R01 non-production proof harness; no production `src/`, `tests/`, `deploy/`, or CI workflow created yet.
-- Tests run (`P00-R01` / `JDC-REV-003`, 22–23 Dec 2026):
-  - `dotnet build proofs/p00-offline-proof/Server/P00ProofServer.csproj --nologo` → **0 warnings, 0 errors**.
-  - `node proofs/p00-offline-proof/run-proof.mjs` (Chrome + Edge) → **`30 PASS, 8 PARTIAL, 0 FAIL (38 executed)`** (added `NEG-01a`–`NEG-01d` proving `JDC-SEC-003` server cookie invalidation on failed login and direct/failed offline switching).
-- Owner approvals recorded (22 Dec 2026):
-  - Explicit owner acceptance of documented `P00-R01` residual risks (`OFF-02`, `OFF-03`, `OFF-05`, `OFF-06`, `OFF-09`).
-  - Explicit owner approval to commit `feature/p00-r01-remediation` and push to `origin` for PR into `develop`.
-- Open parallel items (tracked before P02/P03 clinic logic & P07 live data): V16 staff confirmation (2 sources), V18 real Kathmandu-to-EU connectivity/outage/device confirmation (2 sources), OP-02 written EU provider verification (5 PostgreSQL 18 points + 2nd backup provider), installed-PWA persistence check, OS reboot check, and PostgreSQL 18 `btree_gist` Testcontainers verification (planned in P01).
-- Next: review & merge PR `feature/p00-r01-remediation` → `develop`, then begin **P01** foundation (`docs/P01-IMPLEMENTATION-PLAN.md`).
-- Release authorization: none. No production provisioning, deployment, real patient data, or merge to `main`.
+- Architecture: JDC-ARCH-001 revision 1.0; 12 source ADRs accepted; `SS-STD-001 v1.0` (`Shiva721254/shiva-engineering` @ `5fcd88a646e4b869c2d71b426580175b7aa2eee9`) pinned locally in `docs/engineering/`.
+- Current phase: **P01 foundation implemented — stopped at P01 review gate (`feature/p01-solution-foundation` → PR into `develop`).**
+- Branch: `feature/p01-solution-foundation` (branched from merged `develop` @ `16d421c0a4f8127273b0f572a1605a745d908a05`).
+- Completed gates & recorded decisions:
+  - **P00 Accepted (`JDC-REV-004`):** PR #1 (`437d4b54c0fb138a65ffc5dd8cc9c9708da04e24`) merged into `develop` at merge commit `16d421c0a4f8127273b0f572a1605a745d908a05`.
+  - Operational owner (OP-01): Shiva. V16 least-privilege defaults retained pending 2-source staff confirmation.
+  - Mandatory `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache` enforced on all `/api/*` endpoints.
+- P01 deliverables completed (see `docs/P01-VALIDATION.md`):
+  - `.NET 10` modular monolith (`JanakiDental.sln`, 18 projects): `Janaki.Contracts`, `Janaki.Infrastructure`, 6 closed `internal` modules (`Patients`, `Appointments`, `Clinical`, `Billing`, `Catalogue`, `Access`), `Janaki.Clinic.Api`, `Janaki.Clinic.UI`, `Janaki.Clinic.Client` (Blazor WASM PWA), isolated `Janaki.Public.Web` (Razor Pages).
+  - Syntax-aware Roslyn 10-line analyzer (`tools/Janaki.Analyzers`: `SS001`, `SS002`, `SS003`) + 13 golden fixture tests (`SPEC.md`).
+  - PostgreSQL 18 `btree_gist` exclusion constraint + DB role isolation verified via Testcontainers (`postgres:18-alpine`).
+  - Multi-stage Dockerfiles (`deploy/Dockerfile.clinic`, `deploy/Dockerfile.public`), `deploy/docker-compose.yml`, and SHA-pinned GitHub Actions CI (`.github/workflows/ci.yml`, zero auto-deploy).
+- Tests run (P01, 22–23 Dec 2026):
+  - `dotnet build JanakiDental.sln --configuration Release --no-restore` → **0 warnings, 0 errors**.
+  - `dotnet format JanakiDental.sln --verify-no-changes --no-restore` → **Pass**.
+  - `dotnet test JanakiDental.sln --configuration Release --no-build --collect:"XPlat Code Coverage"` → **29/29 Pass** (`13` Analyzer, `5` Architecture, `2` Unit, `9` PostgreSQL 18 & API `no-store` Integration).
+  - `dotnet list JanakiDental.sln package --vulnerable --include-transitive` → **0 vulnerable packages**.
+  - `docker compose config` & `docker build` (`Dockerfile.clinic`, `Dockerfile.public`) → **Pass**.
+- Retained P00 residual risks & parallel obligations (must close before P02/P03 clinic logic & P07 live data):
+  - V16 staff role confirmation (2 sources), V18 real Kathmandu-to-EU connectivity/outage/device measurements (2 sources), OP-02 written EU provider verification (5 PostgreSQL 18 guarantees + 2nd immutable EU backup provider), interactive installed-PWA persistence check (`OFF-02`), and full OS reboot check (`OFF-05`).
+- Next: architect & owner review P01 PR into `develop` (plus GitHub Actions CI run); do not start P02 without formal approval.
+- Release authorization: none. No clinical functionality, real patient data, production credentials, paid hosting, deployment, or merge to `main`.

@@ -1,0 +1,15 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY .editorconfig Directory.Build.props Directory.Packages.props JanakiDental.sln ./
+COPY tools/Janaki.Analyzers/ tools/Janaki.Analyzers/
+COPY src/Janaki.Public.Web/ src/Janaki.Public.Web/
+RUN dotnet restore src/Janaki.Public.Web/Janaki.Public.Web.csproj
+RUN dotnet publish src/Janaki.Public.Web/Janaki.Public.Web.csproj -c Release -o /app/publish --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+USER $APP_UID
+COPY --from=build /app/publish .
+ENV ASPNETCORE_URLS=http://+:8081
+EXPOSE 8081
+ENTRYPOINT ["dotnet", "Janaki.Public.Web.dll"]

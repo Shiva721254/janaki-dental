@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Janaki.Contracts\Janaki.Contracts.csproj" />
+    <ProjectReference Include="..\Janaki.Infrastructure\Janaki.Infrastructure.csproj" />
+    <ProjectReference Include="..\Janaki.Modules.Patients\Janaki.Modules.Patients.csproj" />
+    <ProjectReference Include="..\Janaki.Modules.Appointments\Janaki.Modules.Appointments.csproj" />
+    <ProjectReference Include="..\Janaki.Modules.Clinical\Janaki.Modules.Clinical.csproj" />
+    <ProjectReference Include="..\Janaki.Modules.Billing\Janaki.Modules.Billing.csproj" />
+    <ProjectReference Include="..\Janaki.Modules.Catalogue\Janaki.Modules.Catalogue.csproj" />
+    <ProjectReference Include="..\Janaki.Modules.Access\Janaki.Modules.Access.csproj" />
+  </ItemGroup>
+</Project>

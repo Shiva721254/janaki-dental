@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <!-- Strictly isolated: ZERO references to Janaki.Clinic.*, Janaki.Modules.*, or Janaki.Infrastructure -->
+</Project>

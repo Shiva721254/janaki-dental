@@ -1,0 +1,59 @@
+# Local development & CI verification stack ONLY (no production credentials or deployment).
+services:
+  clinic-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: janaki_clinic_dev
+      POSTGRES_USER: janaki_clinic_dev
+      POSTGRES_PASSWORD: synthetic-dev-only-clinic
+    networks:
+      - clinic-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U janaki_clinic_dev -d janaki_clinic_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  public-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: janaki_public_dev
+      POSTGRES_USER: janaki_public_dev
+      POSTGRES_PASSWORD: synthetic-dev-only-public
+    networks:
+      - public-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U janaki_public_dev -d janaki_public_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  clinic-api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.clinic
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      clinic-db:
+        condition: service_healthy
+    networks:
+      - clinic-net
+
+  public-web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.public
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      public-db:
+        condition: service_healthy
+    networks:
+      - public-net
+
+networks:
+  clinic-net:
+    driver: bridge
+  public-net:
+    driver: bridge
