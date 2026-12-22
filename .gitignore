@@ -424,3 +424,23 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+
+# Janaki: local secrets, generated private data and test artifacts
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+appsettings.Local.json
+appsettings.Production.local.json
+secrets.json
+*.sql.gz
+*.dump
+*.backup
+/local-data/
+/patient-data/
+/backups/
+/test-results/
+/playwright-report/
