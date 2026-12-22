@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.AspNetCore.Mvc;
 using Xunit;
 
 namespace Janaki.Architecture.Tests;
@@ -16,15 +17,14 @@ public sealed class ModuleBoundaryTests
     ];
 
     [Fact]
-    public void ModulesNeverReferenceOtherModulesOrInfrastructure()
+    public void ModulesNeverReferenceOtherModulesOrInfrastructureDirectlyOrTransitively()
     {
+        string[] forbidden = ["Janaki.Modules.", "Janaki.Infrastructure", "Janaki.Clinic.", "Janaki.Public.Web", "Npgsql"];
         foreach (var module in ModuleAssemblies)
         {
-            var refs = GetReferencedNames(module);
-            Assert.DoesNotContain(refs, r => r.StartsWith("Janaki.Modules.", StringComparison.Ordinal));
-            Assert.DoesNotContain(refs, r => r == "Janaki.Infrastructure");
-            Assert.DoesNotContain(refs, r => r.StartsWith("Janaki.Clinic.", StringComparison.Ordinal));
-            Assert.DoesNotContain(refs, r => r == "Janaki.Public.Web");
+            var closure = CollectTransitiveJanakiAndDbRefs(module);
+            var violations = FindViolations(closure, forbidden, module.GetName().Name!);
+            Assert.Empty(violations);
         }
     }
 
@@ -33,43 +33,106 @@ public sealed class ModuleBoundaryTests
     {
         foreach (var module in ModuleAssemblies)
         {
-            var exported = module.GetExportedTypes();
-            var forbidden = exported.Where(IsForbiddenPublicType).ToList();
+            var forbidden = module.GetExportedTypes().Where(IsForbiddenPublicType).ToList();
             Assert.Empty(forbidden);
         }
     }
 
     [Fact]
-    public void PublicWebsiteNeverReferencesClinicModulesOrInfrastructure()
+    public void PublicWebsiteNeverReferencesClinicModulesOrInfrastructureDirectlyOrTransitively()
     {
-        var refs = GetReferencedNames(typeof(Janaki.Public.Web.Program).Assembly);
-        Assert.DoesNotContain(refs, r => r.StartsWith("Janaki.Modules.", StringComparison.Ordinal));
-        Assert.DoesNotContain(refs, r => r.StartsWith("Janaki.Clinic.", StringComparison.Ordinal));
-        Assert.DoesNotContain(refs, r => r == "Janaki.Infrastructure");
+        var closure = CollectTransitiveJanakiAndDbRefs(typeof(Janaki.Public.Web.Program).Assembly);
+        string[] forbidden = ["Janaki.Modules.", "Janaki.Clinic.", "Janaki.Infrastructure", "Janaki.Contracts"];
+        Assert.Empty(FindViolations(closure, forbidden, "Janaki.Public.Web"));
     }
 
     [Fact]
-    public void BlazorClientNeverReferencesServerApiModulesOrDatabaseDrivers()
+    public void BlazorClientNeverReferencesServerApiModulesOrDatabaseDriversDirectlyOrTransitively()
     {
-        var refs = GetReferencedNames(typeof(Janaki.Clinic.Client.Program).Assembly);
-        Assert.DoesNotContain(refs, r => r.StartsWith("Janaki.Modules.", StringComparison.Ordinal));
-        Assert.DoesNotContain(refs, r => r == "Janaki.Clinic.Api");
-        Assert.DoesNotContain(refs, r => r == "Janaki.Infrastructure");
-        Assert.DoesNotContain(refs, r => r == "Npgsql");
+        var closure = CollectTransitiveJanakiAndDbRefs(typeof(Janaki.Clinic.Client.Program).Assembly);
+        string[] forbidden = ["Janaki.Modules.", "Janaki.Clinic.Api", "Janaki.Infrastructure", "Npgsql"];
+        Assert.Empty(FindViolations(closure, forbidden, "Janaki.Clinic.Client"));
     }
 
     [Fact]
     public void ContractsAssemblyHasZeroFrameworkOrDatabaseDependencies()
     {
-        var refs = GetReferencedNames(typeof(Janaki.Contracts.IClinicClock).Assembly);
-        Assert.DoesNotContain(refs, r => r.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal));
-        Assert.DoesNotContain(refs, r => r == "Npgsql");
+        var closure = CollectTransitiveJanakiAndDbRefs(typeof(Janaki.Contracts.IClinicClock).Assembly);
+        string[] forbidden = ["Microsoft.AspNetCore", "Npgsql"];
+        Assert.Empty(FindViolations(closure, forbidden, "Janaki.Contracts"));
     }
 
-    private static string[] GetReferencedNames(Assembly assembly) =>
-        assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
+    [Fact]
+    public void ClinicApiControllersDependOnlyOnServiceInterfacesNotRepositoriesOrDatabase()
+    {
+        var controllers = typeof(Janaki.Clinic.Api.Program).Assembly
+            .GetTypes()
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract);
+        foreach (var controller in controllers)
+        {
+            var violations = FindForbiddenControllerDependencies(controller);
+            Assert.Empty(violations);
+        }
+    }
+
+    [Fact]
+    public void NegativeFixtureDetectsForbiddenModuleAndControllerViolations()
+    {
+        string[] badModuleRefs = ["Janaki.Contracts", "Janaki.Modules.Clinical", "Npgsql"];
+        string[] forbidden = ["Janaki.Modules.", "Npgsql"];
+        Assert.Equal(2, FindViolations(badModuleRefs, forbidden, "Janaki.Modules.Billing").Count);
+        var badControllerViolations = FindForbiddenControllerDependencies(typeof(ForbiddenSampleController));
+        Assert.Single(badControllerViolations);
+    }
+
+    private static HashSet<string> CollectTransitiveJanakiAndDbRefs(Assembly root)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var queue = new Queue<Assembly>();
+        queue.Enqueue(root);
+        while (queue.Count > 0)
+        {
+            EnqueueDirectRefs(queue.Dequeue(), visited, queue);
+        }
+        return visited;
+    }
+
+    private static void EnqueueDirectRefs(Assembly current, HashSet<string> visited, Queue<Assembly> queue)
+    {
+        foreach (var refName in current.GetReferencedAssemblies())
+        {
+            var name = refName.Name ?? string.Empty;
+            if (!visited.Add(name) || !name.StartsWith("Janaki.", StringComparison.Ordinal)) continue;
+            TryEnqueueLoadedAssembly(refName, queue);
+        }
+    }
+
+    private static void TryEnqueueLoadedAssembly(AssemblyName refName, Queue<Assembly> queue)
+    {
+        try { queue.Enqueue(Assembly.Load(refName)); }
+        catch { /* non-loadable reference already recorded by name */ }
+    }
+
+    private static List<string> FindViolations(
+        IEnumerable<string> refs, string[] forbiddenPrefixes, string selfName) =>
+        refs.Where(r => r != selfName && forbiddenPrefixes.Any(p => r.StartsWith(p, StringComparison.Ordinal)))
+            .ToList();
+
+    private static List<string> FindForbiddenControllerDependencies(Type controllerType) =>
+        controllerType.GetConstructors()
+            .SelectMany(c => c.GetParameters())
+            .Select(p => p.ParameterType.FullName ?? p.ParameterType.Name)
+            .Where(n => n.Contains("Repository", StringComparison.Ordinal) || n.Contains("Npgsql", StringComparison.Ordinal))
+            .ToList();
 
     private static bool IsForbiddenPublicType(Type type) =>
         type.Name.EndsWith("Service", StringComparison.Ordinal) ||
         type.Name.EndsWith("Repository", StringComparison.Ordinal);
+
+    private interface IFakeRepository;
+
+    private sealed class ForbiddenSampleController(IFakeRepository repository) : ControllerBase
+    {
+        public IFakeRepository Repository => repository;
+    }
 }

@@ -43,7 +43,11 @@ public sealed class Program
     {
         app.UseNoStoreApiHeaders();
         app.UseExceptionHandler();
+        app.UseDefaultFiles();
+        app.UseStaticFiles();
         app.MapControllers();
         app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+        app.Map("/api/{**slug}", () => Results.NotFound(new { error = "not_found" }));
+        app.MapFallbackToFile("index.html");
     }
 }

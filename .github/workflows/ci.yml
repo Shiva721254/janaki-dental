@@ -40,8 +40,10 @@ jobs:
           --collect:"XPlat Code Coverage"
           --results-directory ./TestResults
 
-      - name: Check NuGet package vulnerabilities
+      - name: Check NuGet package vulnerabilities (fail-closed)
+        shell: bash
         run: |
+          set -euo pipefail
           VULN=$(dotnet list JanakiDental.sln package --vulnerable --include-transitive)
           echo "$VULN"
           if echo "$VULN" | grep -qiE "High|Critical"; then
@@ -59,6 +61,10 @@ jobs:
         run: |
           docker build -f deploy/Dockerfile.clinic -t janaki-clinic-api:ci .
           docker build -f deploy/Dockerfile.public -t janaki-public-web:ci .
+
+      - name: Run Docker container runtime smoke tests
+        shell: bash
+        run: bash deploy/smoke-test-containers.sh janaki-clinic-api:ci janaki-public-web:ci
 
   secrets-scan:
     runs-on: ubuntu-latest

@@ -2,24 +2,23 @@
 
 - Project: Janaki Dental Clinic Digital Platform
 - Architecture: JDC-ARCH-001 revision 1.0; 12 source ADRs accepted; `SS-STD-001 v1.0` (`Shiva721254/shiva-engineering` @ `5fcd88a646e4b869c2d71b426580175b7aa2eee9`) pinned locally in `docs/engineering/`.
-- Current phase: **P01 foundation implemented — stopped at P01 review gate (`feature/p01-solution-foundation` → PR into `develop`).**
+- Current phase: **`P01-R01` remediation complete (`JDC-REV-005`) — stopped at P01 review gate (PR #2 `feature/p01-solution-foundation` → `develop`).**
 - Branch: `feature/p01-solution-foundation` (branched from merged `develop` @ `16d421c0a4f8127273b0f572a1605a745d908a05`).
 - Completed gates & recorded decisions:
-  - **P00 Accepted (`JDC-REV-004`):** PR #1 (`437d4b54c0fb138a65ffc5dd8cc9c9708da04e24`) merged into `develop` at merge commit `16d421c0a4f8127273b0f572a1605a745d908a05`.
-  - Operational owner (OP-01): Shiva. V16 least-privilege defaults retained pending 2-source staff confirmation.
-  - Mandatory `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache` enforced on all `/api/*` endpoints.
-- P01 deliverables completed (see `docs/P01-VALIDATION.md`):
-  - `.NET 10` modular monolith (`JanakiDental.sln`, 18 projects): `Janaki.Contracts`, `Janaki.Infrastructure`, 6 closed `internal` modules (`Patients`, `Appointments`, `Clinical`, `Billing`, `Catalogue`, `Access`), `Janaki.Clinic.Api`, `Janaki.Clinic.UI`, `Janaki.Clinic.Client` (Blazor WASM PWA), isolated `Janaki.Public.Web` (Razor Pages).
-  - Syntax-aware Roslyn 10-line analyzer (`tools/Janaki.Analyzers`: `SS001`, `SS002`, `SS003`) + 13 golden fixture tests (`SPEC.md`).
-  - PostgreSQL 18 `btree_gist` exclusion constraint + DB role isolation verified via Testcontainers (`postgres:18-alpine`).
-  - Multi-stage Dockerfiles (`deploy/Dockerfile.clinic`, `deploy/Dockerfile.public`), `deploy/docker-compose.yml`, and SHA-pinned GitHub Actions CI (`.github/workflows/ci.yml`, zero auto-deploy).
-- Tests run (P01, 22–23 Dec 2026):
+  - **P00 Accepted (`JDC-REV-004`):** PR #1 (`437d4b54c0fb138a65ffc5dd8cc9c9708da04e24`) merged into `develop` @ `16d421c0a4f8127273b0f572a1605a745d908a05`.
+  - **`P01-R01` (`JDC-REV-005`) remediations completed:**
+    - `JDC-P01-001`: Complete clinic Docker image (`Janaki.Clinic.Api` + Blazor WASM `wwwroot`) verified by 7 live container runtime smoke tests (`deploy/smoke-test-containers.sh`).
+    - `JDC-P01-002`: All 6 PostgreSQL 18 schemas provisioned; separated `janaki_migrator`, `janaki_clinic_app`, and `janaki_public_app` roles + separate `janaki_public` DB verified (`42501` DDL & cross-DB denials + 5 `btree_gist` tests).
+    - `JDC-P01-003`: Hardened Roslyn 10-line analyzer (operators/indexers/expression lambdas, multiline statement-packing detection, anti-evasion generated-file filter, self-validation on `tools/Janaki.Analyzers/`).
+    - `JDC-P01-004`: Transitive architecture boundary checks, thin-controller checks, negative architecture fixtures, fail-closed vulnerability gate, and Docker runtime smoke tests wired into `.github/workflows/ci.yml`.
+  - **P02 plan authored:** `docs/P02-IMPLEMENTATION-PLAN.md` submitted for separate approval (zero P02 implementation started).
+- Tests run (`P01-R01`, 22–23 Dec 2026):
   - `dotnet build JanakiDental.sln --configuration Release --no-restore` → **0 warnings, 0 errors**.
   - `dotnet format JanakiDental.sln --verify-no-changes --no-restore` → **Pass**.
-  - `dotnet test JanakiDental.sln --configuration Release --no-build --collect:"XPlat Code Coverage"` → **29/29 Pass** (`13` Analyzer, `5` Architecture, `2` Unit, `9` PostgreSQL 18 & API `no-store` Integration).
+  - `dotnet test JanakiDental.sln --configuration Release --no-build --collect:"XPlat Code Coverage"` → **40/40 Pass** (`19` Analyzer, `7` Architecture, `2` Unit, `12` PostgreSQL 18 & API `no-store` Integration).
   - `dotnet list JanakiDental.sln package --vulnerable --include-transitive` → **0 vulnerable packages**.
-  - `docker compose config` & `docker build` (`Dockerfile.clinic`, `Dockerfile.public`) → **Pass**.
-- Retained P00 residual risks & parallel obligations (must close before P02/P03 clinic logic & P07 live data):
-  - V16 staff role confirmation (2 sources), V18 real Kathmandu-to-EU connectivity/outage/device measurements (2 sources), OP-02 written EU provider verification (5 PostgreSQL 18 guarantees + 2nd immutable EU backup provider), interactive installed-PWA persistence check (`OFF-02`), and full OS reboot check (`OFF-05`).
-- Next: architect & owner review P01 PR into `develop` (plus GitHub Actions CI run); do not start P02 without formal approval.
+  - Docker builds + 7 live container runtime smoke tests → **7/7 Pass**.
+- Retained P00 residual risks & parallel obligations (tracked before P02/P03 clinic logic & P07 live data):
+  - V16 staff role confirmation (2 sources), V18 real Kathmandu-to-EU connectivity/outage/device measurements (2 sources), OP-02 written EU provider verification (5 PostgreSQL 18 guarantees + 2nd immutable EU backup provider), interactive installed-PWA persistence check (`OFF-02`), and OS reboot check (`OFF-05`).
+- Next: architect & owner review PR #2 (`P01-R01`) and `docs/P02-IMPLEMENTATION-PLAN.md`; do not merge PR #2 or start P02 without formal approval.
 - Release authorization: none. No clinical functionality, real patient data, production credentials, paid hosting, deployment, or merge to `main`.

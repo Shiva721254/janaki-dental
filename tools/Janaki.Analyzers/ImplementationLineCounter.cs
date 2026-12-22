@@ -16,11 +16,7 @@ internal static class ImplementationLineCounter
         foreach (var token in target.DescendantTokens())
         {
             if (IsStandaloneBrace(token)) continue;
-            var span = token.GetLocation().GetLineSpan();
-            for (var line = span.StartLinePosition.Line; line <= span.EndLinePosition.Line; line++)
-            {
-                lines.Add(line);
-            }
+            AddTokenLines(lines, token);
         }
         return lines.Count;
     }
@@ -35,20 +31,30 @@ internal static class ImplementationLineCounter
         return null;
     }
 
+    private static void AddTokenLines(HashSet<int> lines, SyntaxToken token)
+    {
+        var span = token.GetLocation().GetLineSpan();
+        for (var line = span.StartLinePosition.Line; line <= span.EndLinePosition.Line; line++)
+        {
+            lines.Add(line);
+        }
+    }
+
     private static Location? FindPackedInContainer(SyntaxNode node) => node switch
     {
-        BlockSyntax b => FindDuplicateStartLine(b.Statements),
-        SwitchSectionSyntax s => FindDuplicateStartLine(s.Statements),
+        BlockSyntax b => FindSameLineOverlap(b.Statements),
+        SwitchSectionSyntax s => FindSameLineOverlap(s.Statements),
         _ => null
     };
 
-    private static Location? FindDuplicateStartLine(SyntaxList<StatementSyntax> statements)
+    private static Location? FindSameLineOverlap(SyntaxList<StatementSyntax> statements)
     {
-        var seenLines = new HashSet<int>();
+        var previousEndLine = -1;
         foreach (var stmt in statements)
         {
-            var line = stmt.GetLocation().GetLineSpan().StartLinePosition.Line;
-            if (!seenLines.Add(line)) return stmt.GetLocation();
+            var span = stmt.GetLocation().GetLineSpan();
+            if (span.StartLinePosition.Line <= previousEndLine) return stmt.GetLocation();
+            previousEndLine = span.EndLinePosition.Line;
         }
         return null;
     }
