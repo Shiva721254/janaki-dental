@@ -1,0 +1,2 @@
+# API standards
+Use REST when suitable; resource-oriented URLs, correct methods/status codes and documented behavior. Define request and response DTOs, validate inputs, return consistent safe errors (problem details where appropriate), authenticate and authorize each operation. Document OpenAPI, versioning and compatibility policy where needed. Apply pagination, rate limits and idempotency to operations requiring them. Avoid exposing internal entities, raw exception traces or credentials. Test contract compatibility and negative cases.

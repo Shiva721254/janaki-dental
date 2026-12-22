@@ -1,5 +1,8 @@
 # Claude — project entry point
+@AGENTS.md
 
-Read AGENTS.md and PROJECT_STATE.md first; follow their instructions. Use docs/ARCHITECTURE.md and docs/ROADMAP.md as the compact technical baseline. Open the full approved project document only for relevant requirement or ADR details.
+- **Policy:** `SS-STD-001 v1.0` (source commit `5fcd88a646e4b869c2d71b426580175b7aa2eee9`, pinned locally in `docs/engineering/`)
 
-Current first task: P00 architecture validation, including a synthetic offline proof plan, a requirements traceability matrix, permission assumptions V16 and internet/device assumptions V18, acceptance tests, and named dependencies. Do not begin production implementation without owner approval. Do not provision hosting, deploy, use patient data or access live credentials. Work in focused increments; report evidence and the next step rather than lengthy repeated audits.
+Read `AGENTS.md`, `PROJECT_STATE.md`, `docs/engineering/standards/SS-STD-001-master.md`, and the applicable guide in `docs/engineering/languages/` before making changes. Use `docs/ARCHITECTURE.md` and `docs/ROADMAP.md` as the compact technical baseline. Open the full project document only when exact requirement or ADR wording is needed.
+
+Do not begin production implementation, provision hosting, deploy, merge to `main`, use real patient data, or access live credentials without explicit owner approval. Work in focused increments; minimize redundant context, never verification.
