@@ -36,8 +36,7 @@ internal sealed class PostgresPatientRepository(PostgresClinicTransactionScope s
 
     public async Task<PatientRecord?> FindForBookingAsync(Guid id, CancellationToken ct)
     {
-        await using var cmd = scope.CreateCommand($"SELECT {Columns} FROM patients.patient WHERE patient_id=@id FOR SHARE;");
-        if (cmd.Transaction is null) throw new InvalidOperationException("Booking reference requires a clinic transaction.");
+        await using var cmd = scope.CreateRequiredCommand($"SELECT {Columns} FROM patients.patient WHERE patient_id=@id FOR SHARE;");
         cmd.Parameters.AddWithValue("id", id);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct) ? Map(reader) : null;

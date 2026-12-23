@@ -34,6 +34,12 @@ internal sealed class PostgresClinicTransactionScope(NpgsqlDataSource dataSource
         return result;
     }
 
+    internal NpgsqlCommand CreateRequiredCommand(string sql)
+    {
+        var transaction = _transaction ?? throw new InvalidOperationException("An active clinic transaction is required.");
+        return new NpgsqlCommand(sql, transaction.Connection, transaction);
+    }
+
     internal NpgsqlCommand CreateCommand(string sql) =>
         _transaction is null ? dataSource.CreateCommand(sql) : new NpgsqlCommand(sql, _transaction.Connection, _transaction);
 }

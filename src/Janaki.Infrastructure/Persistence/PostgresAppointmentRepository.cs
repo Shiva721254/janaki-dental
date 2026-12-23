@@ -49,7 +49,7 @@ internal sealed class PostgresAppointmentRepository(PostgresClinicTransactionSco
     public async Task<AppointmentWriteOutcome> TryInsertAsync(AppointmentRecord appointment, CancellationToken ct)
     {
         await AcquireWriteLockAsync(ct);
-        await using var cmd = scope.CreateCommand(InsertSql);
+        await using var cmd = scope.CreateRequiredCommand(InsertSql);
         AddParameters(cmd, appointment);
         return await ExecuteMutationAsync(cmd, ct);
     }
@@ -57,7 +57,7 @@ internal sealed class PostgresAppointmentRepository(PostgresClinicTransactionSco
     public async Task<AppointmentWriteOutcome> TryUpdateAsync(AppointmentRecord appointment, long expectedRowVersion, CancellationToken ct)
     {
         await AcquireWriteLockAsync(ct);
-        await using var cmd = scope.CreateCommand(UpdateSql);
+        await using var cmd = scope.CreateRequiredCommand(UpdateSql);
         AddParameters(cmd, appointment);
         cmd.Parameters.AddWithValue("expected", expectedRowVersion);
         return await ExecuteMutationAsync(cmd, ct);
@@ -66,8 +66,7 @@ internal sealed class PostgresAppointmentRepository(PostgresClinicTransactionSco
     // One transaction-scoped lock orders clinic appointment writes; the exclusion constraint still decides collisions.
     private async Task AcquireWriteLockAsync(CancellationToken ct)
     {
-        await using var cmd = scope.CreateCommand(WriteLockSql);
-        if (cmd.Transaction is null) throw new InvalidOperationException("Appointment mutation requires a clinic transaction.");
+        await using var cmd = scope.CreateRequiredCommand(WriteLockSql);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
