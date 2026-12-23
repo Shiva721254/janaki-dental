@@ -10,7 +10,13 @@ cleanup() {
 trap cleanup EXIT
 cleanup
 
-docker run -d --name p01-smoke-clinic -p 127.0.0.1:18080:8080 "$CLINIC_IMG" >/dev/null
+echo "0. Verifying clinic API fails closed when ClinicDb is missing without explicit test override"
+if docker run --rm "$CLINIC_IMG" >/dev/null 2>&1; then
+  echo "ERROR: clinic API unexpectedly started without ConnectionStrings__ClinicDb"
+  exit 1
+fi
+
+docker run -d --name p01-smoke-clinic -e JANAKI_ALLOW_INMEMORY_STORES=true -p 127.0.0.1:18080:8080 "$CLINIC_IMG" >/dev/null
 docker run -d --name p01-smoke-public -p 127.0.0.1:18081:8081 "$PUBLIC_IMG" >/dev/null
 
 for i in $(seq 1 30); do

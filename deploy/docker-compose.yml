@@ -38,6 +38,9 @@ services:
       dockerfile: deploy/Dockerfile.clinic
     environment:
       ConnectionStrings__ClinicDb: "Host=clinic-db;Database=janaki_clinic_dev;Username=janaki_clinic_app;Password=synthetic-dev-clinic-app"
+      JANAKI_DATA_PROTECTION_KEYS_DIR: "/var/lib/janaki/dpkeys"
+    volumes:
+      - clinic-dpkeys:/var/lib/janaki/dpkeys
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -59,6 +62,9 @@ services:
         condition: service_healthy
     networks:
       - public-net
+
+volumes:
+  clinic-dpkeys:
 
 networks:
   clinic-net:
