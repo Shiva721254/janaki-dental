@@ -27,9 +27,9 @@ public sealed record AppointmentMutationResult(string Outcome, AppointmentDto? A
 
 public enum AppointmentWriteOutcome
 {
-    Applied,
-    VersionConflict,
-    ChairConflict
+    Applied = 1,
+    VersionConflict = 2,
+    ChairConflict = 3
 }
 
 public interface IAppointmentRepository
