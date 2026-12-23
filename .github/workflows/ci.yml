@@ -66,6 +66,10 @@ jobs:
         shell: bash
         run: bash deploy/smoke-test-containers.sh janaki-clinic-api:ci janaki-public-web:ci
 
+      - name: Verify Docker Compose PostgreSQL 18 provisioning & role isolation
+        shell: bash
+        run: bash deploy/verify-compose-db.sh
+
   secrets-scan:
     runs-on: ubuntu-latest
     permissions:
