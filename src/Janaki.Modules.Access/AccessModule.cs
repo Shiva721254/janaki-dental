@@ -1,4 +1,5 @@
 using Janaki.Contracts;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Janaki.Modules.Access;
@@ -38,9 +39,27 @@ public static class AccessModuleExtensions
 {
     public static IServiceCollection AddAccessModule(this IServiceCollection services)
     {
+        RegisterStatusServices(services);
+        RegisterSecurityServices(services);
+        return services;
+    }
+
+    private static void RegisterStatusServices(IServiceCollection services)
+    {
         services.AddScoped<IAccessStatusRepository, AccessStatusRepository>();
         services.AddScoped<IAccessStatusService, AccessStatusService>();
         services.AddScoped<IModuleDescriptor>(sp => sp.GetRequiredService<IAccessStatusService>());
-        return services;
+    }
+
+    private static void RegisterSecurityServices(IServiceCollection services)
+    {
+        services.AddSingleton<IAuthorizationPort, ProvisionalPermissionMatrix>();
+        services.AddSingleton<ITotpCodeProvider, Rfc6238TotpProvider>();
+        services.AddSingleton<ITotpReplayGuard, InMemoryTotpReplayGuard>();
+        services.AddSingleton<IPasswordHasher<StaffAccountRecord>, PasswordHasher<StaffAccountRecord>>();
+        services.AddScoped<IActivityAuditPort, ActivityAuditService>();
+        services.AddScoped<IAccessAuthenticationPort, AccessAuthenticationService>();
+        services.AddScoped<IStaffAccountManagementPort, StaffAccountManagementService>();
+        services.AddScoped<IDeviceRegistryPort, DeviceRegistryService>();
     }
 }

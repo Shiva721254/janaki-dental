@@ -40,6 +40,9 @@ jobs:
           --collect:"XPlat Code Coverage"
           --results-directory ./TestResults
 
+      - name: Enforce >= 80% business/application line coverage (Janaki.Modules.Access)
+        run: python3 deploy/check-coverage-gate.py
+
       - name: Check NuGet package vulnerabilities (fail-closed)
         shell: bash
         run: |

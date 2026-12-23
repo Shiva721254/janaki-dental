@@ -1,0 +1,272 @@
+namespace Janaki.Contracts;
+
+public enum ClinicRole
+{
+    Receptionist = 1,
+    Dentist = 2,
+    DentalAssistant = 3,
+    Administrator = 4,
+    Owner = 5
+}
+
+public static class ClinicPermissions
+{
+    public const string AppointmentsRead = "appointments.read";
+    public const string AppointmentsWrite = "appointments.write";
+    public const string ClinicalRead = "clinical.read";
+    public const string ClinicalWrite = "clinical.write";
+    public const string BillingPaymentWrite = "billing.payment.write";
+    public const string BillingDiscountOrReversal = "billing.discount_or_reversal";
+    public const string AccessAccountsManage = "access.accounts.manage";
+    public const string AccessActivityRead = "access.activity.read";
+    public const string ExportFull = "export.full";
+}
+
+public sealed record StaffAccountRecord(
+    Guid AccountId,
+    string Username,
+    string DisplayName,
+    string PasswordHash,
+    string SecurityStamp,
+    string TotpSecretBase32,
+    bool IsActive,
+    int FailedLoginCount,
+    DateTimeOffset? LockoutEndUtc,
+    IReadOnlyCollection<ClinicRole> Roles);
+
+public sealed record SessionRecord(
+    Guid SessionId,
+    string TokenHash,
+    Guid AccountId,
+    string DeviceId,
+    DateTimeOffset IssuedUtc,
+    DateTimeOffset LastSeenUtc,
+    DateTimeOffset ExpiresUtc,
+    DateTimeOffset? RevokedUtc,
+    DateTimeOffset MfaVerifiedUtc);
+
+public sealed record RegisteredDeviceRecord(
+    string DeviceId,
+    string Label,
+    bool IsSharedWorkstation,
+    bool IsBlocked,
+    DateTimeOffset LastContactUtc);
+
+public sealed record RecoveryCodeRecord(
+    Guid CodeId,
+    Guid AccountId,
+    string CodeHash,
+    DateTimeOffset? UsedUtc);
+
+public sealed record ActivityAuditEntry(
+    Guid ActivityId,
+    DateTimeOffset OccurredUtc,
+    Guid? ActorAccountId,
+    Guid? TransmittingAccountId,
+    string Action,
+    string ResourceType,
+    string ResourceId,
+    string Outcome);
+
+public sealed record CreateStaffAccountRequest(
+    string Username,
+    string DisplayName,
+    string InitialPassword,
+    IReadOnlyCollection<ClinicRole> Roles);
+
+public sealed record CreatedStaffAccountDto(
+    Guid AccountId,
+    string Username,
+    string DisplayName,
+    string TotpSecretBase32,
+    IReadOnlyCollection<string> RecoveryCodes,
+    IReadOnlyCollection<ClinicRole> Roles);
+
+public sealed record StaffAccountSummaryDto(
+    Guid AccountId,
+    string Username,
+    string DisplayName,
+    bool IsActive,
+    IReadOnlyCollection<ClinicRole> Roles,
+    IReadOnlyCollection<string> Permissions);
+
+public sealed record LoginRequest(
+    string Username,
+    string Password,
+    string MfaCode,
+    string DeviceId,
+    bool IsRecoveryCode = false,
+    bool RememberMfa = false);
+
+public sealed record LoginResultDto(
+    bool Succeeded,
+    string? ErrorCode,
+    string? SessionToken,
+    Guid? SessionId,
+    Guid? AccountId,
+    IReadOnlyCollection<ClinicRole> Roles,
+    IReadOnlyCollection<string> Permissions);
+
+public sealed record SessionValidationResult(
+    bool IsValid,
+    string? FailureReason,
+    Guid? SessionId,
+    Guid? AccountId,
+    string? DeviceId,
+    IReadOnlyCollection<ClinicRole> Roles,
+    IReadOnlyCollection<string> Permissions,
+    DateTimeOffset? MfaVerifiedUtc);
+
+public sealed record MfaResetResultDto(
+    Guid AccountId,
+    string TotpSecretBase32,
+    IReadOnlyCollection<string> RecoveryCodes);
+
+public sealed record RegisterDeviceRequest(
+    string DeviceId,
+    string Label,
+    bool IsSharedWorkstation);
+
+public interface IStaffAccountStore
+{
+    Task<StaffAccountRecord?> FindByUsernameAsync(string username, CancellationToken cancellationToken);
+
+    Task<StaffAccountRecord?> FindByIdAsync(Guid accountId, CancellationToken cancellationToken);
+
+    Task CreateAsync(StaffAccountRecord account, CancellationToken cancellationToken);
+
+    Task UpdateAsync(StaffAccountRecord account, CancellationToken cancellationToken);
+
+    Task ReplaceRolesAsync(Guid accountId, IReadOnlyCollection<ClinicRole> roles, CancellationToken cancellationToken);
+
+    Task SaveRecoveryCodesAsync(Guid accountId, IReadOnlyCollection<RecoveryCodeRecord> codes, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<RecoveryCodeRecord>> GetUnusedRecoveryCodesAsync(Guid accountId, CancellationToken cancellationToken);
+
+    Task MarkRecoveryCodeUsedAsync(Guid codeId, DateTimeOffset usedUtc, CancellationToken cancellationToken);
+}
+
+public interface ISessionStore
+{
+    Task CreateAsync(SessionRecord session, CancellationToken cancellationToken);
+
+    Task<SessionRecord?> FindByTokenHashAsync(string tokenHash, CancellationToken cancellationToken);
+
+    Task TouchAsync(Guid sessionId, DateTimeOffset lastSeenUtc, CancellationToken cancellationToken);
+
+    Task RevokeByIdAsync(Guid sessionId, DateTimeOffset revokedUtc, CancellationToken cancellationToken);
+
+    Task RevokeByAccountAsync(Guid accountId, DateTimeOffset revokedUtc, CancellationToken cancellationToken);
+
+    Task RevokeByDeviceAsync(string deviceId, DateTimeOffset revokedUtc, CancellationToken cancellationToken);
+}
+
+public interface IDeviceStore
+{
+    Task<RegisteredDeviceRecord?> FindByIdAsync(string deviceId, CancellationToken cancellationToken);
+
+    Task UpsertAsync(RegisteredDeviceRecord device, CancellationToken cancellationToken);
+
+    Task SetBlockedAsync(string deviceId, bool isBlocked, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<RegisteredDeviceRecord>> ListAsync(CancellationToken cancellationToken);
+}
+
+public interface IActivityAuditStore
+{
+    Task AppendAsync(ActivityAuditEntry entry, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ActivityAuditEntry>> ListRecentAsync(int limit, CancellationToken cancellationToken);
+}
+
+public interface IAuthorizationPort
+{
+    IReadOnlyCollection<string> ResolvePermissions(IReadOnlyCollection<ClinicRole> roles);
+
+    bool HasPermission(IReadOnlyCollection<ClinicRole> roles, string permission);
+}
+
+public interface IActivityAuditPort
+{
+    Task RecordAsync(
+        Guid? actorAccountId,
+        string action,
+        string resourceType,
+        string resourceId,
+        string outcome,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ActivityAuditEntry>> GetRecentAsync(int limit, CancellationToken cancellationToken);
+}
+
+public interface ITotpCodeProvider
+{
+    string GenerateSecretBase32();
+
+    string GenerateCode(string secretBase32, DateTimeOffset utcNow);
+
+    bool ValidateCode(string secretBase32, string code, DateTimeOffset utcNow);
+}
+
+public interface IAccessAuthenticationPort
+{
+    Task<LoginResultDto> LoginAsync(
+        LoginRequest request,
+        string? existingSessionToken,
+        CancellationToken cancellationToken);
+
+    Task LogoutAsync(string? sessionToken, CancellationToken cancellationToken);
+
+    Task<SessionValidationResult> ValidateSessionAsync(
+        string sessionToken,
+        CancellationToken cancellationToken);
+
+    Task<bool> VerifyStepUpMfaAsync(
+        Guid accountId,
+        string mfaCode,
+        CancellationToken cancellationToken);
+}
+
+public interface IStaffAccountManagementPort
+{
+    Task<CreatedStaffAccountDto> CreateAccountAsync(
+        Guid? actorAccountId,
+        CreateStaffAccountRequest request,
+        CancellationToken cancellationToken);
+
+    Task DeactivateAccountAsync(
+        Guid actorAccountId,
+        Guid targetAccountId,
+        CancellationToken cancellationToken);
+
+    Task UpdateRolesAsync(
+        Guid actorAccountId,
+        Guid targetAccountId,
+        IReadOnlyCollection<ClinicRole> roles,
+        string stepUpMfaCode,
+        CancellationToken cancellationToken);
+
+    Task<MfaResetResultDto> ResetMfaAsync(
+        Guid actorAccountId,
+        Guid targetAccountId,
+        CancellationToken cancellationToken);
+
+    Task<StaffAccountSummaryDto?> GetAccountSummaryAsync(
+        Guid accountId,
+        CancellationToken cancellationToken);
+}
+
+public interface IDeviceRegistryPort
+{
+    Task<RegisteredDeviceRecord> RegisterDeviceAsync(
+        Guid? actorAccountId,
+        RegisterDeviceRequest request,
+        CancellationToken cancellationToken);
+
+    Task BlockDeviceAsync(
+        Guid actorAccountId,
+        string deviceId,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<RegisteredDeviceRecord>> ListDevicesAsync(CancellationToken cancellationToken);
+}

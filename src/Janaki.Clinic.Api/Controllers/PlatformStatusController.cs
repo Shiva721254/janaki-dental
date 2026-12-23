@@ -1,9 +1,11 @@
 using Janaki.Clinic.Api.Application;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Janaki.Clinic.Api.Controllers;
 
 [ApiController]
+[AllowAnonymous]
 [Route("api/v1/status")]
 public sealed class PlatformStatusController(IPlatformStatusService statusService) : ControllerBase
 {

@@ -1,4 +1,5 @@
 using Janaki.Clinic.Api.Application;
+using Janaki.Clinic.Api.Security;
 using Janaki.Infrastructure;
 using Janaki.Modules.Access;
 using Janaki.Modules.Appointments;
@@ -14,17 +15,18 @@ public sealed class Program
     public static void Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
-        ConfigureServices(builder.Services);
+        ConfigureServices(builder.Services, builder.Configuration);
         var app = builder.Build();
         ConfigurePipeline(app);
         app.Run();
     }
 
-    private static void ConfigureServices(IServiceCollection services)
+    private static void ConfigureServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddProblemDetails();
-        services.AddControllers();
-        services.AddJanakiInfrastructure();
+        services.AddControllersWithViews();
+        services.AddJanakiInfrastructure(configuration.GetConnectionString("ClinicDb"));
+        services.AddAccessSecurity();
         services.AddScoped<IPlatformStatusService, PlatformStatusService>();
         RegisterClinicModules(services);
     }
@@ -45,9 +47,16 @@ public sealed class Program
         app.UseExceptionHandler();
         app.UseDefaultFiles();
         app.UseStaticFiles();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        MapEndpoints(app);
+    }
+
+    private static void MapEndpoints(WebApplication app)
+    {
         app.MapControllers();
-        app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
-        app.Map("/api/{**slug}", () => Results.NotFound(new { error = "not_found" }));
-        app.MapFallbackToFile("index.html");
+        app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+        app.Map("/api/{**slug}", () => Results.NotFound(new { error = "not_found" })).AllowAnonymous();
+        app.MapFallbackToFile("index.html").AllowAnonymous();
     }
 }

@@ -42,4 +42,11 @@ echo "6. Verifying repeatable / idempotent initialization..."
 $COMPOSE exec -T clinic-db psql -U janaki_migrator -d janaki_clinic_dev -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/01-init-clinic-db.sql >/dev/null
 $COMPOSE exec -T public-db psql -U janaki_public_migrator -d janaki_public_dev -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/01-init-public-db.sql >/dev/null
 
-echo "All Docker Compose PostgreSQL 18 foundation checks PASSED."
+echo "7. Verifying append-only immutability on access.activity for janaki_clinic_app..."
+if $COMPOSE exec -T -e PGPASSWORD=synthetic-dev-clinic-app clinic-db \
+  psql -U janaki_clinic_app -d janaki_clinic_dev -v ON_ERROR_STOP=1 -c "DELETE FROM access.activity;" >/dev/null 2>&1; then
+  echo "ERROR: janaki_clinic_app was unexpectedly allowed to DELETE from access.activity"
+  exit 1
+fi
+
+echo "All Docker Compose PostgreSQL 18 foundation & P02 access checks PASSED."
