@@ -27,7 +27,7 @@ public sealed class PostgreSql18P03SchemaTests : IAsyncLifetime
         await migrator.ApplySqlAsync(ClinicDatabaseFoundationSql.ProvisionSixSchemasSql, CancellationToken.None);
         await migrator.ApplySqlAsync(AppointmentsSchemaMigration.InitialSchemaSql, CancellationToken.None);
         await migrator.ApplySqlAsync(ClinicDatabaseFoundationSql.ProvisionSeparatedRolesSql, CancellationToken.None);
-        await ApplyP03MigrationsAsync(migrator);
+        await P03MigrationFixture.ApplyAsync(migrator);
     }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
@@ -35,7 +35,7 @@ public sealed class PostgreSql18P03SchemaTests : IAsyncLifetime
     [Fact]
     public async Task P03MigrationsAreRepeatableAndProvisionOnlyApprovedTables()
     {
-        await ApplyP03MigrationsAsync(new ClinicDatabaseMigrator(_container.GetConnectionString()));
+        await P03MigrationFixture.ApplyAsync(new ClinicDatabaseMigrator(_container.GetConnectionString()));
         const string sql = """
             SELECT count(*) FROM information_schema.tables
             WHERE (table_schema, table_name) IN (('patients','patient'), ('catalogue','treatment'), ('appointments','appointment'));
@@ -106,26 +106,4 @@ public sealed class PostgreSql18P03SchemaTests : IAsyncLifetime
         Username = "janaki_clinic_app",
         Password = "synthetic-clinic-app-pw"
     }.ConnectionString;
-
-    private static async Task ApplyP03MigrationsAsync(ClinicDatabaseMigrator migrator)
-    {
-        var root = LocateRepoRoot();
-        await ApplyAsync(migrator, root, "Patients", "0003_patients.sql");
-        await ApplyAsync(migrator, root, "Catalogue", "0003_catalogue.sql");
-        await ApplyAsync(migrator, root, "Appointments", "0003_appointments.sql");
-    }
-
-    private static async Task ApplyAsync(ClinicDatabaseMigrator migrator, string root, string module, string file)
-    {
-        var path = Path.Combine(root, "src", $"Janaki.Modules.{module}", "Migrations", file);
-        var sql = await File.ReadAllTextAsync(path);
-        await migrator.ApplySqlAsync(sql, CancellationToken.None);
-    }
-
-    private static string LocateRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "JanakiDental.sln"))) dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-    }
 }

@@ -63,6 +63,8 @@ public static class InfrastructureExtensions
         services.AddScoped<ISessionStore, PostgresSessionStore>();
         services.AddScoped<IDeviceStore, PostgresDeviceStore>();
         services.AddScoped<IActivityAuditStore, PostgresActivityAuditStore>();
+        services.AddScoped<IPatientRepository, PostgresPatientRepository>();
+        services.AddScoped<IPatientAssignmentRepository, PostgresPatientAssignmentRepository>();
     }
 
     private static void RegisterInMemoryAccessStores(IServiceCollection services)
@@ -71,5 +73,8 @@ public static class InfrastructureExtensions
         services.AddSingleton<ISessionStore, InMemorySessionStore>();
         services.AddSingleton<IDeviceStore, InMemoryDeviceStore>();
         services.AddSingleton<IActivityAuditStore, InMemoryActivityAuditStore>();
+        services.AddScoped<IPatientRepository, UnavailableP03Persistence>();
+        services.AddScoped<IPatientAssignmentRepository, UnavailableP03Persistence>();
+        services.AddScoped<IClinicTransactionScope, UnavailableP03Persistence>();
     }
 }
