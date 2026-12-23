@@ -1,0 +1,37 @@
+# P03 WP05 — ES256 receipt interoperability profile
+
+Implementation detail of JDC-REV-011 / JDC-REV-012; not a new production authorization.
+
+## Envelope
+
+The signed receipt is an object containing `payload` and `signature`, both unpadded base64url strings. Decode `payload` to the exact canonical UTF-8 JSON bytes. Decode `signature` to exactly 64 bytes: ECDSA P-256 SHA-256 fixed-field R || S as specified by RFC 7518 §3.4 (https://www.rfc-editor.org/rfc/rfc7518#section-3.4). This is a detached protocol-specific signature over the payload bytes, not a compact JWS or JWT. No DER signature encoding.
+
+The canonical object contains only these keys in ordinal order:
+
+- `actor_account_id` — lowercase hyphenated UUID.
+- `device_id` — exact authenticated device ID, case-sensitive.
+- `key_id` — signing key identifier, 1–64 ASCII letters/digits, dot, underscore or hyphen.
+- `occurred_utc` — UTC ISO-8601 with six fractional digits and Z; normalized to PostgreSQL microsecond precision.
+- `operation_id` — lowercase hyphenated UUID.
+- `outcome` — `accepted` or `conflict`.
+- `server_row_version` — exact positive decimal **string**, or null for a conflict with no current version. Never convert to a JavaScript Number.
+- `sync_receipt_id` — lowercase hyphenated UUID.
+
+The server signs the exact bytes and persists the entire envelope for identical replay; it must not regenerate an ECDSA signature on retry. Do not include receipt private keys or patient fields.
+
+## Client verification contract
+
+Use authenticated keyset distribution (WP05 API pending): `key_id`, `public_jwk` containing EC/P-256 `kty, crv, x, y` (32-byte coordinates), `not_before_utc`, and `expires_utc`. Reject unknown, ambiguous, malformed, not-yet-valid or expired keys. Retain historical public keys during the supported verification window; no private key is distributable.
+
+Decode the payload to bytes, parse the untrusted metadata only to select the key, then verify the exact bytes via WebCrypto ECDSA/SHA-256 (P-256) with the decoded 64-byte signature. Never recreate the UTF-8 JSON via client object serialization. After successful verification, validate all required fields and bind operation ID, original actor account ID and device ID to the local outbox and current authorized identity. Check the key validity window and accepted/conflict outcome before changing outbox state. Keep sealed entries unchanged on any integrity error.
+
+## Server boundary and status
+
+`ISyncReceiptSigner` depends on an opaque `ISyncReceiptKeyProvider` / `ISyncReceiptSigningKey`; the provider signs without exposing private material. The signer validates the public keyset, time window and returned signature against its advertised P-256 public key. Unit tests use ephemeral synthetic keys only.
+
+No default key, production key material, authenticated keyset endpoint, persistent rotation provider or synchronization operation log is configured by this foundation. Integrate with authenticated session/device and atomic idempotent sync in later WP05 increments. Retain production key wrapping and restore drills.
+
+
+## Canonical operation fingerprint
+
+The server constructs a typed, module-normalized operation before hashing. Never accept normalized fields or a claimed hash as authoritative directly from a client. The SHA-256 input is a UTF-8 JSON object with ordinally sorted keys: actor_account_id (UUID), expected_row_version (exact decimal string, zero for create), operation_type (allowlisted by the future coordinator), payload (field names sorted ordinally; exact normalized strings or null), resource_id (UUID). String values are NFC normalized. Module adapters must supply the same phone/name/date/UTC and decimal-scale normalization used by the business mutation. Null and empty strings remain distinct; exact numeric strings must not pass through floating-point conversion. Operation ID and device ID are separately bound by the authorized replay record. The fingerprint alone is not authorization. Store the hash, not the canonical demographic payload, in the sync log; do not log the payload or hash. Replay comparison and atomic logging remain pending.
