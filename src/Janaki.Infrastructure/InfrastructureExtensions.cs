@@ -1,6 +1,7 @@
 using Janaki.Contracts;
 using Janaki.Infrastructure.Http;
 using Janaki.Infrastructure.Persistence;
+using Janaki.Infrastructure.Security;
 using Janaki.Infrastructure.Time;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,20 +13,32 @@ public static class InfrastructureExtensions
 {
     public static IServiceCollection AddJanakiInfrastructure(
         this IServiceCollection services,
-        string? clinicConnectionString = null)
+        string? clinicConnectionString = null,
+        bool allowInMemoryFallback = false)
     {
+        services.AddDataProtection();
+        services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
         services.AddSingleton<IClinicClock, SystemClinicClock>();
-        if (string.IsNullOrWhiteSpace(clinicConnectionString))
-        {
-            RegisterInMemoryAccessStores(services);
-            return services;
-        }
-        RegisterPostgresAccessStores(services, clinicConnectionString);
+        RegisterStores(services, clinicConnectionString, allowInMemoryFallback);
         return services;
     }
 
     public static IApplicationBuilder UseNoStoreApiHeaders(this IApplicationBuilder app) =>
         app.UseMiddleware<NoStoreApiHeadersMiddleware>();
+
+    private static void RegisterStores(IServiceCollection services, string? clinicConnectionString, bool allowInMemoryFallback)
+    {
+        if (!string.IsNullOrWhiteSpace(clinicConnectionString))
+        {
+            RegisterPostgresAccessStores(services, clinicConnectionString);
+            return;
+        }
+        if (!allowInMemoryFallback)
+        {
+            throw new InvalidOperationException("ConnectionStrings:ClinicDb is required when in-memory fallback is disabled.");
+        }
+        RegisterInMemoryAccessStores(services);
+    }
 
     private static void RegisterPostgresAccessStores(IServiceCollection services, string connectionString)
     {

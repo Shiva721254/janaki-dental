@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using Janaki.Contracts;
 
 namespace Janaki.Modules.Access;
@@ -22,39 +23,42 @@ internal sealed class Rfc6238TotpProvider : ITotpCodeProvider
         return ComputeTotp(key, counter);
     }
 
-    public bool ValidateCode(string secretBase32, string code, DateTimeOffset utcNow)
+    public bool TryValidateCode(string secretBase32, string code, DateTimeOffset utcNow, out long matchedStep)
     {
-        if (string.IsNullOrWhiteSpace(code) || code.Length != 6)
-        {
-            return false;
-        }
+        matchedStep = -1;
+        if (string.IsNullOrWhiteSpace(code) || code.Length != 6) return false;
         var key = DecodeBase32(secretBase32);
         var counter = utcNow.ToUnixTimeSeconds() / StepSeconds;
-        return MatchesAnyWindow(key, counter, code);
+        return TryMatchAnyWindow(key, counter, code, out matchedStep);
     }
 
-    private static bool MatchesAnyWindow(byte[] key, long counter, string code)
+    public string BuildOtpAuthUri(string issuer, string username, string secretBase32)
+    {
+        var encIssuer = Uri.EscapeDataString(issuer);
+        var encUser = Uri.EscapeDataString(username);
+        return $"otpauth://totp/{encIssuer}:{encUser}?secret={secretBase32}&issuer={encIssuer}&algorithm=SHA256&digits=6&period={StepSeconds}";
+    }
+
+    private static bool TryMatchAnyWindow(byte[] key, long counter, string code, out long matchedStep)
     {
         for (var offset = -1; offset <= 1; offset++)
         {
-            var expected = ComputeTotp(key, counter + offset);
-            if (CryptographicOperations.FixedTimeEquals(
-                System.Text.Encoding.ASCII.GetBytes(expected),
-                System.Text.Encoding.ASCII.GetBytes(code)))
+            var candidateStep = counter + offset;
+            var expected = ComputeTotp(key, candidateStep);
+            if (CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(code)))
             {
+                matchedStep = candidateStep;
                 return true;
             }
         }
+        matchedStep = -1;
         return false;
     }
 
     private static string ComputeTotp(byte[] key, long counter)
     {
         var counterBytes = BitConverter.GetBytes(counter);
-        if (BitConverter.IsLittleEndian)
-        {
-            Array.Reverse(counterBytes);
-        }
+        if (BitConverter.IsLittleEndian) Array.Reverse(counterBytes);
         var hash = HMACSHA256.HashData(key, counterBytes);
         var offset = hash[^1] & 0x0F;
         var binary = ((hash[offset] & 0x7F) << 24) | (hash[offset + 1] << 16) | (hash[offset + 2] << 8) | hash[offset + 3];

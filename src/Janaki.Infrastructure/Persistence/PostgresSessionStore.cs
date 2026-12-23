@@ -5,24 +5,28 @@ namespace Janaki.Infrastructure.Persistence;
 
 internal sealed class PostgresSessionStore(NpgsqlDataSource dataSource) : ISessionStore
 {
-    public async Task CreateAsync(SessionRecord session, CancellationToken cancellationToken)
+    private const string AtomicInsertSql = """
+        INSERT INTO access.session (session_id, token_hash, account_id, account_security_stamp, device_id, issued_utc, last_seen_utc, expires_utc, revoked_utc, mfa_verified_utc)
+        SELECT @id, @h, @a, @s, @d, @i, @ls, @e, @r, @m
+        FROM access.staff_account
+        WHERE account_id = @a AND is_active = TRUE AND security_stamp = @s;
+        """;
+
+    private const string SelectByHashSql = """
+        SELECT session_id, token_hash, account_id, account_security_stamp, device_id, issued_utc, last_seen_utc, expires_utc, revoked_utc, mfa_verified_utc
+        FROM access.session WHERE token_hash = @h;
+        """;
+
+    public async Task<bool> TryCreateIfAccountValidAsync(SessionRecord session, CancellationToken cancellationToken)
     {
-        const string sql = """
-            INSERT INTO access.session (session_id, token_hash, account_id, device_id, issued_utc, last_seen_utc, expires_utc, revoked_utc, mfa_verified_utc)
-            VALUES (@id, @h, @a, @d, @i, @ls, @e, @r, @m);
-            """;
-        await using var cmd = dataSource.CreateCommand(sql);
+        await using var cmd = dataSource.CreateCommand(AtomicInsertSql);
         AddSessionParams(cmd, session);
-        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
     public async Task<SessionRecord?> FindByTokenHashAsync(string tokenHash, CancellationToken cancellationToken)
     {
-        const string sql = """
-            SELECT session_id, token_hash, account_id, device_id, issued_utc, last_seen_utc, expires_utc, revoked_utc, mfa_verified_utc
-            FROM access.session WHERE token_hash = @h;
-            """;
-        await using var cmd = dataSource.CreateCommand(sql);
+        await using var cmd = dataSource.CreateCommand(SelectByHashSql);
         cmd.Parameters.AddWithValue("h", tokenHash);
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken) ? MapSession(reader) : null;
@@ -58,6 +62,7 @@ internal sealed class PostgresSessionStore(NpgsqlDataSource dataSource) : ISessi
         cmd.Parameters.AddWithValue("id", s.SessionId);
         cmd.Parameters.AddWithValue("h", s.TokenHash);
         cmd.Parameters.AddWithValue("a", s.AccountId);
+        cmd.Parameters.AddWithValue("s", s.AccountSecurityStamp);
         cmd.Parameters.AddWithValue("d", s.DeviceId);
         cmd.Parameters.AddWithValue("i", s.IssuedUtc);
         cmd.Parameters.AddWithValue("ls", s.LastSeenUtc);
@@ -68,9 +73,9 @@ internal sealed class PostgresSessionStore(NpgsqlDataSource dataSource) : ISessi
 
     private static SessionRecord MapSession(NpgsqlDataReader r) =>
         new(
-            r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetString(3),
-            r.GetFieldValue<DateTimeOffset>(4), r.GetFieldValue<DateTimeOffset>(5),
-            r.GetFieldValue<DateTimeOffset>(6),
-            r.IsDBNull(7) ? null : r.GetFieldValue<DateTimeOffset>(7),
-            r.GetFieldValue<DateTimeOffset>(8));
+            r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetString(3), r.GetString(4),
+            r.GetFieldValue<DateTimeOffset>(5), r.GetFieldValue<DateTimeOffset>(6),
+            r.GetFieldValue<DateTimeOffset>(7),
+            r.IsDBNull(8) ? null : r.GetFieldValue<DateTimeOffset>(8),
+            r.GetFieldValue<DateTimeOffset>(9));
 }

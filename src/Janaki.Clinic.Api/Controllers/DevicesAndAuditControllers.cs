@@ -11,18 +11,22 @@ namespace Janaki.Clinic.Api.Controllers;
 public sealed class DevicesController(IDeviceRegistryPort devicePort) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<RegisteredDeviceRecord>>> ListAsync(CancellationToken cancellationToken) =>
+    public async Task<ActionResult<IReadOnlyList<DeviceSummaryDto>>> ListAsync(CancellationToken cancellationToken) =>
         Ok(await devicePort.ListDevicesAsync(cancellationToken));
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<ActionResult<RegisteredDeviceRecord>> RegisterAsync(
+    public async Task<ActionResult<DeviceEnrollmentDto>> RegisterAsync(
         [FromBody] RegisterDeviceRequest request,
         CancellationToken cancellationToken)
     {
-        var actorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var device = await devicePort.RegisterDeviceAsync(actorId, request, cancellationToken);
-        return Created($"/api/v1/access/devices/{device.DeviceId}", device);
+        try
+        {
+            var actorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var device = await devicePort.RegisterDeviceAsync(actorId, request, cancellationToken);
+            return Created($"/api/v1/access/devices/{device.DeviceId}", device);
+        }
+        catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
     }
 
     [HttpPost("{deviceId}/block")]
@@ -32,6 +36,22 @@ public sealed class DevicesController(IDeviceRegistryPort devicePort) : Controll
         var actorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         await devicePort.BlockDeviceAsync(actorId, deviceId, cancellationToken);
         return NoContent();
+    }
+
+    [HttpPost("{deviceId}/reactivate")]
+    [ValidateAntiForgeryToken]
+    public async Task<ActionResult<DeviceEnrollmentDto>> ReactivateAsync(
+        string deviceId,
+        [FromBody] StepUpMfaRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var actorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var result = await devicePort.ReactivateDeviceAsync(actorId, deviceId, request.StepUpMfaCode, cancellationToken);
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException ex) { return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message }); }
     }
 }
 

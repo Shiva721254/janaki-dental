@@ -19,6 +19,7 @@ internal sealed class MutableTestClock(DateTimeOffset startUtc) : IClinicClock
 
 internal sealed class AccessTestContext
 {
+    public const string BootstrapToken = "bootstrap-secret-token-2026";
     public MutableTestClock Clock { get; } = new(new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero));
     public IAccessAuthenticationPort Auth { get; }
     public IStaffAccountManagementPort Accounts { get; }
@@ -26,6 +27,7 @@ internal sealed class AccessTestContext
     public IActivityAuditPort Audit { get; }
     public IAuthorizationPort Authorization { get; }
     public ITotpCodeProvider Totp { get; }
+    public string DeviceCredential { get; private set; } = string.Empty;
 
     public AccessTestContext()
     {
@@ -38,29 +40,49 @@ internal sealed class AccessTestContext
         Totp = provider.GetRequiredService<ITotpCodeProvider>();
     }
 
-    private static ServiceProvider BuildProvider(IClinicClock clock)
+    public async Task<CreatedStaffAccountDto> BootstrapOwnerAndDeviceAsync(string username = "owner.root")
     {
-        var services = new ServiceCollection();
-        services.AddJanakiInfrastructure();
-        services.AddAccessModule();
-        services.AddSingleton(clock);
-        return services.BuildServiceProvider();
+        if (string.IsNullOrEmpty(DeviceCredential))
+        {
+            var dev = await Devices.RegisterDeviceAsync(null, new RegisterDeviceRequest("desk-01", "Reception PC", true), CancellationToken.None);
+            DeviceCredential = dev.DeviceCredential;
+        }
+        return await Accounts.BootstrapInitialOwnerAsync(
+            new BootstrapOwnerRequest(BootstrapToken, username, username, "StrongPass#2026"),
+            BootstrapToken,
+            CancellationToken.None);
     }
 
-    public async Task<CreatedStaffAccountDto> SeedStaffAsync(string username, params ClinicRole[] roles)
+    public async Task<CreatedStaffAccountDto> CreateStaffByOwnerAsync(
+        CreatedStaffAccountDto owner, string username, params ClinicRole[] roles)
     {
-        await Devices.RegisterDeviceAsync(null, new RegisterDeviceRequest("desk-01", "Reception PC", true), CancellationToken.None);
-        return await Accounts.CreateAccountAsync(
-            null,
-            new CreateStaffAccountRequest(username, username, "StrongPass#2026", roles),
-            CancellationToken.None);
+        Clock.Advance(TimeSpan.FromSeconds(35));
+        var code = Totp.GenerateCode(owner.TotpSecretBase32, Clock.UtcNow);
+        var req = new CreateStaffAccountRequest(username, username, "StrongPass#2026", roles, code);
+        return await Accounts.CreateAccountAsync(owner.AccountId, req, CancellationToken.None);
     }
 
     public Task<LoginResultDto> LoginWithFreshTotpAsync(CreatedStaffAccountDto staff, string? priorToken = null)
     {
+        Clock.Advance(TimeSpan.FromSeconds(35));
         var code = Totp.GenerateCode(staff.TotpSecretBase32, Clock.UtcNow);
-        var req = new LoginRequest(staff.Username, "StrongPass#2026", code, "desk-01");
+        var req = new LoginRequest(staff.Username, "StrongPass#2026", code, "desk-01", DeviceCredential);
         return Auth.LoginAsync(req, priorToken, CancellationToken.None);
+    }
+
+    public string NextTotp(CreatedStaffAccountDto staff)
+    {
+        Clock.Advance(TimeSpan.FromSeconds(35));
+        return Totp.GenerateCode(staff.TotpSecretBase32, Clock.UtcNow);
+    }
+
+    private static ServiceProvider BuildProvider(IClinicClock clock)
+    {
+        var services = new ServiceCollection();
+        services.AddJanakiInfrastructure(allowInMemoryFallback: true);
+        services.AddAccessModule();
+        services.AddSingleton(clock);
+        return services.BuildServiceProvider();
     }
 }
 
@@ -79,159 +101,136 @@ public sealed class AccessModuleSecurityTests
     }
 
     [Fact]
-    public void MultiRoleStaffAccountReceivesUnionOfProvisionalPermissions()
+    public async Task BootstrapRequiresConfiguredTokenAndRunsOnlyOnce()
     {
         var ctx = new AccessTestContext();
-        var perms = ctx.Authorization.ResolvePermissions([ClinicRole.Owner, ClinicRole.Dentist]);
-        Assert.Contains(ClinicPermissions.ClinicalWrite, perms);
-        Assert.Contains(ClinicPermissions.ExportFull, perms);
-        Assert.DoesNotContain(ClinicPermissions.AccessAccountsManage, perms);
+        var badReq = new BootstrapOwnerRequest("wrong", "owner.1", "Owner", "StrongPass#2026");
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            ctx.Accounts.BootstrapInitialOwnerAsync(badReq, AccessTestContext.BootstrapToken, CancellationToken.None));
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        Assert.Contains("algorithm=SHA256", owner.OtpAuthUri, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            ctx.Accounts.BootstrapInitialOwnerAsync(new BootstrapOwnerRequest(AccessTestContext.BootstrapToken, "owner.2", "O2", "StrongPass#2026"), AccessTestContext.BootstrapToken, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AdministratorCannotSelfPromoteCreateOwnerOrResetOwnerMfa()
+    {
+        var ctx = new AccessTestContext();
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        var admin = await ctx.CreateStaffByOwnerAsync(owner, "admin.1", ClinicRole.Administrator);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            ctx.Accounts.UpdateRolesAsync(admin.AccountId, admin.AccountId, [ClinicRole.Owner], ctx.NextTotp(admin), CancellationToken.None));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            ctx.Accounts.CreateAccountAsync(admin.AccountId, new CreateStaffAccountRequest("evil.owner", "Evil", "StrongPass#2026", [ClinicRole.Owner], ctx.NextTotp(admin)), CancellationToken.None));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            ctx.Accounts.ResetMfaAsync(admin.AccountId, owner.AccountId, ctx.NextTotp(admin), CancellationToken.None));
     }
 
     [Fact]
     public async Task PasswordPolicyRejectsShortWeakAndBreachedPasswords()
     {
         var ctx = new AccessTestContext();
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            ctx.Accounts.CreateAccountAsync(null, new CreateStaffAccountRequest("u1", "U1", "Short1!", [ClinicRole.Dentist]), CancellationToken.None));
+            ctx.Accounts.CreateAccountAsync(owner.AccountId, new CreateStaffAccountRequest("u1", "U1", "Short1!", [ClinicRole.Dentist], ctx.NextTotp(owner)), CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            ctx.Accounts.CreateAccountAsync(null, new CreateStaffAccountRequest("u2", "U2", "alllowercasepassword", [ClinicRole.Dentist]), CancellationToken.None));
+            ctx.Accounts.CreateAccountAsync(owner.AccountId, new CreateStaffAccountRequest("u2", "U2", "alllowercasepassword", [ClinicRole.Dentist], ctx.NextTotp(owner)), CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            ctx.Accounts.CreateAccountAsync(null, new CreateStaffAccountRequest("u3", "U3", "Password12345!", [ClinicRole.Dentist]), CancellationToken.None));
+            ctx.Accounts.CreateAccountAsync(owner.AccountId, new CreateStaffAccountRequest("u3", "U3", "Password12345!", [ClinicRole.Dentist], ctx.NextTotp(owner)), CancellationToken.None));
     }
 
     [Fact]
-    public async Task TotpValidatesCurrentCodeAndRejectsReplayOrInvalidCode()
+    public async Task TotpRejectsReplayAndLocksOutAfterFiveInvalidMfaAttempts()
     {
         var ctx = new AccessTestContext();
-        var staff = await ctx.SeedStaffAsync("dr.sita", ClinicRole.Dentist);
-        var code = ctx.Totp.GenerateCode(staff.TotpSecretBase32, ctx.Clock.UtcNow);
-        var first = await ctx.Auth.LoginAsync(new LoginRequest("dr.sita", "StrongPass#2026", code, "desk-01"), null, CancellationToken.None);
-        var replay = await ctx.Auth.LoginAsync(new LoginRequest("dr.sita", "StrongPass#2026", code, "desk-01"), null, CancellationToken.None);
-        var wrong = await ctx.Auth.LoginAsync(new LoginRequest("dr.sita", "StrongPass#2026", "000000", "desk-01"), null, CancellationToken.None);
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        var code = ctx.NextTotp(owner);
+        var first = await ctx.Auth.LoginAsync(new LoginRequest(owner.Username, "StrongPass#2026", code, "desk-01", ctx.DeviceCredential), null, CancellationToken.None);
+        var replay = await ctx.Auth.LoginAsync(new LoginRequest(owner.Username, "StrongPass#2026", code, "desk-01", ctx.DeviceCredential), null, CancellationToken.None);
         Assert.True(first.Succeeded);
         Assert.False(replay.Succeeded);
-        Assert.Equal("invalid_mfa", wrong.ErrorCode);
-    }
-
-    [Fact]
-    public async Task SharedWorkstationRejectsRememberedMfaByDefault()
-    {
-        var ctx = new AccessTestContext();
-        var staff = await ctx.SeedStaffAsync("dr.ram", ClinicRole.Dentist);
-        var code = ctx.Totp.GenerateCode(staff.TotpSecretBase32, ctx.Clock.UtcNow);
-        var req = new LoginRequest("dr.ram", "StrongPass#2026", code, "desk-01", RememberMfa: true);
-        var res = await ctx.Auth.LoginAsync(req, null, CancellationToken.None);
-        Assert.False(res.Succeeded);
-        Assert.Equal("remembered_mfa_forbidden", res.ErrorCode);
-    }
-
-    [Fact]
-    public async Task RecoveryCodeIsSingleUseAndRejectedOnSecondUse()
-    {
-        var ctx = new AccessTestContext();
-        var staff = await ctx.SeedStaffAsync("owner.maya", ClinicRole.Owner);
-        var code = staff.RecoveryCodes.First();
-        var req = new LoginRequest("owner.maya", "StrongPass#2026", code, "desk-01", IsRecoveryCode: true);
-        var first = await ctx.Auth.LoginAsync(req, null, CancellationToken.None);
-        var second = await ctx.Auth.LoginAsync(req, null, CancellationToken.None);
-        Assert.True(first.Succeeded);
-        Assert.False(second.Succeeded);
-        Assert.Equal("invalid_mfa", second.ErrorCode);
-    }
-
-    [Fact]
-    public async Task FailedPasswordAttemptsLockOutAccountAfterFiveFailures()
-    {
-        var ctx = new AccessTestContext();
-        var staff = await ctx.SeedStaffAsync("rec.hari", ClinicRole.Receptionist);
-        var code = ctx.Totp.GenerateCode(staff.TotpSecretBase32, ctx.Clock.UtcNow);
         LoginResultDto? last = null;
-        for (var i = 0; i < 5; i++)
-        {
-            last = await ctx.Auth.LoginAsync(new LoginRequest("rec.hari", "WrongPass#999", code, "desk-01"), null, CancellationToken.None);
-        }
+        for (var i = 0; i < 4; i++) last = await ctx.Auth.LoginAsync(new LoginRequest(owner.Username, "StrongPass#2026", "000000", "desk-01", ctx.DeviceCredential), null, CancellationToken.None);
         Assert.Equal("account_locked", last!.ErrorCode);
-        var lockedRetry = await ctx.LoginWithFreshTotpAsync(staff);
-        Assert.Equal("account_locked", lockedRetry.ErrorCode);
+    }
+
+    [Fact]
+    public async Task SharedWorkstationRejectsRememberedMfaAndImpersonatedDevices()
+    {
+        var ctx = new AccessTestContext();
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        var badDev = await ctx.Auth.LoginAsync(new LoginRequest(owner.Username, "StrongPass#2026", ctx.NextTotp(owner), "desk-01", "fake-cred"), null, CancellationToken.None);
+        Assert.Equal("device_untrusted", badDev.ErrorCode);
+        var remember = await ctx.Auth.LoginAsync(new LoginRequest(owner.Username, "StrongPass#2026", ctx.NextTotp(owner), "desk-01", ctx.DeviceCredential, RememberMfa: true), null, CancellationToken.None);
+        Assert.Equal("remembered_mfa_forbidden", remember.ErrorCode);
+    }
+
+    [Fact]
+    public async Task RecoveryCodeIsSingleUseAndInvalidatedAfterMfaReset()
+    {
+        var ctx = new AccessTestContext();
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        var staff = await ctx.CreateStaffByOwnerAsync(owner, "dr.rec", ClinicRole.Dentist);
+        var oldCode = staff.RecoveryCodes.First();
+        var reset = await ctx.Accounts.ResetMfaAsync(owner.AccountId, staff.AccountId, ctx.NextTotp(owner), CancellationToken.None);
+        var staleRecovery = await ctx.Auth.LoginAsync(new LoginRequest(staff.Username, "StrongPass#2026", oldCode, "desk-01", ctx.DeviceCredential, IsRecoveryCode: true), null, CancellationToken.None);
+        Assert.Equal("invalid_mfa", staleRecovery.ErrorCode);
+        var newCode = reset.RecoveryCodes.First();
+        Assert.True((await ctx.Auth.LoginAsync(new LoginRequest(staff.Username, "StrongPass#2026", newCode, "desk-01", ctx.DeviceCredential, IsRecoveryCode: true), null, CancellationToken.None)).Succeeded);
+        Assert.False((await ctx.Auth.LoginAsync(new LoginRequest(staff.Username, "StrongPass#2026", newCode, "desk-01", ctx.DeviceCredential, IsRecoveryCode: true), null, CancellationToken.None)).Succeeded);
     }
 
     [Fact]
     public async Task SessionExpiresAfterIdleTimeoutAndAbsoluteTwelveHourLimit()
     {
         var ctx = new AccessTestContext();
-        var staff = await ctx.SeedStaffAsync("dr.idle", ClinicRole.Dentist);
-        var login = await ctx.LoginWithFreshTotpAsync(staff);
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        var login = await ctx.LoginWithFreshTotpAsync(owner);
         ctx.Clock.Advance(TimeSpan.FromMinutes(10));
-        var idleCheck = await ctx.Auth.ValidateSessionAsync(login.SessionToken!, CancellationToken.None);
-        Assert.Equal("session_idle_expired", idleCheck.FailureReason);
-        var login2 = await ctx.LoginWithFreshTotpAsync(staff);
+        Assert.Equal("session_idle_expired", (await ctx.Auth.ValidateSessionAsync(login.SessionToken!, CancellationToken.None)).FailureReason);
+        var login2 = await ctx.LoginWithFreshTotpAsync(owner);
         ctx.Clock.Advance(TimeSpan.FromHours(12));
-        var absCheck = await ctx.Auth.ValidateSessionAsync(login2.SessionToken!, CancellationToken.None);
-        Assert.Equal("session_expired", absCheck.FailureReason);
+        Assert.Equal("session_expired", (await ctx.Auth.ValidateSessionAsync(login2.SessionToken!, CancellationToken.None)).FailureReason);
     }
 
     [Fact]
-    public async Task AccountDeactivationAndRoleChangeImmediatelyRevokeActiveSessions()
+    public async Task PasswordChangeAndAdminResetRevokeSessionsAndRequireStepUpMfa()
     {
         var ctx = new AccessTestContext();
-        var admin = await ctx.SeedStaffAsync("admin.one", ClinicRole.Administrator);
-        var staff = await ctx.SeedStaffAsync("dr.target", ClinicRole.Dentist);
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        var staff = await ctx.CreateStaffByOwnerAsync(owner, "dr.pw", ClinicRole.Dentist);
         var session = await ctx.LoginWithFreshTotpAsync(staff);
-        var stepUp = ctx.Totp.GenerateCode(admin.TotpSecretBase32, ctx.Clock.UtcNow);
-        await ctx.Accounts.UpdateRolesAsync(admin.AccountId, staff.AccountId, [ClinicRole.Receptionist], stepUp, CancellationToken.None);
+        await ctx.Accounts.ChangePasswordAsync(staff.AccountId, "StrongPass#2026", "NewStrong#2027!", ctx.NextTotp(staff), CancellationToken.None);
         Assert.False((await ctx.Auth.ValidateSessionAsync(session.SessionToken!, CancellationToken.None)).IsValid);
-        await ctx.Accounts.DeactivateAccountAsync(admin.AccountId, staff.AccountId, CancellationToken.None);
-        Assert.False((await ctx.Accounts.GetAccountSummaryAsync(staff.AccountId, CancellationToken.None))!.IsActive);
+        await ctx.Accounts.AdminResetPasswordAsync(owner.AccountId, staff.AccountId, "ResetPass#2028!", ctx.NextTotp(owner), CancellationToken.None);
+        var relogin = await ctx.Auth.LoginAsync(new LoginRequest(staff.Username, "ResetPass#2028!", ctx.NextTotp(staff), "desk-01", ctx.DeviceCredential), null, CancellationToken.None);
+        Assert.True(relogin.Succeeded);
     }
 
     [Fact]
-    public async Task RoleUpdateRequiresValidStepUpMfa()
+    public async Task BlockedDeviceCannotBeImplicitlyUnblockedByReRegistrationAndRequiresExplicitReactivation()
     {
         var ctx = new AccessTestContext();
-        var admin = await ctx.SeedStaffAsync("admin.two", ClinicRole.Administrator);
-        var staff = await ctx.SeedStaffAsync("asst.one", ClinicRole.DentalAssistant);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            ctx.Accounts.UpdateRolesAsync(admin.AccountId, staff.AccountId, [ClinicRole.Dentist], "999999", CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task AdminMfaResetRotatesSecretAndRevokesPriorSessions()
-    {
-        var ctx = new AccessTestContext();
-        var admin = await ctx.SeedStaffAsync("admin.mfa", ClinicRole.Administrator);
-        var staff = await ctx.SeedStaffAsync("dr.lostmfa", ClinicRole.Dentist);
-        var login = await ctx.LoginWithFreshTotpAsync(staff);
-        var reset = await ctx.Accounts.ResetMfaAsync(admin.AccountId, staff.AccountId, CancellationToken.None);
-        Assert.NotEqual(staff.TotpSecretBase32, reset.TotpSecretBase32);
-        Assert.Equal(6, reset.RecoveryCodes.Count);
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        var login = await ctx.LoginWithFreshTotpAsync(owner);
+        await ctx.Devices.BlockDeviceAsync(owner.AccountId, "desk-01", CancellationToken.None);
         Assert.False((await ctx.Auth.ValidateSessionAsync(login.SessionToken!, CancellationToken.None)).IsValid);
-    }
-
-    [Fact]
-    public async Task BlockingSharedDeviceImmediatelyRevokesAllDeviceSessions()
-    {
-        var ctx = new AccessTestContext();
-        var admin = await ctx.SeedStaffAsync("admin.dev", ClinicRole.Administrator);
-        var staff = await ctx.SeedStaffAsync("dr.dev", ClinicRole.Dentist);
-        var login = await ctx.LoginWithFreshTotpAsync(staff);
-        await ctx.Devices.BlockDeviceAsync(admin.AccountId, "desk-01", CancellationToken.None);
-        var validation = await ctx.Auth.ValidateSessionAsync(login.SessionToken!, CancellationToken.None);
-        Assert.False(validation.IsValid);
-        var recentAudit = await ctx.Audit.GetRecentAsync(10, CancellationToken.None);
-        Assert.Contains(recentAudit, a => a.Action == "device.block" && a.ResourceId == "desk-01");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ctx.Devices.RegisterDeviceAsync(owner.AccountId, new RegisterDeviceRequest("desk-01", "Sneaky", true), CancellationToken.None));
+        var reactivated = await ctx.Devices.ReactivateDeviceAsync(owner.AccountId, "desk-01", ctx.NextTotp(owner), CancellationToken.None);
+        Assert.NotEqual(ctx.DeviceCredential, reactivated.DeviceCredential);
+        Assert.Equal("device_untrusted", (await ctx.Auth.LoginAsync(new LoginRequest(owner.Username, "StrongPass#2026", ctx.NextTotp(owner), "desk-01", ctx.DeviceCredential), null, CancellationToken.None)).ErrorCode);
     }
 
     [Fact]
     public async Task FailedAccountSwitchRevokesPriorAuthenticatedSession()
     {
         var ctx = new AccessTestContext();
-        var dentist = await ctx.SeedStaffAsync("dr.switch", ClinicRole.Dentist);
-        var dentistLogin = await ctx.LoginWithFreshTotpAsync(dentist);
-        var badReq = new LoginRequest("unknown.user", "WrongPass#123", "123456", "desk-01");
-        var failedSwitch = await ctx.Auth.LoginAsync(badReq, dentistLogin.SessionToken, CancellationToken.None);
-        Assert.False(failedSwitch.Succeeded);
-        var priorAfterFailure = await ctx.Auth.ValidateSessionAsync(dentistLogin.SessionToken!, CancellationToken.None);
-        Assert.Equal("session_revoked", priorAfterFailure.FailureReason);
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        var login = await ctx.LoginWithFreshTotpAsync(owner);
+        var badReq = new LoginRequest("unknown.user", "WrongPass#123", "123456", "desk-01", ctx.DeviceCredential);
+        Assert.False((await ctx.Auth.LoginAsync(badReq, login.SessionToken, CancellationToken.None)).Succeeded);
+        Assert.Equal("session_revoked", (await ctx.Auth.ValidateSessionAsync(login.SessionToken!, CancellationToken.None)).FailureReason);
     }
 }

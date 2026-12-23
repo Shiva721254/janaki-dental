@@ -1,11 +1,18 @@
 using System.Net;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace Janaki.Integration.Tests;
 
-public sealed class ApiSecurityHeadersTests(WebApplicationFactory<Janaki.Clinic.Api.Program> factory)
-    : IClassFixture<WebApplicationFactory<Janaki.Clinic.Api.Program>>
+public sealed class TestingClinicApiFactory : WebApplicationFactory<Janaki.Clinic.Api.Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+        builder.UseEnvironment("Testing");
+}
+
+public sealed class ApiSecurityHeadersTests(TestingClinicApiFactory factory)
+    : IClassFixture<TestingClinicApiFactory>
 {
     [Fact]
     public async Task ApiStatusEndpointReturns200WithMandatoryNoStoreHeaders()
@@ -23,6 +30,14 @@ public sealed class ApiSecurityHeadersTests(WebApplicationFactory<Janaki.Clinic.
         var response = await client.GetAsync("/api/v1/does-not-exist");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         AssertNoStoreHeaders(response);
+    }
+
+    [Fact]
+    public void ProductionEnvironmentWithoutClinicDbConnectionStringFailsClosed()
+    {
+        using var prodFactory = new WebApplicationFactory<Janaki.Clinic.Api.Program>()
+            .WithWebHostBuilder(b => b.UseEnvironment("Production"));
+        Assert.Throws<InvalidOperationException>(() => prodFactory.CreateClient());
     }
 
     [Fact]

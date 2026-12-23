@@ -55,7 +55,6 @@ public static class AccessModuleExtensions
     {
         services.AddSingleton<IAuthorizationPort, ProvisionalPermissionMatrix>();
         services.AddSingleton<ITotpCodeProvider, Rfc6238TotpProvider>();
-        services.AddSingleton<ITotpReplayGuard, InMemoryTotpReplayGuard>();
         services.AddSingleton<IPasswordHasher<StaffAccountRecord>, PasswordHasher<StaffAccountRecord>>();
         services.AddScoped<IActivityAuditPort, ActivityAuditService>();
         services.AddScoped<IAccessAuthenticationPort, AccessAuthenticationService>();

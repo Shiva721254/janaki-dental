@@ -15,17 +15,22 @@ public sealed class Program
     public static void Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
-        ConfigureServices(builder.Services, builder.Configuration);
+        ConfigureServices(builder.Services, builder.Configuration, builder.Environment);
         var app = builder.Build();
         ConfigurePipeline(app);
         app.Run();
     }
 
-    private static void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+    private static void ConfigureServices(
+        IServiceCollection services,
+        ConfigurationManager configuration,
+        IWebHostEnvironment environment)
     {
         services.AddProblemDetails();
         services.AddControllersWithViews();
-        services.AddJanakiInfrastructure(configuration.GetConnectionString("ClinicDb"));
+        var allowInMemory = environment.IsEnvironment("Testing")
+            || string.Equals(configuration["JANAKI_ALLOW_INMEMORY_STORES"], "true", StringComparison.OrdinalIgnoreCase);
+        services.AddJanakiInfrastructure(configuration.GetConnectionString("ClinicDb"), allowInMemory);
         services.AddAccessSecurity();
         services.AddScoped<IPlatformStatusService, PlatformStatusService>();
         RegisterClinicModules(services);

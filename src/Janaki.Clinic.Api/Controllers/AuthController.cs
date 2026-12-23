@@ -19,12 +19,18 @@ public sealed record LoginResponseDto(
     IReadOnlyCollection<ClinicRole> Roles,
     IReadOnlyCollection<string> Permissions);
 
+public sealed record ChangePasswordRequest(
+    string CurrentPassword,
+    string NewPassword,
+    string StepUpMfaCode);
+
 [ApiController]
 [Route("api/v1/auth")]
 public sealed class AuthController(
     IAccessAuthenticationPort authenticationPort,
     IStaffAccountManagementPort accountPort,
-    IAntiforgery antiforgery) : ControllerBase
+    IAntiforgery antiforgery,
+    IConfiguration configuration) : ControllerBase
 {
     [HttpGet("csrf")]
     [AllowAnonymous]
@@ -32,6 +38,28 @@ public sealed class AuthController(
     {
         var tokens = antiforgery.GetAndStoreTokens(HttpContext);
         return Ok(new { token = tokens.RequestToken });
+    }
+
+    [HttpPost("bootstrap-owner")]
+    [AllowAnonymous]
+    [ValidateAntiForgeryToken]
+    public async Task<ActionResult<CreatedStaffAccountDto>> BootstrapOwnerAsync(
+        [FromBody] BootstrapOwnerRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var created = await accountPort.BootstrapInitialOwnerAsync(request, configuration["JANAKI_BOOTSTRAP_TOKEN"], cancellationToken);
+            return Created($"/api/v1/access/accounts/{created.AccountId}", created);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
     }
 
     [HttpPost("login")]
@@ -62,6 +90,23 @@ public sealed class AuthController(
         return NoContent();
     }
 
+    [HttpPost("change-password")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangePasswordAsync(
+        [FromBody] ChangePasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var actorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            await accountPort.ChangePasswordAsync(actorId, request.CurrentPassword, request.NewPassword, request.StepUpMfaCode, cancellationToken);
+            DeleteSessionCookie();
+            return NoContent();
+        }
+        catch (UnauthorizedAccessException ex) { return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
     [HttpGet("me")]
     public async Task<ActionResult<AuthMeResponse>> MeAsync(CancellationToken cancellationToken)
     {
@@ -73,7 +118,7 @@ public sealed class AuthController(
 
     private ActionResult<LoginResponseDto> MapLoginFailure(string? errorCode)
     {
-        if (errorCode is "device_blocked" or "remembered_mfa_forbidden")
+        if (errorCode is "device_blocked" or "device_untrusted" or "remembered_mfa_forbidden")
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { error = errorCode });
         }

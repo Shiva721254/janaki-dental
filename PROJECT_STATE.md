@@ -2,26 +2,24 @@
 
 - Project: Janaki Dental Clinic Digital Platform
 - Architecture: JDC-ARCH-001 revision 1.0; 12 source ADRs accepted; `SS-STD-001 v1.0` (`Shiva721254/shiva-engineering` @ `5fcd88a646e4b869c2d71b426580175b7aa2eee9`) pinned locally in `docs/engineering/`.
-- Current phase: **P02 (Identity, Role Permissions, MFA, Shared-Device Registry & Append-Only Audit) complete — stopped at P02 architecture & QA review gate (`feature/p02-identity-access-audit` → `develop`).**
+- Current phase: **`P02-R01` security remediation complete (`JDC-REV-008`) — stopped at P02 architecture & QA review gate (PR #3 `feature/p02-identity-access-audit` → `develop`).**
 - Branch: `feature/p02-identity-access-audit` (branched from merged `develop` @ `a49b27a9ae8e533dbef685825ba13841ab38ecbd`).
 - Completed gates & recorded decisions:
   - **P00 Accepted (`JDC-REV-004`):** PR #1 (`437d4b54c0fb138a65ffc5dd8cc9c9708da04e24`) merged into `develop` @ `16d421c0a4f8127273b0f572a1605a745d908a05`.
   - **P01 Accepted (`JDC-REV-007`):** PR #2 (`7d1c1adf22a1e40c45b8bdcad34ab4892dd72fc5`) merged into `develop` @ `a49b27a9ae8e533dbef685825ba13841ab38ecbd` (CI push `51398298839` + PR `51398313012` verified green).
-  - **P02 Implemented (`JDC-REV-007` + owner approval):**
-    - ASP.NET Core Identity password hashing (`IPasswordHasher<StaffAccountRecord>`), personal staff accounts, 12-char/breached-password policy, 5-failure lockout, deactivation & role-update session revocation.
-    - Least-privilege provisional 5-role permission matrix pending `V16` (multi-role union, deny-by-default API `FallbackPolicy`).
-    - RFC 6238 HMAC-SHA256 TOTP MFA with replay protection, no remembered MFA on shared clinic computers, single-use hashed recovery codes, step-up MFA for role changes, and admin MFA reset.
-    - Opaque 256-bit server-backed sessions (`access.session`), per-request live server validation, 10m idle / 12h absolute timeouts, immediate revocation, stale-cookie rejection, `JDC-SEC-003` pre-auth session revocation, `HttpOnly`/`Secure`/`SameSite=Strict` cookies, and ASP.NET Core anti-forgery CSRF validation (`X-CSRF-TOKEN`).
-    - Shared-device registry (`access.registered_device`) with immediate session revocation on device block.
-    - Append-only `access.activity` audit trail with PostgreSQL 18 `REVOKE UPDATE, DELETE, TRUNCATE` on `janaki_clinic_app` (`42501`).
-    - Fail-closed `>= 80%` Cobertura line coverage gate (`deploy/check-coverage-gate.py`) enforced in `.github/workflows/ci.yml`.
-- Tests run (`P02`, 23 Dec 2026):
+  - **P02 + `P02-R01` (`JDC-REV-008`) remediations completed:**
+    - `JDC-P02-001`: Explicit `RoleDelegationPolicy` blocking self-promotion, elevated account creation, and privileged MFA/password takeover; fresh step-up MFA on sensitive actions; controlled audited one-time Owner bootstrap via `JANAKI_BOOTSTRAP_TOKEN`.
+    - `JDC-P02-002`: Durable atomic PostgreSQL 18 TOTP replay protection (`last_totp_step`), MFA attempt lockout, atomic single-use recovery-code consumption, prior recovery-code invalidation on reset, `IDataProtectionProvider` encryption-at-rest for TOTP secrets, RFC 6238 `otpauth://` URI.
+    - `JDC-P02-003`: Sessions bound to `account_security_stamp` with atomic insert and live validation; targeted atomic failed-attempt updates preventing stale login snapshot overwrites; PG18 concurrency tests.
+    - `JDC-P02-004`: 256-bit hashed device enrollment credentials rejecting unregistered/impersonated devices; INSERT-only registration preventing implicit unblocking; explicit step-up MFA device reactivation with credential rotation.
+    - `JDC-P02-005`: Secure password-change & admin reset lifecycle; fail-closed DB config outside `Testing`; PG18-backed `Production` HTTP API E2E tests; breached-password offline limitation documented; `docs/P03-IMPLEMENTATION-PLAN.md` authored (planning only).
+- Tests run (`P02-R01`, 23 Dec 2026):
   - `dotnet format JanakiDental.sln --verify-no-changes --no-restore` → **Pass**.
   - `dotnet build JanakiDental.sln --configuration Release --no-restore` → **0 warnings, 0 errors** (Roslyn 10-line analyzer active).
-  - `dotnet test JanakiDental.sln --configuration Release --no-build --collect:"XPlat Code Coverage"` → **69/69 Pass** (`20` Analyzer, `12` Architecture, `15` Unit, `22` HTTP Security & PostgreSQL 18 Integration).
-  - `python deploy/check-coverage-gate.py` → **Pass** (`Janaki.Modules.Access`: **98.13%**, `315/321` lines, threshold `>= 80.0%`).
+  - `dotnet test JanakiDental.sln --configuration Release --no-build --collect:"XPlat Code Coverage"` → **70/70 Pass** (`20` Analyzer, `12` Architecture, `13` Unit, `25` HTTP Security & PostgreSQL 18 Concurrency/E2E Integration).
+  - `python deploy/check-coverage-gate.py` → **Pass** (`Janaki.Modules.Access`: **93.23%**, `372/399` lines, threshold `>= 80.0%`).
   - `dotnet list JanakiDental.sln package --vulnerable --include-transitive` → **0 vulnerable packages**.
 - Retained P00 residual risks & parallel obligations (unclosed; tracked explicitly):
-  - V16 staff role confirmation (2 sources), V18 real Kathmandu-to-EU connectivity/outage/device measurements (2 sources), OP-02 written EU provider verification (5 PostgreSQL 18 guarantees + 2nd immutable EU backup provider), interactive installed-PWA persistence check (`OFF-02`), and OS reboot check (`OFF-05`).
-- Next: architect & owner review P02 PR (`feature/p02-identity-access-audit` → `develop`) and `docs/P02-VALIDATION.md`; do not merge PR or start P03 without formal approval.
+  - V16 staff role confirmation (2 sources; provisional clinical permissions remain restrictive), V18 real Kathmandu-to-EU connectivity/outage/device measurements (2 sources), OP-02 written EU provider verification (5 PostgreSQL 18 guarantees + 2nd immutable EU backup provider), interactive installed-PWA persistence check (`OFF-02`), and OS reboot check (`OFF-05`).
+- Next: architect & owner review PR #3 (`P02-R01`) and `docs/P03-IMPLEMENTATION-PLAN.md`; do not merge PR #3 or start P03 without formal approval.
 - Release authorization: none. No clinical functionality, real patient data, production credentials, paid hosting, deployment, or merge to `main`.

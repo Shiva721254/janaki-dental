@@ -28,6 +28,6 @@ internal sealed class ProvisionalPermissionMatrix : IAuthorizationPort
         [ClinicRole.Dentist] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.ClinicalRead, ClinicPermissions.ClinicalWrite],
         [ClinicRole.DentalAssistant] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.ClinicalRead],
         [ClinicRole.Administrator] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.AppointmentsWrite, ClinicPermissions.BillingDiscountOrReversal, ClinicPermissions.AccessAccountsManage, ClinicPermissions.AccessActivityRead],
-        [ClinicRole.Owner] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.BillingDiscountOrReversal, ClinicPermissions.AccessActivityRead, ClinicPermissions.ExportFull]
+        [ClinicRole.Owner] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.BillingDiscountOrReversal, ClinicPermissions.AccessAccountsManage, ClinicPermissions.AccessActivityRead, ClinicPermissions.ExportFull]
     };
 }
