@@ -10,9 +10,10 @@
 
 | Scope | Status | Executed Evidence |
 |---|---|---|
-| **WP06 Offline Client & Sync Cases (`WP06-AT-01`..`WP06-AT-20`)** | **Planned — NOT YET EXECUTED** | None yet. All 20 cases await WP05 (`sync_operation_log`, `ES256` receipt signing), WP06 (encrypted IndexedDB cache/outbox, unlock policy, cross-tab lock), and WP07 (Playwright browser harness). |
-| **Prerequisite Server Controls (P02 + WP01 + WP03)** | **Executed (Prerequisite Only)** | P02 Access/MFA/Device revocation + `Cache-Control: no-store` (`ClinicApiAccessSecurityTests`, `PostgreSql18AccessSchemaTests`); WP01 `IClinicTransactionScope` + repeatable P03 schemas (`PostgreSql18P03SchemaTests`); WP03 Catalogue exact-decimal pricing, PG18 CAS concurrency, atomic rollback, and deny-by-default API (`PostgreSql18CatalogueIntegrationTests`). These do **not** satisfy `WP06-AT-01`..`WP06-AT-20`. |
-| **Manual Device / Field Obligations (`V16`, `V18`, `OFF-02`, `OFF-05`)** | **Open — NOT YET EXECUTED** | Tracked in `PROJECT_STATE.md`; cannot be closed by automated CI alone. |
+| **WP06 Client Policy & Isolated JS Multi-Tab Tests** | **Executed (Unit & Isolated JS Harness)** | `OfflinePolicyUnitTests.cs` (C# unit/boundary/negative tests for 7d retention & sealed outbox preservation, 10m idle lock, 24h default `[12h, 7d]` bounds, `>5m` clock rollback, 5-failure lockout wiping wrapped credential while preserving outbox, cross-tab lock/account-switch, Web Locks fail-closed, vault zeroization) + `offlineLockCoordinator.test.mjs` (`node --test` multi-tab `BroadcastChannel`, `storage`/`focus`/`visibilitychange` fallback, `navigator.locks` serialization & fail-closed, non-sensitive `localStorage` hygiene). |
+| **WP06 Full Browser E2E, WebCrypto IndexedDB & Sync Cases (`WP06-AT-01`..`WP06-AT-20`)** | **Planned — NOT YET EXECUTED** | Real Chromium/Playwright multi-tab E2E, IndexedDB AES-256-GCM / PBKDF2-310k WebCrypto storage, and WP05 `ES256` receipt sync tests remain planned pending WP05/WP07 integration. |
+| **Prerequisite Server Controls (P02 + WP01 + WP03)** | **Executed (Prerequisite Only)** | P02 Access/MFA/Device revocation + `Cache-Control: no-store`; WP01 `IClinicTransactionScope` + repeatable P03 schemas; WP03 Catalogue PG18 concurrency, atomic rollback, and deny-by-default auth. These do **not** satisfy full browser/sync `WP06-AT-01`..`WP06-AT-20`. |
+| **Manual Device / Field Obligations (`V16`, `V18`, `OP-02`, `OFF-02`, `OFF-05`, Production KMS)** | **Open — NOT YET EXECUTED** | Tracked in `PROJECT_STATE.md`; cannot be closed by automated unit or browser tests alone. |
 
 ---
 
