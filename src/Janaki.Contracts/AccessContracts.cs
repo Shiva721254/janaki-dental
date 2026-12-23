@@ -33,7 +33,11 @@ public sealed record StaffAccountRecord(
     bool IsActive,
     int FailedLoginCount,
     DateTimeOffset? LockoutEndUtc,
-    IReadOnlyCollection<ClinicRole> Roles);
+    IReadOnlyCollection<ClinicRole> Roles)
+{
+    public override string ToString() =>
+        $"StaffAccountRecord {{ AccountId = {AccountId}, Username = {Username}, IsActive = {IsActive}, Secrets = [REDACTED] }}";
+}
 
 public sealed record SessionRecord(
     Guid SessionId,
@@ -46,7 +50,11 @@ public sealed record SessionRecord(
     DateTimeOffset LastSeenUtc,
     DateTimeOffset ExpiresUtc,
     DateTimeOffset? RevokedUtc,
-    DateTimeOffset MfaVerifiedUtc);
+    DateTimeOffset MfaVerifiedUtc)
+{
+    public override string ToString() =>
+        $"SessionRecord {{ SessionId = {SessionId}, AccountId = {AccountId}, DeviceId = {DeviceId}, Secrets = [REDACTED] }}";
+}
 
 public sealed record RegisteredDeviceRecord(
     string DeviceId,
@@ -55,13 +63,21 @@ public sealed record RegisteredDeviceRecord(
     int CredentialVersion,
     bool IsSharedWorkstation,
     bool IsBlocked,
-    DateTimeOffset LastContactUtc);
+    DateTimeOffset LastContactUtc)
+{
+    public override string ToString() =>
+        $"RegisteredDeviceRecord {{ DeviceId = {DeviceId}, IsBlocked = {IsBlocked}, CredentialVersion = {CredentialVersion}, Secrets = [REDACTED] }}";
+}
 
 public sealed record RecoveryCodeRecord(
     Guid CodeId,
     Guid AccountId,
     string CodeHash,
-    DateTimeOffset? UsedUtc);
+    DateTimeOffset? UsedUtc)
+{
+    public override string ToString() =>
+        $"RecoveryCodeRecord {{ CodeId = {CodeId}, AccountId = {AccountId}, CodeHash = [REDACTED] }}";
+}
 
 public sealed record ActivityAuditEntry(
     Guid ActivityId,
@@ -78,7 +94,11 @@ public sealed record CreateStaffAccountRequest(
     string DisplayName,
     string InitialPassword,
     IReadOnlyCollection<ClinicRole> Roles,
-    string StepUpMfaCode = "");
+    string StepUpMfaCode = "")
+{
+    public override string ToString() =>
+        $"CreateStaffAccountRequest {{ Username = {Username}, Roles = {Roles.Count}, Secrets = [REDACTED] }}";
+}
 
 public sealed record BootstrapOwnerRequest(
     string BootstrapToken,
@@ -87,7 +107,11 @@ public sealed record BootstrapOwnerRequest(
     string InitialPassword,
     string InitialDeviceId = "clinic-bootstrap-01",
     string InitialDeviceLabel = "Primary Clinic Workstation",
-    bool InitialDeviceIsShared = true);
+    bool InitialDeviceIsShared = true)
+{
+    public override string ToString() =>
+        $"BootstrapOwnerRequest {{ Username = {Username}, InitialDeviceId = {InitialDeviceId}, Secrets = [REDACTED] }}";
+}
 
 public sealed record CreatedStaffAccountDto(
     Guid AccountId,
@@ -96,7 +120,11 @@ public sealed record CreatedStaffAccountDto(
     string TotpSecretBase32,
     string OtpAuthUri,
     IReadOnlyCollection<string> RecoveryCodes,
-    IReadOnlyCollection<ClinicRole> Roles);
+    IReadOnlyCollection<ClinicRole> Roles)
+{
+    public override string ToString() =>
+        $"CreatedStaffAccountDto {{ AccountId = {AccountId}, Username = {Username}, Secrets = [REDACTED] }}";
+}
 
 public sealed record BootstrapCompletedDto(
     CreatedStaffAccountDto Owner,
@@ -117,7 +145,11 @@ public sealed record LoginRequest(
     string DeviceId,
     string DeviceCredential,
     bool IsRecoveryCode = false,
-    bool RememberMfa = false);
+    bool RememberMfa = false)
+{
+    public override string ToString() =>
+        $"LoginRequest {{ Username = {Username}, DeviceId = {DeviceId}, Secrets = [REDACTED] }}";
+}
 
 public sealed record LoginResultDto(
     bool Succeeded,
@@ -126,7 +158,11 @@ public sealed record LoginResultDto(
     Guid? SessionId,
     Guid? AccountId,
     IReadOnlyCollection<ClinicRole> Roles,
-    IReadOnlyCollection<string> Permissions);
+    IReadOnlyCollection<string> Permissions)
+{
+    public override string ToString() =>
+        $"LoginResultDto {{ Succeeded = {Succeeded}, ErrorCode = {ErrorCode}, AccountId = {AccountId}, SessionToken = [REDACTED] }}";
+}
 
 public sealed record SessionValidationResult(
     bool IsValid,
@@ -142,20 +178,32 @@ public sealed record MfaResetResultDto(
     Guid AccountId,
     string TotpSecretBase32,
     string OtpAuthUri,
-    IReadOnlyCollection<string> RecoveryCodes);
+    IReadOnlyCollection<string> RecoveryCodes)
+{
+    public override string ToString() =>
+        $"MfaResetResultDto {{ AccountId = {AccountId}, Secrets = [REDACTED] }}";
+}
 
 public sealed record RegisterDeviceRequest(
     string DeviceId,
     string Label,
     bool IsSharedWorkstation,
-    string StepUpMfaCode = "");
+    string StepUpMfaCode = "")
+{
+    public override string ToString() =>
+        $"RegisterDeviceRequest {{ DeviceId = {DeviceId}, IsSharedWorkstation = {IsSharedWorkstation}, StepUpMfaCode = [REDACTED] }}";
+}
 
 public sealed record DeviceEnrollmentDto(
     string DeviceId,
     string Label,
     bool IsSharedWorkstation,
     bool IsBlocked,
-    string DeviceCredential);
+    string DeviceCredential)
+{
+    public override string ToString() =>
+        $"DeviceEnrollmentDto {{ DeviceId = {DeviceId}, IsBlocked = {IsBlocked}, DeviceCredential = [REDACTED] }}";
+}
 
 public sealed record DeviceSummaryDto(
     string DeviceId,
@@ -179,6 +227,7 @@ public interface IStaffAccountStore
         StaffAccountRecord owner,
         IReadOnlyCollection<RecoveryCodeRecord> recoveryCodes,
         RegisteredDeviceRecord initialDevice,
+        ActivityAuditEntry bootstrapAuditEntry,
         DateTimeOffset completedUtc,
         CancellationToken cancellationToken);
 
@@ -193,7 +242,12 @@ public interface IStaffAccountStore
 
     Task ResetFailedAttemptsAsync(Guid accountId, CancellationToken cancellationToken);
 
-    Task<bool> TryConsumeTotpStepAsync(Guid accountId, long matchedStep, CancellationToken cancellationToken);
+    Task<bool> TryConsumeTotpStepAsync(
+        Guid accountId,
+        string expectedSecurityStamp,
+        long matchedStep,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken);
 
     Task DeactivateAsync(Guid accountId, string newSecurityStamp, DateTimeOffset revokedUtc, CancellationToken cancellationToken);
 

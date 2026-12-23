@@ -123,7 +123,7 @@ internal sealed class AccessAuthenticationService(
         var secret = secretProtector.Unprotect(account.TotpSecretProtected);
         if (!totpProvider.TryValidateCode(secret, code, clock.UtcNow, out var matchedStep))
             return Task.FromResult(false);
-        return accountStore.TryConsumeTotpStepAsync(account.AccountId, matchedStep, cancellationToken);
+        return accountStore.TryConsumeTotpStepAsync(account.AccountId, account.SecurityStamp, matchedStep, clock.UtcNow, cancellationToken);
     }
 
     private async Task<LoginResultDto> IssueSessionAsync(

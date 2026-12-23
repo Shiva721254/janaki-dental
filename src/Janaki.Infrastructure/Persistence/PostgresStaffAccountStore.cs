@@ -22,10 +22,21 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
         ON CONFLICT (singleton_id) DO NOTHING;
         """;
 
+    private const string ConsumeTotpStepSql = """
+        UPDATE access.staff_account
+        SET last_totp_step = @step
+        WHERE account_id = @id
+          AND is_active = TRUE
+          AND security_stamp = @stamp
+          AND (lockout_end_utc IS NULL OR lockout_end_utc <= @now)
+          AND last_totp_step < @step;
+        """;
+
     public async Task<bool> TryBootstrapInitialOwnerAndDeviceAsync(
         StaffAccountRecord owner,
         IReadOnlyCollection<RecoveryCodeRecord> recoveryCodes,
         RegisteredDeviceRecord initialDevice,
+        ActivityAuditEntry bootstrapAuditEntry,
         DateTimeOffset completedUtc,
         CancellationToken cancellationToken)
     {
@@ -36,7 +47,7 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
             await tx.RollbackAsync(cancellationToken);
             return false;
         }
-        await InsertBootstrapEntitiesAsync(conn, tx, owner, recoveryCodes, initialDevice, cancellationToken);
+        await InsertBootstrapEntitiesAsync(conn, tx, owner, recoveryCodes, initialDevice, bootstrapAuditEntry, cancellationToken);
         await tx.CommitAsync(cancellationToken);
         return true;
     }
@@ -77,12 +88,14 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public async Task<bool> TryConsumeTotpStepAsync(Guid accountId, long matchedStep, CancellationToken cancellationToken)
+    public async Task<bool> TryConsumeTotpStepAsync(
+        Guid accountId, string expectedSecurityStamp, long matchedStep, DateTimeOffset nowUtc, CancellationToken cancellationToken)
     {
-        const string sql = "UPDATE access.staff_account SET last_totp_step = @step WHERE account_id = @id AND last_totp_step < @step;";
-        await using var cmd = dataSource.CreateCommand(sql);
+        await using var cmd = dataSource.CreateCommand(ConsumeTotpStepSql);
         cmd.Parameters.AddWithValue("id", accountId);
+        cmd.Parameters.AddWithValue("stamp", expectedSecurityStamp);
         cmd.Parameters.AddWithValue("step", matchedStep);
+        cmd.Parameters.AddWithValue("now", nowUtc);
         return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
@@ -153,12 +166,30 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
 
     private static async Task InsertBootstrapEntitiesAsync(
         NpgsqlConnection conn, NpgsqlTransaction tx, StaffAccountRecord owner,
-        IReadOnlyCollection<RecoveryCodeRecord> codes, RegisteredDeviceRecord device, CancellationToken ct)
+        IReadOnlyCollection<RecoveryCodeRecord> codes, RegisteredDeviceRecord device, ActivityAuditEntry auditEntry, CancellationToken ct)
     {
         await InsertDeviceRowAsync(conn, tx, device, ct);
         await InsertAccountRowAsync(conn, tx, owner, ct);
         await InsertRolesAsync(conn, tx, owner.AccountId, owner.Roles, ct);
         await InsertRecoveryCodesAsync(conn, tx, codes, ct);
+        await InsertAuditRowAsync(conn, tx, auditEntry, ct);
+    }
+
+    private const string InsertAuditSql =
+        "INSERT INTO access.activity (activity_id, occurred_utc, actor_account_id, transmitting_account_id, action, resource_type, resource_id, outcome) VALUES (@id, @o, @a, @t, @act, @rt, @ri, @out);";
+
+    private static async Task InsertAuditRowAsync(NpgsqlConnection conn, NpgsqlTransaction tx, ActivityAuditEntry e, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(InsertAuditSql, conn, tx);
+        cmd.Parameters.AddWithValue("id", e.ActivityId);
+        cmd.Parameters.AddWithValue("o", e.OccurredUtc);
+        cmd.Parameters.AddWithValue("a", (object?)e.ActorAccountId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("t", (object?)e.TransmittingAccountId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("act", e.Action);
+        cmd.Parameters.AddWithValue("rt", e.ResourceType);
+        cmd.Parameters.AddWithValue("ri", e.ResourceId);
+        cmd.Parameters.AddWithValue("out", e.Outcome);
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     private static async Task InsertDeviceRowAsync(NpgsqlConnection conn, NpgsqlTransaction tx, RegisteredDeviceRecord d, CancellationToken ct)

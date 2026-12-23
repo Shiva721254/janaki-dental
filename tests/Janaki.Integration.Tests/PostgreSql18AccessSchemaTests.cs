@@ -73,7 +73,24 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
         var t2 = TryBootstrapInNewScopeAsync("owner.b", "pg-boot-b");
         var results = await Task.WhenAll(t1, t2);
         Assert.Equal(1, results.Count(r => r));
-        Assert.Equal(1, results.Count(r => !r));
+        Assert.Equal(1L, await CountRowsAsync("access.bootstrap_state"));
+        Assert.Equal(1L, await CountRowsAsync("access.staff_account"));
+        Assert.Equal(1L, await CountRowsAsync("access.registered_device"));
+        Assert.Equal(1L, await CountRowsAsync("access.activity WHERE outcome = 'allowed'"));
+        Assert.Equal(1L, await CountRowsAsync("access.activity WHERE outcome = 'denied:bootstrap_already_completed'"));
+    }
+
+    [Fact]
+    public async Task ClinicRuntimeRoleIsDeniedUpdateAndDeleteOnBootstrapStateSingleton()
+    {
+        await TruncateAccessTablesAsync();
+        await BootstrapAndLoginOnceAsync();
+        await using var conn = new NpgsqlConnection(_runtimeConnectionString);
+        await conn.OpenAsync();
+        var updEx = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(conn, "UPDATE access.bootstrap_state SET completed_utc = NOW();"));
+        var delEx = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(conn, "DELETE FROM access.bootstrap_state;"));
+        Assert.Equal("42501", updEx.SqlState);
+        Assert.Equal("42501", delEx.SqlState);
     }
 
     [Fact]
@@ -123,15 +140,71 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
     public async Task AtomicMfaResetRollsBackCompletelyOnInvalidRecoveryCodeConstraint()
     {
         await TruncateAccessTablesAsync();
-        var (boot, _) = await BootstrapAndLoginOnceAsync();
+        var (boot, sessionToken) = await BootstrapAndReturnSessionAsync();
         using var provider = BuildRuntimeServiceProvider();
         var store = provider.GetRequiredService<IStaffAccountStore>();
         var before = (await store.FindByIdAsync(boot.Owner.AccountId, CancellationToken.None))!;
         var invalidCode = new RecoveryCodeRecord(Guid.NewGuid(), Guid.NewGuid(), "bad-fk", null);
         await Assert.ThrowsAsync<PostgresException>(() =>
             store.ResetMfaAtomicAsync(boot.Owner.AccountId, "new-sec", "new-stamp", [invalidCode], DateTimeOffset.UtcNow, CancellationToken.None));
-        var after = (await store.FindByIdAsync(boot.Owner.AccountId, CancellationToken.None))!;
-        Assert.Equal(before.SecurityStamp, after.SecurityStamp);
+        await AssertRollbackPreservedAllMfaStateAsync(provider, boot, before, sessionToken);
+    }
+
+    [Fact]
+    public async Task TotpConsumptionRejectsStaleSecurityStampAfterConcurrentMfaResetInPostgres18()
+    {
+        await TruncateAccessTablesAsync();
+        var (boot, _) = await BootstrapAndLoginOnceAsync();
+        using var provider = BuildRuntimeServiceProvider();
+        var store = provider.GetRequiredService<IStaffAccountStore>();
+        var staleStamp = (await store.FindByIdAsync(boot.Owner.AccountId, CancellationToken.None))!.SecurityStamp;
+        await store.ResetMfaAtomicAsync(boot.Owner.AccountId, "new-protected", Guid.NewGuid().ToString("N"), [], DateTimeOffset.UtcNow, CancellationToken.None);
+        var consumed = await store.TryConsumeTotpStepAsync(boot.Owner.AccountId, staleStamp, 99999999, DateTimeOffset.UtcNow, CancellationToken.None);
+        Assert.False(consumed);
+        Assert.Equal(-1L, (await store.FindByIdAsync(boot.Owner.AccountId, CancellationToken.None))!.LastTotpStep);
+    }
+
+    [Fact]
+    public async Task ParallelFailedAttemptsTriggerLockoutThresholdInPostgres18()
+    {
+        await TruncateAccessTablesAsync();
+        var (boot, _) = await BootstrapAndLoginOnceAsync();
+        var tasks = Enumerable.Range(0, 5).Select(_ => RecordFailureInNewScopeAsync(boot.Owner.AccountId)).ToArray();
+        await Task.WhenAll(tasks);
+        using var provider = BuildRuntimeServiceProvider();
+        var acct = (await provider.GetRequiredService<IStaffAccountStore>().FindByIdAsync(boot.Owner.AccountId, CancellationToken.None))!;
+        Assert.Equal(5, acct.FailedLoginCount);
+        Assert.NotNull(acct.LockoutEndUtc);
+    }
+
+    [Fact]
+    public async Task StaleDeviceCredentialVersionWithNullRevocationIsRejectedAndNewCredentialAcceptedInPostgres18()
+    {
+        await TruncateAccessTablesAsync();
+        var (boot, _) = await BootstrapAndLoginOnceAsync();
+        using var provider = BuildRuntimeServiceProvider();
+        await provider.GetRequiredService<IDeviceStore>().ReactivateWithNewCredentialAsync(boot.InitialDevice.DeviceId, Sha256Hex("new-cred-2026"), DateTimeOffset.UtcNow, CancellationToken.None);
+        await InsertUnrevokedStaleDeviceVersionSessionAsync(boot.Owner.AccountId, boot.InitialDevice.DeviceId, "raw-stale-ver-token");
+        var auth = provider.GetRequiredService<IAccessAuthenticationPort>();
+        Assert.Equal("device_credential_rotated", (await auth.ValidateSessionAsync("raw-stale-ver-token", CancellationToken.None)).FailureReason);
+        var nextCode = provider.GetRequiredService<ITotpCodeProvider>().GenerateCode(boot.Owner.TotpSecretBase32, DateTimeOffset.UtcNow.AddSeconds(30));
+        Assert.Equal("device_untrusted", (await auth.LoginAsync(new LoginRequest(boot.Owner.Username, "StrongPass#2026", nextCode, boot.InitialDevice.DeviceId, boot.InitialDevice.DeviceCredential), null, CancellationToken.None)).ErrorCode);
+        Assert.True((await auth.LoginAsync(new LoginRequest(boot.Owner.Username, "StrongPass#2026", nextCode, boot.InitialDevice.DeviceId, "new-cred-2026"), null, CancellationToken.None)).Succeeded);
+    }
+
+    [Fact]
+    public async Task RevokeByIdPreservesOriginalRevocationTimestampInPostgres18()
+    {
+        await TruncateAccessTablesAsync();
+        var (_, sessionToken) = await BootstrapAndReturnSessionAsync();
+        using var provider = BuildRuntimeServiceProvider();
+        var sessions = provider.GetRequiredService<ISessionStore>();
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sessionToken)));
+        var s = (await sessions.FindByTokenHashAsync(hash, CancellationToken.None))!;
+        var firstRevoke = new DateTimeOffset(2026, 12, 23, 15, 0, 0, TimeSpan.Zero);
+        await sessions.RevokeByIdAsync(s.SessionId, firstRevoke, CancellationToken.None);
+        await sessions.RevokeByIdAsync(s.SessionId, firstRevoke.AddHours(2), CancellationToken.None);
+        Assert.Equal(firstRevoke, (await sessions.FindByTokenHashAsync(hash, CancellationToken.None))!.RevokedUtc);
     }
 
     [Fact]
@@ -171,6 +244,64 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
         var login = await provider.GetRequiredService<IAccessAuthenticationPort>().LoginAsync(new LoginRequest(boot.Owner.Username, "StrongPass#2026", code, boot.InitialDevice.DeviceId, boot.InitialDevice.DeviceCredential), null, CancellationToken.None);
         Assert.True(login.Succeeded);
         return (boot, code);
+    }
+
+    private async Task<(BootstrapCompletedDto Boot, string SessionToken)> BootstrapAndReturnSessionAsync()
+    {
+        using var provider = BuildRuntimeServiceProvider();
+        var boot = await provider.GetRequiredService<IStaffAccountManagementPort>().BootstrapInitialOwnerAsync(
+            new BootstrapOwnerRequest(BootstrapToken, "pg.rb", "PG", "StrongPass#2026", "pg-rb-01", "PG RB", true),
+            BootstrapToken, CancellationToken.None);
+        var code = provider.GetRequiredService<ITotpCodeProvider>().GenerateCode(boot.Owner.TotpSecretBase32, provider.GetRequiredService<IClinicClock>().UtcNow);
+        var login = await provider.GetRequiredService<IAccessAuthenticationPort>().LoginAsync(new LoginRequest(boot.Owner.Username, "StrongPass#2026", code, boot.InitialDevice.DeviceId, boot.InitialDevice.DeviceCredential), null, CancellationToken.None);
+        Assert.True(login.Succeeded);
+        return (boot, login.SessionToken!);
+    }
+
+    private static async Task AssertRollbackPreservedAllMfaStateAsync(
+        ServiceProvider provider, BootstrapCompletedDto boot, StaffAccountRecord before, string sessionToken)
+    {
+        var after = (await provider.GetRequiredService<IStaffAccountStore>().FindByIdAsync(boot.Owner.AccountId, CancellationToken.None))!;
+        Assert.Equal(before.SecurityStamp, after.SecurityStamp);
+        Assert.Equal(before.TotpSecretProtected, after.TotpSecretProtected);
+        Assert.Equal(before.LastTotpStep, after.LastTotpStep);
+        Assert.True((await provider.GetRequiredService<IAccessAuthenticationPort>().ValidateSessionAsync(sessionToken, CancellationToken.None)).IsValid);
+        var recHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(boot.Owner.RecoveryCodes.First())));
+        Assert.True(await provider.GetRequiredService<IStaffAccountStore>().TryConsumeRecoveryCodeAsync(boot.Owner.AccountId, recHash, DateTimeOffset.UtcNow, CancellationToken.None));
+    }
+
+    private async Task RecordFailureInNewScopeAsync(Guid accountId)
+    {
+        using var provider = BuildRuntimeServiceProvider();
+        await provider.GetRequiredService<IStaffAccountStore>().RecordFailedAttemptAsync(accountId, 5, DateTimeOffset.UtcNow.AddMinutes(15), CancellationToken.None);
+    }
+
+    private const string InsertStaleSessionSql =
+        "INSERT INTO access.session (session_id, token_hash, account_id, account_security_stamp, device_id, device_credential_version, issued_utc, last_seen_utc, expires_utc, revoked_utc, mfa_verified_utc) VALUES (@id, @h, @a, @s, @d, 1, NOW(), NOW(), NOW() + interval '12 hours', NULL, NOW());";
+
+    private async Task InsertUnrevokedStaleDeviceVersionSessionAsync(Guid accountId, string deviceId, string rawToken)
+    {
+        var stamp = (await BuildRuntimeServiceProvider().GetRequiredService<IStaffAccountStore>().FindByIdAsync(accountId, CancellationToken.None))!.SecurityStamp;
+        await using var conn = new NpgsqlConnection(_runtimeConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(InsertStaleSessionSql, conn);
+        cmd.Parameters.AddWithValue("id", Guid.NewGuid());
+        cmd.Parameters.AddWithValue("h", Sha256Hex(rawToken));
+        cmd.Parameters.AddWithValue("a", accountId);
+        cmd.Parameters.AddWithValue("s", stamp);
+        cmd.Parameters.AddWithValue("d", deviceId);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private static string Sha256Hex(string raw) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw)));
+
+    private async Task<long> CountRowsAsync(string table)
+    {
+        await using var conn = new NpgsqlConnection(_container.GetConnectionString());
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand($"SELECT COUNT(*) FROM {table};", conn);
+        return Convert.ToInt64(await cmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 
     private async Task<LoginResultDto> LoginWithRecoveryInNewScopeAsync(string username, string code, DeviceEnrollmentDto device)

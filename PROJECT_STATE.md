@@ -2,25 +2,21 @@
 
 - Project: Janaki Dental Clinic Digital Platform
 - Architecture: JDC-ARCH-001 revision 1.0; 12 source ADRs accepted; `SS-STD-001 v1.0` (`Shiva721254/shiva-engineering` @ `5fcd88a646e4b869c2d71b426580175b7aa2eee9`) pinned locally in `docs/engineering/`.
-- Current phase: **`P02-R02` final security remediation complete (`JDC-REV-009`) — stopped at final P02 merge gate (PR #3 `feature/p02-identity-access-audit` → `develop`).**
+- Current phase: **`P02-R03` final merge-gate remediation complete (`JDC-REV-010`) — stopped at final P02 merge gate (PR #3 `feature/p02-identity-access-audit` → `develop`).**
 - Branch: `feature/p02-identity-access-audit` (branched from merged `develop` @ `a49b27a9ae8e533dbef685825ba13841ab38ecbd`).
 - Completed gates & recorded decisions:
   - **P00 Accepted (`JDC-REV-004`):** PR #1 (`437d4b54c0fb138a65ffc5dd8cc9c9708da04e24`) merged into `develop` @ `16d421c0a4f8127273b0f572a1605a745d908a05`.
   - **P01 Accepted (`JDC-REV-007`):** PR #2 (`7d1c1adf22a1e40c45b8bdcad34ab4892dd72fc5`) merged into `develop` @ `a49b27a9ae8e533dbef685825ba13841ab38ecbd` (CI push `51398298839` + PR `51398313012` verified green).
-  - **P02 + `P02-R01` (`JDC-REV-008`) + `P02-R02` (`JDC-REV-009`) completed:**
-    - `JDC-P02-001`..`005` (`P02-R01`): `RoleDelegationPolicy`, durable PG18 TOTP replay (`last_totp_step`), atomic single-use recovery codes, `account_security_stamp` session binding, hashed device credentials, password change/reset lifecycle, fail-closed DB config.
-    - `JDC-P02-006`: Atomic one-time Owner + initial device bootstrap (`access.bootstrap_state` singleton guard; concurrent PG18 single-winner proven; clean-DB zero-internal-call HTTP workflow proven).
-    - `JDC-P02-007`: Durable ASP.NET Core Data Protection key ring (`SetApplicationName("Janaki.Clinic.Platform")`, named Docker volume `clinic-dpkeys`); container-replacement MFA login proven in `deploy/verify-compose-db.sh`; backup/rotation documented.
-    - `JDC-P02-008`: Single-transaction `ResetMfaAtomicAsync` (PG18 rollback regression proven), step-up MFA 5-failure lockout rate limiting, and corrected transaction-atomicity documentation.
-    - `JDC-P02-009`: `device_credential_version` session binding invalidating stale sessions after reactivation, step-up MFA required for device enrollment, and all prior security regression assertions retained/restored.
-    - **P03 plan amended (`JDC-REV-009`):** `docs/P03-IMPLEMENTATION-PLAN.md` updated with all 10 offline, sync, canonical-hash, atomic-persistence, auth-before-replay, patient-read-audit, browser-test, and P03/P04 scope-separation requirements (planning only).
-- Tests run (`P02-R02`, 23 Dec 2026):
+  - **P02 + `P02-R01` (`JDC-REV-008`) + `P02-R02` (`JDC-REV-009`) + `P02-R03` (`JDC-REV-010`) completed:**
+    - `JDC-P02-001`..`009` + `JDC-REV-010` closures: `RoleDelegationPolicy`, atomic one-time Owner + initial device + audit bootstrap (`access.bootstrap_state` `42501` runtime immutability proven), durable Data Protection key ring + container-replacement MFA proof, stamp/active/lockout-bound TOTP consumption (`TryConsumeTotpStepAsync`), single-transaction `ResetMfaAtomicAsync` (5-invariant PG18 rollback proven), parallel 5-failure PG18 lockout, unrevoked stale `device_credential_version` PG18 rejection + new-credential login, `RevokeByIdAsync` original-timestamp preservation, synchronized `InMemoryAccessStores` + username uniqueness, `ToString()` redaction on all 12 secret-bearing records, and all 10 historical Graphify threads resolved.
+    - **P03 plan clarified (`JDC-REV-010`):** `docs/P03-IMPLEMENTATION-PLAN.md` updated with canonical encoding (`expected_row_version` + actor scope), HMAC-signed receipt authenticity & replay binding, bounded offline unlock + unsynced-outbox handling + KEK parameters + Web Locks multi-tab coordination, lost-response & power/eviction tests, `IClinicTransactionScope` transaction coordination, and `/api/v1/offline-copy` read auditing (planning only).
+- Tests run (`P02-R03`, 23 Dec 2026):
   - `dotnet format JanakiDental.sln --verify-no-changes --no-restore` → **Pass**.
   - `dotnet build JanakiDental.sln --configuration Release --no-restore` → **0 warnings, 0 errors** (Roslyn 10-line analyzer active).
-  - `dotnet test JanakiDental.sln --configuration Release --no-build --collect:"XPlat Code Coverage"` → **77/77 Pass** (`20` Analyzer, `12` Architecture, `17` Unit, `28` HTTP Security & PostgreSQL 18 Concurrency/Rollback/E2E Integration).
+  - `dotnet test JanakiDental.sln --configuration Release --no-build --collect:"XPlat Code Coverage"` → **84/84 Pass** (`20` Analyzer, `12` Architecture, `19` Unit, `33` HTTP Security & PostgreSQL 18 Concurrency/Rollback/E2E Integration).
   - `python deploy/check-coverage-gate.py` → **Pass** (`Janaki.Modules.Access`: **96.39%**, `400/415` lines, threshold `>= 80.0%`).
   - `dotnet list JanakiDental.sln package --vulnerable --include-transitive` → **0 vulnerable packages**.
 - Retained residual risks & pre-production obligations (unclosed; tracked explicitly):
-  - V16 staff role confirmation (2 sources; provisional clinical permissions remain restrictive), V18 real Kathmandu-to-EU connectivity/outage/device measurements (2 sources), OP-02 written EU provider verification (5 PostgreSQL 18 guarantees + 2nd immutable EU backup provider), interactive installed-PWA persistence check (`OFF-02`), OS reboot check (`OFF-05`), and comprehensive breached-password screening before P07 production readiness.
-- Next: architect & owner final review of PR #3 (`P02-R02`) and amended `docs/P03-IMPLEMENTATION-PLAN.md`; do not merge PR #3 or start P03 without formal approval.
+  - V16 staff role confirmation (2 sources; provisional clinical permissions remain restrictive), V18 real Kathmandu-to-EU connectivity/outage/device measurements (2 sources), OP-02 written EU provider verification (5 PostgreSQL 18 guarantees + 2nd immutable EU backup provider), interactive installed-PWA persistence check (`OFF-02`), OS reboot check (`OFF-05`), production Data Protection KMS/key-wrapping & restore drill, and comprehensive breached-password screening before P07 production readiness.
+- Next: architect & owner final review of PR #3 (`P02-R03`) and clarified `docs/P03-IMPLEMENTATION-PLAN.md`; do not merge PR #3 or start P03 without formal approval.
 - Release authorization: none. No clinical functionality, real patient data, production credentials, paid hosting, deployment, or merge to `main`.

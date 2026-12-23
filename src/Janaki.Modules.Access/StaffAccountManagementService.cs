@@ -112,9 +112,9 @@ internal sealed class StaffAccountManagementService(
         var (rawCodes, codeRecords) = GenerateRecoveryCodeSet(owner.AccountId);
         var rawDevCred = OpaqueTokenGenerator.GenerateSessionToken();
         var device = new RegisteredDeviceRecord(request.InitialDeviceId.Trim(), request.InitialDeviceLabel.Trim(), OpaqueTokenGenerator.HashSecret(rawDevCred), 1, request.InitialDeviceIsShared, false, clock.UtcNow);
-        if (!await accountStore.TryBootstrapInitialOwnerAndDeviceAsync(owner, codeRecords, device, clock.UtcNow, ct))
+        var auditEntry = new ActivityAuditEntry(Guid.NewGuid(), clock.UtcNow, owner.AccountId, owner.AccountId, "account.bootstrap_owner", "account", owner.AccountId.ToString(), "allowed");
+        if (!await accountStore.TryBootstrapInitialOwnerAndDeviceAsync(owner, codeRecords, device, auditEntry, clock.UtcNow, ct))
             await DenyAndThrowAsync(null, "account.bootstrap_owner", "bootstrap", "bootstrap_already_completed", ct);
-        await audit.RecordAsync(owner.AccountId, "account.bootstrap_owner", "account", owner.AccountId.ToString(), "allowed", ct);
         return BuildBootstrapDto(owner, rawSecret, rawCodes, device, rawDevCred);
     }
 

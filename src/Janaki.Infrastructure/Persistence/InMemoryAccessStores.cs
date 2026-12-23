@@ -3,7 +3,7 @@ using Janaki.Contracts;
 
 namespace Janaki.Infrastructure.Persistence;
 
-internal sealed class InMemoryStaffAccountStore(IDeviceStore deviceStore) : IStaffAccountStore
+internal sealed class InMemoryStaffAccountStore(IDeviceStore deviceStore, IActivityAuditStore auditStore) : IStaffAccountStore
 {
     private readonly object _sync = new();
     private readonly Dictionary<Guid, StaffAccountRecord> _accounts = [];
@@ -14,6 +14,7 @@ internal sealed class InMemoryStaffAccountStore(IDeviceStore deviceStore) : ISta
         StaffAccountRecord owner,
         IReadOnlyCollection<RecoveryCodeRecord> recoveryCodes,
         RegisteredDeviceRecord initialDevice,
+        ActivityAuditEntry bootstrapAuditEntry,
         DateTimeOffset completedUtc,
         CancellationToken cancellationToken)
     {
@@ -25,6 +26,7 @@ internal sealed class InMemoryStaffAccountStore(IDeviceStore deviceStore) : ISta
             ReplaceCodesLocked(owner.AccountId, recoveryCodes);
         }
         await deviceStore.TryCreateAsync(initialDevice, cancellationToken);
+        await auditStore.AppendAsync(bootstrapAuditEntry, cancellationToken);
         return true;
     }
 
@@ -43,6 +45,8 @@ internal sealed class InMemoryStaffAccountStore(IDeviceStore deviceStore) : ISta
     {
         lock (_sync)
         {
+            if (_accounts.Values.Any(a => string.Equals(a.Username, account.Username, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("username_already_exists");
             _accounts[account.AccountId] = account;
             ReplaceCodesLocked(account.AccountId, recoveryCodes);
         }
@@ -65,11 +69,13 @@ internal sealed class InMemoryStaffAccountStore(IDeviceStore deviceStore) : ISta
     public Task ResetFailedAttemptsAsync(Guid accountId, CancellationToken cancellationToken) =>
         MutateAccountAsync(accountId, a => a with { FailedLoginCount = 0, LockoutEndUtc = null });
 
-    public Task<bool> TryConsumeTotpStepAsync(Guid accountId, long matchedStep, CancellationToken cancellationToken)
+    public Task<bool> TryConsumeTotpStepAsync(
+        Guid accountId, string expectedSecurityStamp, long matchedStep, DateTimeOffset nowUtc, CancellationToken cancellationToken)
     {
         lock (_sync)
         {
-            if (!_accounts.TryGetValue(accountId, out var a) || a.LastTotpStep >= matchedStep) return Task.FromResult(false);
+            if (!_accounts.TryGetValue(accountId, out var a) || !IsEligibleForTotp(a, expectedSecurityStamp, matchedStep, nowUtc))
+                return Task.FromResult(false);
             _accounts[accountId] = a with { LastTotpStep = matchedStep };
             return Task.FromResult(true);
         }
@@ -108,6 +114,12 @@ internal sealed class InMemoryStaffAccountStore(IDeviceStore deviceStore) : ISta
         }
     }
 
+    private static bool IsEligibleForTotp(StaffAccountRecord a, string stamp, long step, DateTimeOffset now) =>
+        a.IsActive &&
+        string.Equals(a.SecurityStamp, stamp, StringComparison.Ordinal) &&
+        (!a.LockoutEndUtc.HasValue || a.LockoutEndUtc.Value <= now) &&
+        a.LastTotpStep < step;
+
     private void ReplaceCodesLocked(Guid accountId, IReadOnlyCollection<RecoveryCodeRecord> codes)
     {
         foreach (var oldId in _codes.Values.Where(c => c.AccountId == accountId).Select(c => c.CodeId).ToArray())
@@ -127,7 +139,8 @@ internal sealed class InMemoryStaffAccountStore(IDeviceStore deviceStore) : ISta
 
 internal sealed class InMemorySessionStore(IStaffAccountStore accountStore, IDeviceStore deviceStore) : ISessionStore
 {
-    private readonly ConcurrentDictionary<Guid, SessionRecord> _sessions = new();
+    private readonly object _sync = new();
+    private readonly Dictionary<Guid, SessionRecord> _sessions = [];
 
     public async Task<bool> TryCreateIfAccountValidAsync(SessionRecord session, CancellationToken cancellationToken)
     {
@@ -137,22 +150,33 @@ internal sealed class InMemorySessionStore(IStaffAccountStore accountStore, IDev
             return false;
         if (device is null || device.IsBlocked || device.CredentialVersion != session.DeviceCredentialVersion)
             return false;
-        _sessions[session.SessionId] = session;
+        lock (_sync) _sessions[session.SessionId] = session;
         return true;
     }
 
-    public Task<SessionRecord?> FindByTokenHashAsync(string tokenHash, CancellationToken cancellationToken) =>
-        Task.FromResult(_sessions.Values.FirstOrDefault(s => string.Equals(s.TokenHash, tokenHash, StringComparison.Ordinal)));
+    public Task<SessionRecord?> FindByTokenHashAsync(string tokenHash, CancellationToken cancellationToken)
+    {
+        lock (_sync)
+            return Task.FromResult(_sessions.Values.FirstOrDefault(s => string.Equals(s.TokenHash, tokenHash, StringComparison.Ordinal)));
+    }
 
     public Task TouchAsync(Guid sessionId, DateTimeOffset lastSeenUtc, CancellationToken cancellationToken)
     {
-        if (_sessions.TryGetValue(sessionId, out var s)) _sessions[sessionId] = s with { LastSeenUtc = lastSeenUtc };
+        lock (_sync)
+        {
+            if (_sessions.TryGetValue(sessionId, out var s) && !s.RevokedUtc.HasValue)
+                _sessions[sessionId] = s with { LastSeenUtc = lastSeenUtc };
+        }
         return Task.CompletedTask;
     }
 
     public Task RevokeByIdAsync(Guid sessionId, DateTimeOffset revokedUtc, CancellationToken cancellationToken)
     {
-        if (_sessions.TryGetValue(sessionId, out var s)) _sessions[sessionId] = s with { RevokedUtc = revokedUtc };
+        lock (_sync)
+        {
+            if (_sessions.TryGetValue(sessionId, out var s) && !s.RevokedUtc.HasValue)
+                _sessions[sessionId] = s with { RevokedUtc = revokedUtc };
+        }
         return Task.CompletedTask;
     }
 
@@ -164,36 +188,54 @@ internal sealed class InMemorySessionStore(IStaffAccountStore accountStore, IDev
 
     private Task RevokeMatchingAsync(Func<SessionRecord, bool> predicate, DateTimeOffset revokedUtc)
     {
-        foreach (var s in _sessions.Values.Where(predicate).ToArray()) _sessions[s.SessionId] = s with { RevokedUtc = revokedUtc };
+        lock (_sync)
+        {
+            foreach (var s in _sessions.Values.Where(predicate).ToArray())
+                _sessions[s.SessionId] = s with { RevokedUtc = revokedUtc };
+        }
         return Task.CompletedTask;
     }
 }
 
 internal sealed class InMemoryDeviceStore : IDeviceStore
 {
-    private readonly ConcurrentDictionary<string, RegisteredDeviceRecord> _devices = new(StringComparer.Ordinal);
+    private readonly object _sync = new();
+    private readonly Dictionary<string, RegisteredDeviceRecord> _devices = new(StringComparer.Ordinal);
 
-    public Task<RegisteredDeviceRecord?> FindByIdAsync(string deviceId, CancellationToken cancellationToken) =>
-        Task.FromResult(_devices.GetValueOrDefault(deviceId));
+    public Task<RegisteredDeviceRecord?> FindByIdAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        lock (_sync) return Task.FromResult(_devices.GetValueOrDefault(deviceId));
+    }
 
-    public Task<bool> TryCreateAsync(RegisteredDeviceRecord device, CancellationToken cancellationToken) =>
-        Task.FromResult(_devices.TryAdd(device.DeviceId, device));
+    public Task<bool> TryCreateAsync(RegisteredDeviceRecord device, CancellationToken cancellationToken)
+    {
+        lock (_sync) return Task.FromResult(_devices.TryAdd(device.DeviceId, device));
+    }
 
     public Task SetBlockedAsync(string deviceId, bool isBlocked, CancellationToken cancellationToken)
     {
-        if (_devices.TryGetValue(deviceId, out var d)) _devices[deviceId] = d with { IsBlocked = isBlocked };
+        lock (_sync)
+        {
+            if (_devices.TryGetValue(deviceId, out var d)) _devices[deviceId] = d with { IsBlocked = isBlocked };
+        }
         return Task.CompletedTask;
     }
 
     public Task ReactivateWithNewCredentialAsync(string deviceId, string newCredentialHash, DateTimeOffset nowUtc, CancellationToken cancellationToken)
     {
-        if (_devices.TryGetValue(deviceId, out var d))
-            _devices[deviceId] = d with { IsBlocked = false, CredentialHash = newCredentialHash, CredentialVersion = d.CredentialVersion + 1, LastContactUtc = nowUtc };
+        lock (_sync)
+        {
+            if (_devices.TryGetValue(deviceId, out var d))
+                _devices[deviceId] = d with { IsBlocked = false, CredentialHash = newCredentialHash, CredentialVersion = d.CredentialVersion + 1, LastContactUtc = nowUtc };
+        }
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<RegisteredDeviceRecord>> ListAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<RegisteredDeviceRecord>>(_devices.Values.OrderBy(d => d.DeviceId, StringComparer.Ordinal).ToArray());
+    public Task<IReadOnlyList<RegisteredDeviceRecord>> ListAsync(CancellationToken cancellationToken)
+    {
+        lock (_sync)
+            return Task.FromResult<IReadOnlyList<RegisteredDeviceRecord>>(_devices.Values.OrderBy(d => d.DeviceId, StringComparer.Ordinal).ToArray());
+    }
 }
 
 internal sealed class InMemoryActivityAuditStore : IActivityAuditStore

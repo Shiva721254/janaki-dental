@@ -274,4 +274,29 @@ public sealed class AccessModuleSecurityTests
         Assert.False((await ctx.Auth.LoginAsync(badReq, login.SessionToken, CancellationToken.None)).Succeeded);
         Assert.Equal("session_revoked", (await ctx.Auth.ValidateSessionAsync(login.SessionToken!, CancellationToken.None)).FailureReason);
     }
+
+    [Fact]
+    public async Task SecretBearingAccessRecordsRedactSensitiveFieldsInToString()
+    {
+        var ctx = new AccessTestContext();
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        var loginReq = new LoginRequest(owner.Username, "TopSecretPass#1", "654321", ctx.DeviceId, "DevSecret#99");
+        var loginRes = await ctx.LoginWithFreshTotpAsync(owner);
+        Assert.DoesNotContain("TopSecretPass#1", loginReq.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("DevSecret#99", loginReq.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(owner.TotpSecretBase32, owner.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(loginRes.SessionToken!, loginRes.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InMemoryStoresEnforceUsernameUniquenessAndAtomicSessionRevocation()
+    {
+        var ctx = new AccessTestContext();
+        var owner = await ctx.BootstrapOwnerAndDeviceAsync();
+        await ctx.CreateStaffByOwnerAsync(owner, "dup.user", ClinicRole.Dentist);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ctx.CreateStaffByOwnerAsync(owner, "DUP.USER", ClinicRole.Receptionist));
+        var login = await ctx.LoginWithFreshTotpAsync(owner);
+        await ctx.Auth.LogoutAsync(login.SessionToken, CancellationToken.None);
+        Assert.Equal("session_revoked", (await ctx.Auth.ValidateSessionAsync(login.SessionToken!, CancellationToken.None)).FailureReason);
+    }
 }

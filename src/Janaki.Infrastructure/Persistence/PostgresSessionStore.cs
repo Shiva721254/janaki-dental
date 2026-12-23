@@ -43,7 +43,7 @@ internal sealed class PostgresSessionStore(NpgsqlDataSource dataSource) : ISessi
     }
 
     public Task RevokeByIdAsync(Guid sessionId, DateTimeOffset revokedUtc, CancellationToken cancellationToken) =>
-        RevokeWhereAsync("session_id = @val", sessionId, revokedUtc, cancellationToken);
+        RevokeWhereAsync("session_id = @val AND revoked_utc IS NULL", sessionId, revokedUtc, cancellationToken);
 
     public Task RevokeByAccountAsync(Guid accountId, DateTimeOffset revokedUtc, CancellationToken cancellationToken) =>
         RevokeWhereAsync("account_id = @val AND revoked_utc IS NULL", accountId, revokedUtc, cancellationToken);
