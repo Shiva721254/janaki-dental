@@ -8,6 +8,9 @@ services:
       POSTGRES_PASSWORD: synthetic-dev-only-migrator
     volumes:
       - ./postgres/init-clinic-db.sql:/docker-entrypoint-initdb.d/01-init-clinic-db.sql:ro
+      - ../src/Janaki.Modules.Patients/Migrations/0003_patients.sql:/docker-entrypoint-initdb.d/02-p03-patients.sql:ro
+      - ../src/Janaki.Modules.Catalogue/Migrations/0003_catalogue.sql:/docker-entrypoint-initdb.d/03-p03-catalogue.sql:ro
+      - ../src/Janaki.Modules.Appointments/Migrations/0003_appointments.sql:/docker-entrypoint-initdb.d/04-p03-appointments.sql:ro
     networks:
       - clinic-net
     healthcheck:
