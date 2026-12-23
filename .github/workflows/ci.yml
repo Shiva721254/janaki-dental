@@ -40,7 +40,7 @@ jobs:
           --collect:"XPlat Code Coverage"
           --results-directory ./TestResults
 
-      - name: Enforce >= 80% business/application line coverage (Access and Patients)
+      - name: Enforce >= 80% business/application line coverage (Access, Patients and Catalogue)
         run: python3 deploy/check-coverage-gate.py
 
       - name: Check NuGet package vulnerabilities (fail-closed)

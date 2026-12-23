@@ -88,6 +88,20 @@ public sealed class PostgreSql18AppointmentRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ConcurrentRescheduleToSameFreeChairHasOneWinner()
+    {
+        using var provider = BuildProvider();
+        var first = Sample() with { ChairNumber = 2 };
+        var second = Sample() with { ChairNumber = 3 };
+        Assert.Equal(AppointmentWriteOutcome.Applied, await InsertInScopeAsync(provider, first));
+        Assert.Equal(AppointmentWriteOutcome.Applied, await InsertInScopeAsync(provider, second));
+        var results = await Task.WhenAll(UpdateInScopeAsync(provider, first with { ChairNumber = 1, RowVersion = 2 }, 1),
+            UpdateInScopeAsync(provider, second with { ChairNumber = 1, RowVersion = 2 }, 1));
+        Assert.Single(results, r => r == AppointmentWriteOutcome.Applied);
+        Assert.Single(results, r => r == AppointmentWriteOutcome.ChairConflict);
+    }
+
+    [Fact]
     public async Task LaterFailureRollsBackSuccessfulAppointmentInsert()
     {
         using var provider = BuildProvider();
