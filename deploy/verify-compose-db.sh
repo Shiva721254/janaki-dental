@@ -43,12 +43,15 @@ $COMPOSE exec -T clinic-db psql -U janaki_migrator -d janaki_clinic_dev -v ON_ER
 $COMPOSE exec -T public-db psql -U janaki_public_migrator -d janaki_public_dev -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/01-init-public-db.sql >/dev/null
 
 echo "6a. Verifying repeatable P03 module-owned migrations..."
-for migration in 02-p03-patients.sql 03-p03-catalogue.sql 04-p03-appointments.sql; do
+for migration in 02-p03-patients.sql 03-p03-catalogue.sql 04-p03-appointments.sql 05-p03-sync.sql; do
   $COMPOSE exec -T clinic-db psql -U janaki_migrator -d janaki_clinic_dev -v ON_ERROR_STOP=1 -f "/docker-entrypoint-initdb.d/$migration" >/dev/null
 done
 P03_TABLES=$($COMPOSE exec -T clinic-db psql -U janaki_migrator -d janaki_clinic_dev -tAc \
   "SELECT count(*) FROM information_schema.tables WHERE (table_schema, table_name) IN (('patients','patient'), ('catalogue','treatment'), ('appointments','appointment'));")
 [ "$P03_TABLES" = "3" ]
+SYNC_TABLE=$($COMPOSE exec -T clinic-db psql -U janaki_migrator -d janaki_clinic_dev -tAc \
+  "SELECT count(*) FROM information_schema.tables WHERE table_schema='access' AND table_name='sync_operation_log';")
+[ "$SYNC_TABLE" = "1" ]
 
 echo "7. Verifying append-only immutability on access.activity for janaki_clinic_app..."
 if $COMPOSE exec -T -e PGPASSWORD=synthetic-dev-clinic-app clinic-db \

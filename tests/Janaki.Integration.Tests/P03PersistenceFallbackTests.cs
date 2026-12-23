@@ -31,6 +31,18 @@ public sealed class P03PersistenceFallbackTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryUpdateCompareAndSwapAsync(record, 1, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task SyntheticAccessFallbackCannotReadOrAppendSyncReceipts()
+    {
+        using var provider = BuildProvider();
+        using var scope = provider.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<ISyncOperationLogStore>();
+        var binding = new SyncOperationBinding(Guid.NewGuid(), Guid.NewGuid(), "synthetic", new byte[32]);
+        var entry = new SyncOperationLogEntry(binding, Guid.NewGuid(), new("c3ludGhldGlj", new string('A', 86)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.ReadForReplayAsync(binding, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.AppendAsync(entry, CancellationToken.None));
+    }
+
     private static ServiceProvider BuildProvider()
     {
         var services = new ServiceCollection();

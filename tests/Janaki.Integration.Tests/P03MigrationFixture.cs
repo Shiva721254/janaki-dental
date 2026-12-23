@@ -10,6 +10,7 @@ internal static class P03MigrationFixture
         await ApplyModuleAsync(migrator, root, "Patients", "0003_patients.sql");
         await ApplyModuleAsync(migrator, root, "Catalogue", "0003_catalogue.sql");
         await ApplyModuleAsync(migrator, root, "Appointments", "0003_appointments.sql");
+        await ApplyModuleAsync(migrator, root, "Access", "0003_sync_operation_log.sql");
     }
 
     private static async Task ApplyModuleAsync(ClinicDatabaseMigrator migrator, string root, string module, string file)
