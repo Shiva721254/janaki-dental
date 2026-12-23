@@ -1,0 +1,46 @@
+using Janaki.Contracts;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Janaki.Modules.Access;
+
+internal sealed record AccessSchemaInfo(string ModuleName, string SchemaName);
+
+internal interface IAccessStatusRepository
+{
+    Task<AccessSchemaInfo> ReadSchemaInfoAsync(CancellationToken cancellationToken);
+}
+
+internal interface IAccessStatusService : IModuleDescriptor;
+
+internal sealed class AccessStatusService(IAccessStatusRepository repository) : IAccessStatusService
+{
+    public string ModuleName => "Access";
+
+    public string SchemaName => "access";
+
+    public async Task<ModuleStatusDto> GetStatusAsync(CancellationToken cancellationToken)
+    {
+        var info = await repository.ReadSchemaInfoAsync(cancellationToken);
+        return new ModuleStatusDto(info.ModuleName, info.SchemaName, IsRegistered: true);
+    }
+}
+
+internal sealed class AccessStatusRepository : IAccessStatusRepository
+{
+    public Task<AccessSchemaInfo> ReadSchemaInfoAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(new AccessSchemaInfo("Access", "access"));
+    }
+}
+
+public static class AccessModuleExtensions
+{
+    public static IServiceCollection AddAccessModule(this IServiceCollection services)
+    {
+        services.AddScoped<IAccessStatusRepository, AccessStatusRepository>();
+        services.AddScoped<IAccessStatusService, AccessStatusService>();
+        services.AddScoped<IModuleDescriptor>(sp => sp.GetRequiredService<IAccessStatusService>());
+        return services;
+    }
+}

@@ -13,3 +13,7 @@ indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
+
+[*.cs]
+# Approved project namespace Janaki.Public.Web per JDC-ARCH-001 (C#-only solution)
+dotnet_diagnostic.CA1716.severity = none

@@ -1,0 +1,67 @@
+# Local development & CI verification stack ONLY (no production credentials or deployment).
+services:
+  clinic-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: janaki_clinic_dev
+      POSTGRES_USER: janaki_migrator
+      POSTGRES_PASSWORD: synthetic-dev-only-migrator
+    volumes:
+      - ./postgres/init-clinic-db.sql:/docker-entrypoint-initdb.d/01-init-clinic-db.sql:ro
+    networks:
+      - clinic-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U janaki_migrator -d janaki_clinic_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  public-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: janaki_public_dev
+      POSTGRES_USER: janaki_public_migrator
+      POSTGRES_PASSWORD: synthetic-dev-only-pub-migrator
+    volumes:
+      - ./postgres/init-public-db.sql:/docker-entrypoint-initdb.d/01-init-public-db.sql:ro
+    networks:
+      - public-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U janaki_public_migrator -d janaki_public_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  clinic-api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.clinic
+    environment:
+      ConnectionStrings__ClinicDb: "Host=clinic-db;Database=janaki_clinic_dev;Username=janaki_clinic_app;Password=synthetic-dev-clinic-app"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      clinic-db:
+        condition: service_healthy
+    networks:
+      - clinic-net
+
+  public-web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.public
+    environment:
+      ConnectionStrings__PublicDb: "Host=public-db;Database=janaki_public_dev;Username=janaki_public_app;Password=synthetic-dev-public-app"
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      public-db:
+        condition: service_healthy
+    networks:
+      - public-net
+
+networks:
+  clinic-net:
+    driver: bridge
+  public-net:
+    driver: bridge

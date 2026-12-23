@@ -1,0 +1,29 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY .editorconfig Directory.Build.props Directory.Packages.props JanakiDental.sln ./
+COPY tools/Janaki.Analyzers/ tools/Janaki.Analyzers/
+COPY src/Janaki.Contracts/ src/Janaki.Contracts/
+COPY src/Janaki.Infrastructure/ src/Janaki.Infrastructure/
+COPY src/Janaki.Modules.Patients/ src/Janaki.Modules.Patients/
+COPY src/Janaki.Modules.Appointments/ src/Janaki.Modules.Appointments/
+COPY src/Janaki.Modules.Clinical/ src/Janaki.Modules.Clinical/
+COPY src/Janaki.Modules.Billing/ src/Janaki.Modules.Billing/
+COPY src/Janaki.Modules.Catalogue/ src/Janaki.Modules.Catalogue/
+COPY src/Janaki.Modules.Access/ src/Janaki.Modules.Access/
+COPY src/Janaki.Clinic.UI/ src/Janaki.Clinic.UI/
+COPY src/Janaki.Clinic.Client/ src/Janaki.Clinic.Client/
+COPY src/Janaki.Clinic.Api/ src/Janaki.Clinic.Api/
+
+RUN dotnet restore src/Janaki.Clinic.Api/Janaki.Clinic.Api.csproj
+RUN dotnet restore src/Janaki.Clinic.Client/Janaki.Clinic.Client.csproj
+RUN dotnet publish src/Janaki.Clinic.Api/Janaki.Clinic.Api.csproj -c Release -o /app/publish --no-restore
+RUN dotnet publish src/Janaki.Clinic.Client/Janaki.Clinic.Client.csproj -c Release -o /app/client --no-restore
+RUN cp -r /app/client/wwwroot /app/publish/wwwroot
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+USER $APP_UID
+COPY --from=build /app/publish .
+ENV ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "Janaki.Clinic.Api.dll"]

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <ProjectReference Include="..\..\src\Janaki.Clinic.Api\Janaki.Clinic.Api.csproj" />
+    <ProjectReference Include="..\..\src\Janaki.Clinic.Client\Janaki.Clinic.Client.csproj" />
+    <ProjectReference Include="..\..\src\Janaki.Public.Web\Janaki.Public.Web.csproj" />
+  </ItemGroup>
+</Project>
