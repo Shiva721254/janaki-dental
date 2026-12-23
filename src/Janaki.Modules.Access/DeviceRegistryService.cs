@@ -10,15 +10,14 @@ internal sealed class DeviceRegistryService(
     IClinicClock clock) : IDeviceRegistryPort
 {
     public async Task<DeviceEnrollmentDto> RegisterDeviceAsync(
-        Guid? actorAccountId,
+        Guid actorAccountId,
         RegisterDeviceRequest request,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.DeviceId)) throw new ArgumentException("DeviceId is required.", nameof(request));
+        await RequireStepUpMfaAsync(actorAccountId, "device.register", request.DeviceId.Trim(), request.StepUpMfaCode, cancellationToken);
         var credential = OpaqueTokenGenerator.GenerateSessionToken();
-        var record = new RegisteredDeviceRecord(
-            request.DeviceId.Trim(), request.Label.Trim(), OpaqueTokenGenerator.HashSecret(credential),
-            request.IsSharedWorkstation, false, clock.UtcNow);
+        var record = new RegisteredDeviceRecord(request.DeviceId.Trim(), request.Label.Trim(), OpaqueTokenGenerator.HashSecret(credential), 1, request.IsSharedWorkstation, false, clock.UtcNow);
         if (!await deviceStore.TryCreateAsync(record, cancellationToken))
         {
             await audit.RecordAsync(actorAccountId, "device.register", "device", record.DeviceId, "denied:device_already_registered", cancellationToken);
@@ -36,20 +35,14 @@ internal sealed class DeviceRegistryService(
     }
 
     public async Task<DeviceEnrollmentDto> ReactivateDeviceAsync(
-        Guid actorAccountId,
-        string deviceId,
-        string stepUpMfaCode,
-        CancellationToken cancellationToken)
+        Guid actorAccountId, string deviceId, string stepUpMfaCode, CancellationToken cancellationToken)
     {
         var existing = await deviceStore.FindByIdAsync(deviceId, cancellationToken)
             ?? throw new KeyNotFoundException($"Device {deviceId} not found.");
-        if (!await authentication.VerifyStepUpMfaAsync(actorAccountId, stepUpMfaCode, cancellationToken))
-        {
-            await audit.RecordAsync(actorAccountId, "device.reactivate", "device", deviceId, "denied:step_up_mfa_required", cancellationToken);
-            throw new UnauthorizedAccessException("step_up_mfa_required");
-        }
+        await RequireStepUpMfaAsync(actorAccountId, "device.reactivate", deviceId, stepUpMfaCode, cancellationToken);
         var newCredential = OpaqueTokenGenerator.GenerateSessionToken();
         await deviceStore.ReactivateWithNewCredentialAsync(deviceId, OpaqueTokenGenerator.HashSecret(newCredential), clock.UtcNow, cancellationToken);
+        await sessionStore.RevokeByDeviceAsync(deviceId, clock.UtcNow, cancellationToken);
         await audit.RecordAsync(actorAccountId, "device.reactivate", "device", deviceId, "allowed", cancellationToken);
         return new DeviceEnrollmentDto(existing.DeviceId, existing.Label, existing.IsSharedWorkstation, false, newCredential);
     }
@@ -60,5 +53,14 @@ internal sealed class DeviceRegistryService(
         return devices
             .Select(d => new DeviceSummaryDto(d.DeviceId, d.Label, d.IsSharedWorkstation, d.IsBlocked, d.LastContactUtc))
             .ToArray();
+    }
+
+    private async Task RequireStepUpMfaAsync(Guid actorId, string action, string deviceId, string mfaCode, CancellationToken ct)
+    {
+        if (!await authentication.VerifyStepUpMfaAsync(actorId, mfaCode, ct))
+        {
+            await audit.RecordAsync(actorId, action, "device", deviceId, "denied:step_up_mfa_required", ct);
+            throw new UnauthorizedAccessException("step_up_mfa_required");
+        }
     }
 }

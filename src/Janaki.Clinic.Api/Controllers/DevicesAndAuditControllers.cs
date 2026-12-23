@@ -26,6 +26,7 @@ public sealed class DevicesController(IDeviceRegistryPort devicePort) : Controll
             var device = await devicePort.RegisterDeviceAsync(actorId, request, cancellationToken);
             return Created($"/api/v1/access/devices/{device.DeviceId}", device);
         }
+        catch (UnauthorizedAccessException ex) { return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
     }
 

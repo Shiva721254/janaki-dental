@@ -3,15 +3,29 @@ using Janaki.Contracts;
 
 namespace Janaki.Infrastructure.Persistence;
 
-internal sealed class InMemoryStaffAccountStore : IStaffAccountStore
+internal sealed class InMemoryStaffAccountStore(IDeviceStore deviceStore) : IStaffAccountStore
 {
     private readonly object _sync = new();
     private readonly Dictionary<Guid, StaffAccountRecord> _accounts = [];
     private readonly Dictionary<Guid, RecoveryCodeRecord> _codes = [];
+    private bool _bootstrapped;
 
-    public Task<int> CountAsync(CancellationToken cancellationToken)
+    public async Task<bool> TryBootstrapInitialOwnerAndDeviceAsync(
+        StaffAccountRecord owner,
+        IReadOnlyCollection<RecoveryCodeRecord> recoveryCodes,
+        RegisteredDeviceRecord initialDevice,
+        DateTimeOffset completedUtc,
+        CancellationToken cancellationToken)
     {
-        lock (_sync) return Task.FromResult(_accounts.Count);
+        lock (_sync)
+        {
+            if (_bootstrapped) return false;
+            _bootstrapped = true;
+            _accounts[owner.AccountId] = owner;
+            ReplaceCodesLocked(owner.AccountId, recoveryCodes);
+        }
+        await deviceStore.TryCreateAsync(initialDevice, cancellationToken);
+        return true;
     }
 
     public Task<StaffAccountRecord?> FindByUsernameAsync(string username, CancellationToken cancellationToken)
@@ -25,9 +39,13 @@ internal sealed class InMemoryStaffAccountStore : IStaffAccountStore
         lock (_sync) return Task.FromResult(_accounts.GetValueOrDefault(accountId));
     }
 
-    public Task CreateAsync(StaffAccountRecord account, CancellationToken cancellationToken)
+    public Task CreateAsync(StaffAccountRecord account, IReadOnlyCollection<RecoveryCodeRecord> recoveryCodes, CancellationToken cancellationToken)
     {
-        lock (_sync) _accounts[account.AccountId] = account;
+        lock (_sync)
+        {
+            _accounts[account.AccountId] = account;
+            ReplaceCodesLocked(account.AccountId, recoveryCodes);
+        }
         return Task.CompletedTask;
     }
 
@@ -44,15 +62,8 @@ internal sealed class InMemoryStaffAccountStore : IStaffAccountStore
         }
     }
 
-    public Task ResetFailedAttemptsAsync(Guid accountId, CancellationToken cancellationToken)
-    {
-        lock (_sync)
-        {
-            if (_accounts.TryGetValue(accountId, out var a))
-                _accounts[accountId] = a with { FailedLoginCount = 0, LockoutEndUtc = null };
-        }
-        return Task.CompletedTask;
-    }
+    public Task ResetFailedAttemptsAsync(Guid accountId, CancellationToken cancellationToken) =>
+        MutateAccountAsync(accountId, a => a with { FailedLoginCount = 0, LockoutEndUtc = null });
 
     public Task<bool> TryConsumeTotpStepAsync(Guid accountId, long matchedStep, CancellationToken cancellationToken)
     {
@@ -64,28 +75,27 @@ internal sealed class InMemoryStaffAccountStore : IStaffAccountStore
         }
     }
 
-    public Task DeactivateAsync(Guid accountId, string newSecurityStamp, CancellationToken cancellationToken) =>
+    public Task DeactivateAsync(Guid accountId, string newSecurityStamp, DateTimeOffset revokedUtc, CancellationToken cancellationToken) =>
         MutateAccountAsync(accountId, a => a with { IsActive = false, SecurityStamp = newSecurityStamp });
 
-    public Task UpdatePasswordAsync(Guid accountId, string newPasswordHash, string newSecurityStamp, CancellationToken cancellationToken) =>
+    public Task UpdatePasswordAsync(Guid accountId, string newPasswordHash, string newSecurityStamp, DateTimeOffset revokedUtc, CancellationToken cancellationToken) =>
         MutateAccountAsync(accountId, a => a with { PasswordHash = newPasswordHash, SecurityStamp = newSecurityStamp, FailedLoginCount = 0, LockoutEndUtc = null });
 
-    public Task UpdateTotpSecretAsync(Guid accountId, string newProtectedSecret, string newSecurityStamp, CancellationToken cancellationToken) =>
-        MutateAccountAsync(accountId, a => a with { TotpSecretProtected = newProtectedSecret, LastTotpStep = -1, SecurityStamp = newSecurityStamp });
-
-    public Task ReplaceRolesAsync(Guid accountId, IReadOnlyCollection<ClinicRole> roles, string newSecurityStamp, CancellationToken cancellationToken) =>
-        MutateAccountAsync(accountId, a => a with { Roles = roles.ToArray(), SecurityStamp = newSecurityStamp });
-
-    public Task ReplaceRecoveryCodesAsync(Guid accountId, IReadOnlyCollection<RecoveryCodeRecord> codes, CancellationToken cancellationToken)
+    public Task ResetMfaAtomicAsync(
+        Guid accountId, string newProtectedSecret, string newSecurityStamp,
+        IReadOnlyCollection<RecoveryCodeRecord> newRecoveryCodes, DateTimeOffset revokedUtc, CancellationToken cancellationToken)
     {
         lock (_sync)
         {
-            foreach (var oldId in _codes.Values.Where(c => c.AccountId == accountId).Select(c => c.CodeId).ToArray())
-                _codes.Remove(oldId);
-            foreach (var code in codes) _codes[code.CodeId] = code;
+            if (_accounts.TryGetValue(accountId, out var a))
+                _accounts[accountId] = a with { TotpSecretProtected = newProtectedSecret, LastTotpStep = -1, SecurityStamp = newSecurityStamp };
+            ReplaceCodesLocked(accountId, newRecoveryCodes);
         }
         return Task.CompletedTask;
     }
+
+    public Task ReplaceRolesAsync(Guid accountId, IReadOnlyCollection<ClinicRole> roles, string newSecurityStamp, DateTimeOffset revokedUtc, CancellationToken cancellationToken) =>
+        MutateAccountAsync(accountId, a => a with { Roles = roles.ToArray(), SecurityStamp = newSecurityStamp });
 
     public Task<bool> TryConsumeRecoveryCodeAsync(Guid accountId, string codeHash, DateTimeOffset usedUtc, CancellationToken cancellationToken)
     {
@@ -98,6 +108,13 @@ internal sealed class InMemoryStaffAccountStore : IStaffAccountStore
         }
     }
 
+    private void ReplaceCodesLocked(Guid accountId, IReadOnlyCollection<RecoveryCodeRecord> codes)
+    {
+        foreach (var oldId in _codes.Values.Where(c => c.AccountId == accountId).Select(c => c.CodeId).ToArray())
+            _codes.Remove(oldId);
+        foreach (var code in codes) _codes[code.CodeId] = code;
+    }
+
     private Task MutateAccountAsync(Guid accountId, Func<StaffAccountRecord, StaffAccountRecord> mutator)
     {
         lock (_sync)
@@ -108,17 +125,18 @@ internal sealed class InMemoryStaffAccountStore : IStaffAccountStore
     }
 }
 
-internal sealed class InMemorySessionStore(IStaffAccountStore accountStore) : ISessionStore
+internal sealed class InMemorySessionStore(IStaffAccountStore accountStore, IDeviceStore deviceStore) : ISessionStore
 {
     private readonly ConcurrentDictionary<Guid, SessionRecord> _sessions = new();
 
     public async Task<bool> TryCreateIfAccountValidAsync(SessionRecord session, CancellationToken cancellationToken)
     {
         var account = await accountStore.FindByIdAsync(session.AccountId, cancellationToken);
+        var device = await deviceStore.FindByIdAsync(session.DeviceId, cancellationToken);
         if (account is null || !account.IsActive || !string.Equals(account.SecurityStamp, session.AccountSecurityStamp, StringComparison.Ordinal))
-        {
             return false;
-        }
+        if (device is null || device.IsBlocked || device.CredentialVersion != session.DeviceCredentialVersion)
+            return false;
         _sessions[session.SessionId] = session;
         return true;
     }
@@ -167,10 +185,10 @@ internal sealed class InMemoryDeviceStore : IDeviceStore
         return Task.CompletedTask;
     }
 
-    public Task ReactivateWithNewCredentialAsync(string deviceId, string newCredentialHash, DateTimeOffset lastContactUtc, CancellationToken cancellationToken)
+    public Task ReactivateWithNewCredentialAsync(string deviceId, string newCredentialHash, DateTimeOffset nowUtc, CancellationToken cancellationToken)
     {
         if (_devices.TryGetValue(deviceId, out var d))
-            _devices[deviceId] = d with { IsBlocked = false, CredentialHash = newCredentialHash, LastContactUtc = lastContactUtc };
+            _devices[deviceId] = d with { IsBlocked = false, CredentialHash = newCredentialHash, CredentialVersion = d.CredentialVersion + 1, LastContactUtc = nowUtc };
         return Task.CompletedTask;
     }
 

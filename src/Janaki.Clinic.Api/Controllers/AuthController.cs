@@ -43,23 +43,17 @@ public sealed class AuthController(
     [HttpPost("bootstrap-owner")]
     [AllowAnonymous]
     [ValidateAntiForgeryToken]
-    public async Task<ActionResult<CreatedStaffAccountDto>> BootstrapOwnerAsync(
+    public async Task<ActionResult<BootstrapCompletedDto>> BootstrapOwnerAsync(
         [FromBody] BootstrapOwnerRequest request,
         CancellationToken cancellationToken)
     {
         try
         {
             var created = await accountPort.BootstrapInitialOwnerAsync(request, configuration["JANAKI_BOOTSTRAP_TOKEN"], cancellationToken);
-            return Created($"/api/v1/access/accounts/{created.AccountId}", created);
+            return Created($"/api/v1/access/accounts/{created.Owner.AccountId}", created);
         }
-        catch (UnauthorizedAccessException ex)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
+        catch (UnauthorizedAccessException ex) { return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
     }
 
     [HttpPost("login")]

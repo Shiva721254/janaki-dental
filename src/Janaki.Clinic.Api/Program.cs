@@ -28,13 +28,18 @@ public sealed class Program
     {
         services.AddProblemDetails();
         services.AddControllersWithViews();
-        var allowInMemory = environment.IsEnvironment("Testing")
-            || string.Equals(configuration["JANAKI_ALLOW_INMEMORY_STORES"], "true", StringComparison.OrdinalIgnoreCase);
-        services.AddJanakiInfrastructure(configuration.GetConnectionString("ClinicDb"), allowInMemory);
+        services.AddJanakiInfrastructure(
+            configuration.GetConnectionString("ClinicDb"),
+            AllowInMemoryStores(configuration, environment),
+            configuration["JANAKI_DATA_PROTECTION_KEYS_DIR"]);
         services.AddAccessSecurity();
         services.AddScoped<IPlatformStatusService, PlatformStatusService>();
         RegisterClinicModules(services);
     }
+
+    private static bool AllowInMemoryStores(ConfigurationManager configuration, IWebHostEnvironment environment) =>
+        environment.IsEnvironment("Testing")
+        || string.Equals(configuration["JANAKI_ALLOW_INMEMORY_STORES"], "true", StringComparison.OrdinalIgnoreCase);
 
     private static void RegisterClinicModules(IServiceCollection services)
     {

@@ -4,6 +4,7 @@ using Janaki.Infrastructure.Persistence;
 using Janaki.Infrastructure.Security;
 using Janaki.Infrastructure.Time;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -11,12 +12,15 @@ namespace Janaki.Infrastructure;
 
 public static class InfrastructureExtensions
 {
+    public const string DataProtectionApplicationName = "Janaki.Clinic.Platform";
+
     public static IServiceCollection AddJanakiInfrastructure(
         this IServiceCollection services,
         string? clinicConnectionString = null,
-        bool allowInMemoryFallback = false)
+        bool allowInMemoryFallback = false,
+        string? dataProtectionKeysDirectory = null)
     {
-        services.AddDataProtection();
+        ConfigureDataProtection(services, dataProtectionKeysDirectory);
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
         services.AddSingleton<IClinicClock, SystemClinicClock>();
         RegisterStores(services, clinicConnectionString, allowInMemoryFallback);
@@ -25,6 +29,16 @@ public static class InfrastructureExtensions
 
     public static IApplicationBuilder UseNoStoreApiHeaders(this IApplicationBuilder app) =>
         app.UseMiddleware<NoStoreApiHeadersMiddleware>();
+
+    private static void ConfigureDataProtection(IServiceCollection services, string? keysDirectory)
+    {
+        var dp = services.AddDataProtection().SetApplicationName(DataProtectionApplicationName);
+        if (!string.IsNullOrWhiteSpace(keysDirectory))
+        {
+            Directory.CreateDirectory(keysDirectory);
+            dp.PersistKeysToFileSystem(new DirectoryInfo(keysDirectory));
+        }
+    }
 
     private static void RegisterStores(IServiceCollection services, string? clinicConnectionString, bool allowInMemoryFallback)
     {

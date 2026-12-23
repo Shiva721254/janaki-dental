@@ -1,4 +1,3 @@
-using System.Globalization;
 using Janaki.Contracts;
 using Npgsql;
 
@@ -9,10 +8,37 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
     private const string SelectColumns =
         "account_id, username, display_name, password_hash, security_stamp, totp_secret_protected, last_totp_step, is_active, failed_login_count, lockout_end_utc";
 
-    public async Task<int> CountAsync(CancellationToken cancellationToken)
+    private const string RecordFailedSql = """
+        UPDATE access.staff_account
+        SET failed_login_count = failed_login_count + 1,
+            lockout_end_utc = CASE WHEN failed_login_count + 1 >= @max THEN @lockout ELSE lockout_end_utc END
+        WHERE account_id = @id
+        RETURNING failed_login_count, lockout_end_utc;
+        """;
+
+    private const string BootstrapGuardSql = """
+        INSERT INTO access.bootstrap_state (singleton_id, completed_utc, owner_account_id)
+        VALUES (1, @now, @aid)
+        ON CONFLICT (singleton_id) DO NOTHING;
+        """;
+
+    public async Task<bool> TryBootstrapInitialOwnerAndDeviceAsync(
+        StaffAccountRecord owner,
+        IReadOnlyCollection<RecoveryCodeRecord> recoveryCodes,
+        RegisteredDeviceRecord initialDevice,
+        DateTimeOffset completedUtc,
+        CancellationToken cancellationToken)
     {
-        await using var cmd = dataSource.CreateCommand("SELECT COUNT(*) FROM access.staff_account;");
-        return Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
+        await using var conn = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var tx = await conn.BeginTransactionAsync(cancellationToken);
+        if (!await TryClaimBootstrapSingletonAsync(conn, tx, owner.AccountId, completedUtc, cancellationToken))
+        {
+            await tx.RollbackAsync(cancellationToken);
+            return false;
+        }
+        await InsertBootstrapEntitiesAsync(conn, tx, owner, recoveryCodes, initialDevice, cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+        return true;
     }
 
     public Task<StaffAccountRecord?> FindByUsernameAsync(string username, CancellationToken cancellationToken) =>
@@ -21,22 +47,18 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
     public Task<StaffAccountRecord?> FindByIdAsync(Guid accountId, CancellationToken cancellationToken) =>
         FindSingleAsync("WHERE account_id = @val", accountId, cancellationToken);
 
-    public async Task CreateAsync(StaffAccountRecord account, CancellationToken cancellationToken)
+    public async Task CreateAsync(
+        StaffAccountRecord account,
+        IReadOnlyCollection<RecoveryCodeRecord> recoveryCodes,
+        CancellationToken cancellationToken)
     {
         await using var conn = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var tx = await conn.BeginTransactionAsync(cancellationToken);
         await InsertAccountRowAsync(conn, tx, account, cancellationToken);
         await InsertRolesAsync(conn, tx, account.AccountId, account.Roles, cancellationToken);
+        await InsertRecoveryCodesAsync(conn, tx, recoveryCodes, cancellationToken);
         await tx.CommitAsync(cancellationToken);
     }
-
-    private const string RecordFailedSql = """
-        UPDATE access.staff_account
-        SET failed_login_count = failed_login_count + 1,
-            lockout_end_utc = CASE WHEN failed_login_count + 1 >= @max THEN @lockout ELSE lockout_end_utc END
-        WHERE account_id = @id
-        RETURNING failed_login_count, lockout_end_utc;
-        """;
 
     public async Task<FailedAttemptOutcome> RecordFailedAttemptAsync(
         Guid accountId, int maxAttempts, DateTimeOffset lockoutUntilUtc, CancellationToken cancellationToken)
@@ -64,31 +86,41 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
         return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
-    public Task DeactivateAsync(Guid accountId, string newSecurityStamp, CancellationToken cancellationToken) =>
-        ExecuteStampUpdateAsync("UPDATE access.staff_account SET is_active = FALSE, security_stamp = @s WHERE account_id = @id;", accountId, newSecurityStamp, null, cancellationToken);
+    public Task DeactivateAsync(Guid accountId, string newSecurityStamp, DateTimeOffset revokedUtc, CancellationToken cancellationToken) =>
+        ExecuteAtomicAccountAndRevokeAsync(
+            "UPDATE access.staff_account SET is_active = FALSE, security_stamp = @s WHERE account_id = @id;",
+            accountId, newSecurityStamp, null, revokedUtc, cancellationToken);
 
-    public Task UpdatePasswordAsync(Guid accountId, string newPasswordHash, string newSecurityStamp, CancellationToken cancellationToken) =>
-        ExecuteStampUpdateAsync("UPDATE access.staff_account SET password_hash = @v, security_stamp = @s, failed_login_count = 0, lockout_end_utc = NULL WHERE account_id = @id;", accountId, newSecurityStamp, newPasswordHash, cancellationToken);
+    public Task UpdatePasswordAsync(Guid accountId, string newPasswordHash, string newSecurityStamp, DateTimeOffset revokedUtc, CancellationToken cancellationToken) =>
+        ExecuteAtomicAccountAndRevokeAsync(
+            "UPDATE access.staff_account SET password_hash = @v, security_stamp = @s, failed_login_count = 0, lockout_end_utc = NULL WHERE account_id = @id;",
+            accountId, newSecurityStamp, newPasswordHash, revokedUtc, cancellationToken);
 
-    public Task UpdateTotpSecretAsync(Guid accountId, string newProtectedSecret, string newSecurityStamp, CancellationToken cancellationToken) =>
-        ExecuteStampUpdateAsync("UPDATE access.staff_account SET totp_secret_protected = @v, last_totp_step = -1, security_stamp = @s WHERE account_id = @id;", accountId, newSecurityStamp, newProtectedSecret, cancellationToken);
-
-    public async Task ReplaceRolesAsync(Guid accountId, IReadOnlyCollection<ClinicRole> roles, string newSecurityStamp, CancellationToken cancellationToken)
+    public async Task ResetMfaAtomicAsync(
+        Guid accountId,
+        string newProtectedSecret,
+        string newSecurityStamp,
+        IReadOnlyCollection<RecoveryCodeRecord> newRecoveryCodes,
+        DateTimeOffset revokedUtc,
+        CancellationToken cancellationToken)
     {
         await using var conn = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var tx = await conn.BeginTransactionAsync(cancellationToken);
-        await ExecuteInTxAsync(conn, tx, "DELETE FROM access.staff_role WHERE account_id = @id;", accountId, null, cancellationToken);
-        await InsertRolesAsync(conn, tx, accountId, roles, cancellationToken);
-        await ExecuteInTxAsync(conn, tx, "UPDATE access.staff_account SET security_stamp = @s WHERE account_id = @id;", accountId, newSecurityStamp, cancellationToken);
+        await ExecuteInTxAsync(conn, tx, "UPDATE access.staff_account SET totp_secret_protected = @v, last_totp_step = -1, security_stamp = @s WHERE account_id = @id;", accountId, newSecurityStamp, newProtectedSecret, cancellationToken);
+        await ExecuteInTxAsync(conn, tx, "DELETE FROM access.recovery_code WHERE account_id = @id;", accountId, null, null, cancellationToken);
+        await InsertRecoveryCodesAsync(conn, tx, newRecoveryCodes, cancellationToken);
+        await RevokeSessionsInTxAsync(conn, tx, accountId, revokedUtc, cancellationToken);
         await tx.CommitAsync(cancellationToken);
     }
 
-    public async Task ReplaceRecoveryCodesAsync(Guid accountId, IReadOnlyCollection<RecoveryCodeRecord> codes, CancellationToken cancellationToken)
+    public async Task ReplaceRolesAsync(Guid accountId, IReadOnlyCollection<ClinicRole> roles, string newSecurityStamp, DateTimeOffset revokedUtc, CancellationToken cancellationToken)
     {
         await using var conn = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var tx = await conn.BeginTransactionAsync(cancellationToken);
-        await ExecuteInTxAsync(conn, tx, "DELETE FROM access.recovery_code WHERE account_id = @id;", accountId, null, cancellationToken);
-        foreach (var code in codes) await InsertRecoveryCodeAsync(conn, tx, code, cancellationToken);
+        await ExecuteInTxAsync(conn, tx, "DELETE FROM access.staff_role WHERE account_id = @id;", accountId, null, null, cancellationToken);
+        await InsertRolesAsync(conn, tx, accountId, roles, cancellationToken);
+        await ExecuteInTxAsync(conn, tx, "UPDATE access.staff_account SET security_stamp = @s WHERE account_id = @id;", accountId, newSecurityStamp, null, cancellationToken);
+        await RevokeSessionsInTxAsync(conn, tx, accountId, revokedUtc, cancellationToken);
         await tx.CommitAsync(cancellationToken);
     }
 
@@ -102,20 +134,61 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
         return await cmd.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
-    private async Task ExecuteStampUpdateAsync(string sql, Guid accountId, string stamp, string? val, CancellationToken ct)
+    private async Task ExecuteAtomicAccountAndRevokeAsync(string sql, Guid accountId, string stamp, string? val, DateTimeOffset revokedUtc, CancellationToken ct)
     {
-        await using var cmd = dataSource.CreateCommand(sql);
-        cmd.Parameters.AddWithValue("id", accountId);
-        cmd.Parameters.AddWithValue("s", stamp);
-        if (val is not null) cmd.Parameters.AddWithValue("v", val);
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await ExecuteInTxAsync(conn, tx, sql, accountId, stamp, val, ct);
+        await RevokeSessionsInTxAsync(conn, tx, accountId, revokedUtc, ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private static async Task<bool> TryClaimBootstrapSingletonAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid ownerId, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(BootstrapGuardSql, conn, tx);
+        cmd.Parameters.AddWithValue("now", now);
+        cmd.Parameters.AddWithValue("aid", ownerId);
+        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    private static async Task InsertBootstrapEntitiesAsync(
+        NpgsqlConnection conn, NpgsqlTransaction tx, StaffAccountRecord owner,
+        IReadOnlyCollection<RecoveryCodeRecord> codes, RegisteredDeviceRecord device, CancellationToken ct)
+    {
+        await InsertDeviceRowAsync(conn, tx, device, ct);
+        await InsertAccountRowAsync(conn, tx, owner, ct);
+        await InsertRolesAsync(conn, tx, owner.AccountId, owner.Roles, ct);
+        await InsertRecoveryCodesAsync(conn, tx, codes, ct);
+    }
+
+    private static async Task InsertDeviceRowAsync(NpgsqlConnection conn, NpgsqlTransaction tx, RegisteredDeviceRecord d, CancellationToken ct)
+    {
+        const string sql = "INSERT INTO access.registered_device (device_id, label, credential_hash, credential_version, is_shared_workstation, is_blocked, last_contact_utc) VALUES (@id, @l, @ch, @v, @s, @b, @c);";
+        await using var cmd = new NpgsqlCommand(sql, conn, tx);
+        cmd.Parameters.AddWithValue("id", d.DeviceId);
+        cmd.Parameters.AddWithValue("l", d.Label);
+        cmd.Parameters.AddWithValue("ch", d.CredentialHash);
+        cmd.Parameters.AddWithValue("v", d.CredentialVersion);
+        cmd.Parameters.AddWithValue("s", d.IsSharedWorkstation);
+        cmd.Parameters.AddWithValue("b", d.IsBlocked);
+        cmd.Parameters.AddWithValue("c", d.LastContactUtc);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    private static async Task ExecuteInTxAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, Guid id, string? stamp, CancellationToken ct)
+    private static async Task ExecuteInTxAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, Guid id, string? stamp, string? val, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand(sql, conn, tx);
         cmd.Parameters.AddWithValue("id", id);
         if (stamp is not null) cmd.Parameters.AddWithValue("s", stamp);
+        if (val is not null) cmd.Parameters.AddWithValue("v", val);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task RevokeSessionsInTxAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid accountId, DateTimeOffset revokedUtc, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("UPDATE access.session SET revoked_utc = @r WHERE account_id = @id AND revoked_utc IS NULL;", conn, tx);
+        cmd.Parameters.AddWithValue("id", accountId);
+        cmd.Parameters.AddWithValue("r", revokedUtc);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -169,13 +242,16 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
         }
     }
 
-    private static async Task InsertRecoveryCodeAsync(NpgsqlConnection conn, NpgsqlTransaction tx, RecoveryCodeRecord c, CancellationToken ct)
+    private static async Task InsertRecoveryCodesAsync(NpgsqlConnection conn, NpgsqlTransaction tx, IReadOnlyCollection<RecoveryCodeRecord> codes, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("INSERT INTO access.recovery_code (code_id, account_id, code_hash, used_utc) VALUES (@id, @a, @h, NULL);", conn, tx);
-        cmd.Parameters.AddWithValue("id", c.CodeId);
-        cmd.Parameters.AddWithValue("a", c.AccountId);
-        cmd.Parameters.AddWithValue("h", c.CodeHash);
-        await cmd.ExecuteNonQueryAsync(ct);
+        foreach (var c in codes)
+        {
+            await using var cmd = new NpgsqlCommand("INSERT INTO access.recovery_code (code_id, account_id, code_hash, used_utc) VALUES (@id, @a, @h, NULL);", conn, tx);
+            cmd.Parameters.AddWithValue("id", c.CodeId);
+            cmd.Parameters.AddWithValue("a", c.AccountId);
+            cmd.Parameters.AddWithValue("h", c.CodeHash);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
     }
 
     private static void AddInsertParams(NpgsqlCommand cmd, StaffAccountRecord a)

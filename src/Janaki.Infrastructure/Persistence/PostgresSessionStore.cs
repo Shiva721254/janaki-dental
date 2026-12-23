@@ -6,14 +6,16 @@ namespace Janaki.Infrastructure.Persistence;
 internal sealed class PostgresSessionStore(NpgsqlDataSource dataSource) : ISessionStore
 {
     private const string AtomicInsertSql = """
-        INSERT INTO access.session (session_id, token_hash, account_id, account_security_stamp, device_id, issued_utc, last_seen_utc, expires_utc, revoked_utc, mfa_verified_utc)
-        SELECT @id, @h, @a, @s, @d, @i, @ls, @e, @r, @m
-        FROM access.staff_account
-        WHERE account_id = @a AND is_active = TRUE AND security_stamp = @s;
+        INSERT INTO access.session (session_id, token_hash, account_id, account_security_stamp, device_id, device_credential_version, issued_utc, last_seen_utc, expires_utc, revoked_utc, mfa_verified_utc)
+        SELECT @id, @h, @a, @s, @d, @dv, @i, @ls, @e, @r, @m
+        FROM access.staff_account a
+        INNER JOIN access.registered_device d ON d.device_id = @d
+        WHERE a.account_id = @a AND a.is_active = TRUE AND a.security_stamp = @s
+          AND d.is_blocked = FALSE AND d.credential_version = @dv;
         """;
 
     private const string SelectByHashSql = """
-        SELECT session_id, token_hash, account_id, account_security_stamp, device_id, issued_utc, last_seen_utc, expires_utc, revoked_utc, mfa_verified_utc
+        SELECT session_id, token_hash, account_id, account_security_stamp, device_id, device_credential_version, issued_utc, last_seen_utc, expires_utc, revoked_utc, mfa_verified_utc
         FROM access.session WHERE token_hash = @h;
         """;
 
@@ -64,6 +66,12 @@ internal sealed class PostgresSessionStore(NpgsqlDataSource dataSource) : ISessi
         cmd.Parameters.AddWithValue("a", s.AccountId);
         cmd.Parameters.AddWithValue("s", s.AccountSecurityStamp);
         cmd.Parameters.AddWithValue("d", s.DeviceId);
+        cmd.Parameters.AddWithValue("dv", s.DeviceCredentialVersion);
+        AddSessionTimeParams(cmd, s);
+    }
+
+    private static void AddSessionTimeParams(NpgsqlCommand cmd, SessionRecord s)
+    {
         cmd.Parameters.AddWithValue("i", s.IssuedUtc);
         cmd.Parameters.AddWithValue("ls", s.LastSeenUtc);
         cmd.Parameters.AddWithValue("e", s.ExpiresUtc);
@@ -73,9 +81,9 @@ internal sealed class PostgresSessionStore(NpgsqlDataSource dataSource) : ISessi
 
     private static SessionRecord MapSession(NpgsqlDataReader r) =>
         new(
-            r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetString(3), r.GetString(4),
-            r.GetFieldValue<DateTimeOffset>(5), r.GetFieldValue<DateTimeOffset>(6),
-            r.GetFieldValue<DateTimeOffset>(7),
-            r.IsDBNull(8) ? null : r.GetFieldValue<DateTimeOffset>(8),
-            r.GetFieldValue<DateTimeOffset>(9));
+            r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetString(3), r.GetString(4), r.GetInt32(5),
+            r.GetFieldValue<DateTimeOffset>(6), r.GetFieldValue<DateTimeOffset>(7),
+            r.GetFieldValue<DateTimeOffset>(8),
+            r.IsDBNull(9) ? null : r.GetFieldValue<DateTimeOffset>(9),
+            r.GetFieldValue<DateTimeOffset>(10));
 }

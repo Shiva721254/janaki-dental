@@ -5,7 +5,6 @@ using Janaki.Clinic.Api.Controllers;
 using Janaki.Contracts;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -33,20 +32,19 @@ public sealed class ClinicApiAccessSecurityTests
     public async Task CookieAuthenticatedPostWithoutCsrfTokenIsRejected()
     {
         await using var factory = CreateTestingFactory();
-        var (owner, devCred) = await SeedOwnerAndDeviceAsync(factory);
         using var client = CreateHttpsClient(factory);
-        await LoginViaApiAsync(factory, client, owner, devCred);
-        var noCsrfResp = await client.PostAsync("/api/v1/auth/logout", null);
-        Assert.Equal(HttpStatusCode.BadRequest, noCsrfResp.StatusCode);
+        var boot = await BootstrapOwnerViaHttpAsync(client);
+        await LoginViaApiAsync(factory, client, boot.Owner, boot.InitialDevice);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
     }
 
     [Fact]
     public async Task LogoutRevokesSessionAndStaleCookieReplayReturns401WithNoStore()
     {
         await using var factory = CreateTestingFactory();
-        var (owner, devCred) = await SeedOwnerAndDeviceAsync(factory);
         using var client = CreateHttpsClient(factory);
-        var sessionCookie = await LoginViaApiAsync(factory, client, owner, devCred);
+        var boot = await BootstrapOwnerViaHttpAsync(client);
+        var sessionCookie = await LoginViaApiAsync(factory, client, boot.Owner, boot.InitialDevice);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
         await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/auth/logout", null);
         using var replayReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/me");
@@ -58,10 +56,10 @@ public sealed class ClinicApiAccessSecurityTests
     public async Task FailedAccountSwitchRevokesPriorSessionCookie()
     {
         await using var factory = CreateTestingFactory();
-        var (owner, devCred) = await SeedOwnerAndDeviceAsync(factory);
         using var client = CreateHttpsClient(factory);
-        var priorCookie = await LoginViaApiAsync(factory, client, owner, devCred);
-        var failedReq = new LoginRequest(owner.Username, "WrongPassword#1", "000000", "ws-01", devCred);
+        var boot = await BootstrapOwnerViaHttpAsync(client);
+        var priorCookie = await LoginViaApiAsync(factory, client, boot.Owner, boot.InitialDevice);
+        var failedReq = new LoginRequest(boot.Owner.Username, "WrongPassword#1", "000000", boot.InitialDevice.DeviceId, boot.InitialDevice.DeviceCredential);
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/auth/login", failedReq)).StatusCode);
         using var staleCheck = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/me");
         staleCheck.Headers.Add("Cookie", priorCookie);
@@ -69,29 +67,46 @@ public sealed class ClinicApiAccessSecurityTests
     }
 
     [Fact]
-    public async Task AdministratorPrivilegeEscalationAttemptsReturn403Forbidden()
+    public async Task ReceptionistIsForbiddenFromAccountManagementAndAuditEndpoints()
     {
         await using var factory = CreateTestingFactory();
-        var (owner, devCred) = await SeedOwnerAndDeviceAsync(factory);
-        var admin = await SeedStaffViaOwnerAsync(factory, owner, "admin.esc", ClinicRole.Administrator);
-        using var client = CreateHttpsClient(factory);
-        await LoginViaApiAsync(factory, client, admin, devCred);
-        var createOwner = new CreateStaffAccountRequest("rogue.owner", "Rogue", "StrongPass#2026", [ClinicRole.Owner], GenerateTotp(factory, admin, 35));
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/access/accounts", createOwner)).StatusCode);
-        var resetOwnerMfa = new StepUpMfaRequest(GenerateTotp(factory, admin, 70));
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendWithCsrfAsync(client, HttpMethod.Post, $"/api/v1/access/accounts/{owner.AccountId}/reset-mfa", resetOwnerMfa)).StatusCode);
+        using var ownerClient = CreateHttpsClient(factory);
+        var boot = await BootstrapOwnerViaHttpAsync(ownerClient);
+        await LoginViaApiAsync(factory, ownerClient, boot.Owner, boot.InitialDevice);
+        var rec = await CreateStaffViaHttpAsync(factory, ownerClient, boot.Owner, "rec.api", ClinicRole.Receptionist, 35);
+        using var recClient = CreateHttpsClient(factory);
+        await LoginViaApiAsync(factory, recClient, rec, boot.InitialDevice);
+        Assert.Equal(HttpStatusCode.Forbidden, (await recClient.GetAsync("/api/v1/access/devices")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await recClient.GetAsync("/api/v1/access/activity")).StatusCode);
     }
 
     [Fact]
-    public async Task DeviceImpersonationAndDuplicateRegistrationAreRejected()
+    public async Task AdministratorPrivilegeEscalationAttemptsReturn403Forbidden()
     {
         await using var factory = CreateTestingFactory();
-        var (owner, devCred) = await SeedOwnerAndDeviceAsync(factory);
+        using var ownerClient = CreateHttpsClient(factory);
+        var boot = await BootstrapOwnerViaHttpAsync(ownerClient);
+        await LoginViaApiAsync(factory, ownerClient, boot.Owner, boot.InitialDevice);
+        var admin = await CreateStaffViaHttpAsync(factory, ownerClient, boot.Owner, "admin.esc", ClinicRole.Administrator, 35);
+        using var adminClient = CreateHttpsClient(factory);
+        await LoginViaApiAsync(factory, adminClient, admin, boot.InitialDevice);
+        var createOwner = new CreateStaffAccountRequest("rogue.owner", "Rogue", "StrongPass#2026", [ClinicRole.Owner], GenerateTotp(factory, admin, 35));
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendWithCsrfAsync(adminClient, HttpMethod.Post, "/api/v1/access/accounts", createOwner)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendWithCsrfAsync(adminClient, HttpMethod.Post, $"/api/v1/access/accounts/{boot.Owner.AccountId}/reset-mfa", new StepUpMfaRequest(GenerateTotp(factory, admin, 70)))).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeviceImpersonationAndDuplicateOrUnauthenticatedMfaRegistrationAreRejected()
+    {
+        await using var factory = CreateTestingFactory();
         using var client = CreateHttpsClient(factory);
-        var impReq = new LoginRequest(owner.Username, "StrongPass#2026", GenerateTotp(factory, owner, 0), "ws-01", "spoofed-credential");
+        var boot = await BootstrapOwnerViaHttpAsync(client);
+        var impReq = new LoginRequest(boot.Owner.Username, "StrongPass#2026", GenerateTotp(factory, boot.Owner, 0), boot.InitialDevice.DeviceId, "spoofed-credential");
         Assert.Equal(HttpStatusCode.Forbidden, (await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/auth/login", impReq)).StatusCode);
-        await LoginViaApiAsync(factory, client, owner, devCred);
-        var dupDev = new RegisterDeviceRequest("ws-01", "Duplicate", true);
+        await LoginViaApiAsync(factory, client, boot.Owner, boot.InitialDevice);
+        var badMfaDev = new RegisterDeviceRequest("ws-02", "Desk 2", true, "000000");
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/access/devices", badMfaDev)).StatusCode);
+        var dupDev = new RegisterDeviceRequest(boot.InitialDevice.DeviceId, "Dup", true, GenerateTotp(factory, boot.Owner, 35));
         Assert.Equal(HttpStatusCode.Conflict, (await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/access/devices", dupDev)).StatusCode);
     }
 
@@ -99,37 +114,34 @@ public sealed class ClinicApiAccessSecurityTests
         new WebApplicationFactory<Janaki.Clinic.Api.Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Testing");
-            b.ConfigureAppConfiguration((_, cfg) =>
-                cfg.AddInMemoryCollection(new Dictionary<string, string?> { ["JANAKI_BOOTSTRAP_TOKEN"] = BootstrapToken }));
+            b.UseSetting("JANAKI_BOOTSTRAP_TOKEN", BootstrapToken);
         });
 
     private static HttpClient CreateHttpsClient(WebApplicationFactory<Janaki.Clinic.Api.Program> factory) =>
         factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
 
-    private static async Task<(CreatedStaffAccountDto Owner, string DeviceCred)> SeedOwnerAndDeviceAsync(WebApplicationFactory<Janaki.Clinic.Api.Program> factory)
+    private static async Task<BootstrapCompletedDto> BootstrapOwnerViaHttpAsync(HttpClient client)
     {
-        using var scope = factory.Services.CreateScope();
-        var devices = scope.ServiceProvider.GetRequiredService<IDeviceRegistryPort>();
-        var accounts = scope.ServiceProvider.GetRequiredService<IStaffAccountManagementPort>();
-        var dev = await devices.RegisterDeviceAsync(null, new RegisterDeviceRequest("ws-01", "Shared Desk", true), CancellationToken.None);
-        var owner = await accounts.BootstrapInitialOwnerAsync(new BootstrapOwnerRequest(BootstrapToken, "owner.api", "Owner", "StrongPass#2026"), BootstrapToken, CancellationToken.None);
-        return (owner, dev.DeviceCredential);
+        var req = new BootstrapOwnerRequest(BootstrapToken, "owner.api", "Owner", "StrongPass#2026", "ws-01", "Shared Desk", true);
+        var resp = await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/auth/bootstrap-owner", req);
+        Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+        return (await resp.Content.ReadFromJsonAsync<BootstrapCompletedDto>())!;
     }
 
-    private static async Task<CreatedStaffAccountDto> SeedStaffViaOwnerAsync(
-        WebApplicationFactory<Janaki.Clinic.Api.Program> factory, CreatedStaffAccountDto owner, string username, ClinicRole role)
+    private static async Task<CreatedStaffAccountDto> CreateStaffViaHttpAsync(
+        WebApplicationFactory<Janaki.Clinic.Api.Program> factory, HttpClient ownerClient, CreatedStaffAccountDto owner, string username, ClinicRole role, int offsetSeconds)
     {
-        using var scope = factory.Services.CreateScope();
-        var accounts = scope.ServiceProvider.GetRequiredService<IStaffAccountManagementPort>();
-        var code = GenerateTotp(factory, owner, -30);
-        return await accounts.CreateAccountAsync(owner.AccountId, new CreateStaffAccountRequest(username, username, "StrongPass#2026", [role], code), CancellationToken.None);
+        var req = new CreateStaffAccountRequest(username, username, "StrongPass#2026", [role], GenerateTotp(factory, owner, offsetSeconds));
+        var resp = await SendWithCsrfAsync(ownerClient, HttpMethod.Post, "/api/v1/access/accounts", req);
+        Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
+        return (await resp.Content.ReadFromJsonAsync<CreatedStaffAccountDto>())!;
     }
 
     private static async Task<string> LoginViaApiAsync(
-        WebApplicationFactory<Janaki.Clinic.Api.Program> factory, HttpClient client, CreatedStaffAccountDto staff, string deviceCred)
+        WebApplicationFactory<Janaki.Clinic.Api.Program> factory, HttpClient client, CreatedStaffAccountDto staff, DeviceEnrollmentDto device)
     {
         var code = GenerateTotp(factory, staff, 0);
-        var resp = await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/auth/login", new LoginRequest(staff.Username, "StrongPass#2026", code, "ws-01", deviceCred));
+        var resp = await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/auth/login", new LoginRequest(staff.Username, "StrongPass#2026", code, device.DeviceId, device.DeviceCredential));
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         return ExtractSessionCookie(resp);
     }

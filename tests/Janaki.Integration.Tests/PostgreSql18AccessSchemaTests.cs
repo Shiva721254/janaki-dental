@@ -8,7 +8,6 @@ using Janaki.Infrastructure.Persistence;
 using Janaki.Modules.Access;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Testcontainers.PostgreSql;
@@ -27,6 +26,7 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
         .Build();
 
     private string _runtimeConnectionString = string.Empty;
+    private string _dpKeysDir = string.Empty;
 
     public async Task InitializeAsync()
     {
@@ -36,6 +36,7 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
         await ExecuteAsMigratorAsync(CreateRuntimeRoleSql);
         await ExecuteAsMigratorAsync(AccessSchemaMigration.GrantRuntimeRoleSql);
         _runtimeConnectionString = BuildRuntimeConnectionString();
+        _dpKeysDir = Path.Combine(Path.GetTempPath(), $"janaki-dpkeys-{Guid.NewGuid():N}");
     }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
@@ -48,7 +49,7 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
         await using var conn = new NpgsqlConnection(_container.GetConnectionString());
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'access';", conn);
-        Assert.Equal(6L, Convert.ToInt64(await cmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
+        Assert.Equal(7L, Convert.ToInt64(await cmd.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -65,15 +66,28 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TotpReplayProtectionSurvivesApplicationRestartInPostgres18()
+    public async Task ConcurrentBootstrapAttemptsProduceExactlyOneWinnerInPostgres18()
     {
         await TruncateAccessTablesAsync();
-        var (owner, devCred, usedCode) = await BootstrapAndLoginOnceAsync();
+        var t1 = TryBootstrapInNewScopeAsync("owner.a", "pg-boot-a");
+        var t2 = TryBootstrapInNewScopeAsync("owner.b", "pg-boot-b");
+        var results = await Task.WhenAll(t1, t2);
+        Assert.Equal(1, results.Count(r => r));
+        Assert.Equal(1, results.Count(r => !r));
+    }
+
+    [Fact]
+    public async Task TotpReplayProtectionAndPersistentKeyRingSurviveRestartInPostgres18()
+    {
+        await TruncateAccessTablesAsync();
+        var (boot, usedCode) = await BootstrapAndLoginOnceAsync();
         using var restartedProvider = BuildRuntimeServiceProvider();
         var auth = restartedProvider.GetRequiredService<IAccessAuthenticationPort>();
-        var replay = await auth.LoginAsync(new LoginRequest(owner.Username, "StrongPass#2026", usedCode, "pg-desk-01", devCred), null, CancellationToken.None);
+        var replay = await auth.LoginAsync(new LoginRequest(boot.Owner.Username, "StrongPass#2026", usedCode, boot.InitialDevice.DeviceId, boot.InitialDevice.DeviceCredential), null, CancellationToken.None);
         Assert.False(replay.Succeeded);
-        Assert.Equal("invalid_mfa", replay.ErrorCode);
+        var nextCode = restartedProvider.GetRequiredService<ITotpCodeProvider>().GenerateCode(boot.Owner.TotpSecretBase32, DateTimeOffset.UtcNow.AddSeconds(30));
+        var validAfterRestart = await auth.LoginAsync(new LoginRequest(boot.Owner.Username, "StrongPass#2026", nextCode, boot.InitialDevice.DeviceId, boot.InitialDevice.DeviceCredential), null, CancellationToken.None);
+        Assert.True(validAfterRestart.Succeeded);
     }
 
     [Fact]
@@ -81,11 +95,10 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
     {
         await TruncateAccessTablesAsync();
         using var provider = BuildRuntimeServiceProvider();
-        var dev = await provider.GetRequiredService<IDeviceRegistryPort>().RegisterDeviceAsync(null, new RegisterDeviceRequest("pg-conc", "PG Conc", true), CancellationToken.None);
-        var owner = await provider.GetRequiredService<IStaffAccountManagementPort>().BootstrapInitialOwnerAsync(new BootstrapOwnerRequest(BootstrapToken, "pg.conc", "PG", "StrongPass#2026"), BootstrapToken, CancellationToken.None);
-        var code = owner.RecoveryCodes.First();
-        var t1 = LoginWithRecoveryInNewScopeAsync(owner.Username, code, "pg-conc", dev.DeviceCredential);
-        var t2 = LoginWithRecoveryInNewScopeAsync(owner.Username, code, "pg-conc", dev.DeviceCredential);
+        var boot = await provider.GetRequiredService<IStaffAccountManagementPort>().BootstrapInitialOwnerAsync(new BootstrapOwnerRequest(BootstrapToken, "pg.conc", "PG", "StrongPass#2026", "pg-conc", "PG Conc", true), BootstrapToken, CancellationToken.None);
+        var code = boot.Owner.RecoveryCodes.First();
+        var t1 = LoginWithRecoveryInNewScopeAsync(boot.Owner.Username, code, boot.InitialDevice);
+        var t2 = LoginWithRecoveryInNewScopeAsync(boot.Owner.Username, code, boot.InitialDevice);
         var results = await Task.WhenAll(t1, t2);
         Assert.Equal(1, results.Count(r => r.Succeeded));
         Assert.Equal(1, results.Count(r => !r.Succeeded));
@@ -95,48 +108,76 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
     public async Task StaleSecurityStampSessionIsRejectedAfterConcurrentDeactivationInPostgres18()
     {
         await TruncateAccessTablesAsync();
-        var (owner, _, _) = await BootstrapAndLoginOnceAsync();
+        var (boot, _) = await BootstrapAndLoginOnceAsync();
         using var provider = BuildRuntimeServiceProvider();
         var store = provider.GetRequiredService<IStaffAccountStore>();
         var sessions = provider.GetRequiredService<ISessionStore>();
-        var staleStamp = (await store.FindByIdAsync(owner.AccountId, CancellationToken.None))!.SecurityStamp;
-        await store.DeactivateAsync(owner.AccountId, Guid.NewGuid().ToString("N"), CancellationToken.None);
+        var staleStamp = (await store.FindByIdAsync(boot.Owner.AccountId, CancellationToken.None))!.SecurityStamp;
+        await store.DeactivateAsync(boot.Owner.AccountId, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow, CancellationToken.None);
         var now = DateTimeOffset.UtcNow;
-        var staleSession = new SessionRecord(Guid.NewGuid(), "stale-hash", owner.AccountId, staleStamp, "pg-desk-01", now, now, now.AddHours(12), null, now);
+        var staleSession = new SessionRecord(Guid.NewGuid(), "stale-hash", boot.Owner.AccountId, staleStamp, boot.InitialDevice.DeviceId, 1, now, now, now.AddHours(12), null, now);
         Assert.False(await sessions.TryCreateIfAccountValidAsync(staleSession, CancellationToken.None));
     }
 
     [Fact]
-    public async Task EndToEndPostgresBackedHttpApiEnforcesBootstrapCsrfAndAuditsDeniedEscalation()
+    public async Task AtomicMfaResetRollsBackCompletelyOnInvalidRecoveryCodeConstraint()
+    {
+        await TruncateAccessTablesAsync();
+        var (boot, _) = await BootstrapAndLoginOnceAsync();
+        using var provider = BuildRuntimeServiceProvider();
+        var store = provider.GetRequiredService<IStaffAccountStore>();
+        var before = (await store.FindByIdAsync(boot.Owner.AccountId, CancellationToken.None))!;
+        var invalidCode = new RecoveryCodeRecord(Guid.NewGuid(), Guid.NewGuid(), "bad-fk", null);
+        await Assert.ThrowsAsync<PostgresException>(() =>
+            store.ResetMfaAtomicAsync(boot.Owner.AccountId, "new-sec", "new-stamp", [invalidCode], DateTimeOffset.UtcNow, CancellationToken.None));
+        var after = (await store.FindByIdAsync(boot.Owner.AccountId, CancellationToken.None))!;
+        Assert.Equal(before.SecurityStamp, after.SecurityStamp);
+    }
+
+    [Fact]
+    public async Task CleanDatabaseEndToEndHttpWorkflowRequiresZeroInternalServiceCalls()
     {
         await TruncateAccessTablesAsync();
         await using var factory = CreatePostgresApiFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
-        var owner = await BootstrapViaHttpAsync(client);
-        var devCred = await RegisterDeviceDirectlyAsync(factory, "pg-http-01");
-        await LoginViaHttpAsync(factory, client, owner, "pg-http-01", devCred);
+        var boot = await BootstrapViaHttpAsync(client);
+        await LoginViaHttpAsync(factory, client, boot.Owner, boot.InitialDevice);
         var auditResp = await client.GetAsync("/api/v1/access/activity?limit=20");
         Assert.Equal(HttpStatusCode.OK, auditResp.StatusCode);
         var entries = await auditResp.Content.ReadFromJsonAsync<ActivityAuditEntry[]>();
         Assert.Contains(entries!, e => e.Action == "account.bootstrap_owner" && e.Outcome == "allowed");
     }
 
-    private async Task<(CreatedStaffAccountDto Owner, string DevCred, string UsedCode)> BootstrapAndLoginOnceAsync()
+    private async Task<bool> TryBootstrapInNewScopeAsync(string username, string deviceId)
     {
         using var provider = BuildRuntimeServiceProvider();
-        var dev = await provider.GetRequiredService<IDeviceRegistryPort>().RegisterDeviceAsync(null, new RegisterDeviceRequest("pg-desk-01", "PG Desk", true), CancellationToken.None);
-        var owner = await provider.GetRequiredService<IStaffAccountManagementPort>().BootstrapInitialOwnerAsync(new BootstrapOwnerRequest(BootstrapToken, "pg.restart", "PG", "StrongPass#2026"), BootstrapToken, CancellationToken.None);
-        var code = provider.GetRequiredService<ITotpCodeProvider>().GenerateCode(owner.TotpSecretBase32, provider.GetRequiredService<IClinicClock>().UtcNow);
-        var login = await provider.GetRequiredService<IAccessAuthenticationPort>().LoginAsync(new LoginRequest(owner.Username, "StrongPass#2026", code, "pg-desk-01", dev.DeviceCredential), null, CancellationToken.None);
-        Assert.True(login.Succeeded);
-        return (owner, dev.DeviceCredential, code);
+        try
+        {
+            await provider.GetRequiredService<IStaffAccountManagementPort>().BootstrapInitialOwnerAsync(
+                new BootstrapOwnerRequest(BootstrapToken, username, username, "StrongPass#2026", deviceId, deviceId, true),
+                BootstrapToken, CancellationToken.None);
+            return true;
+        }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
-    private async Task<LoginResultDto> LoginWithRecoveryInNewScopeAsync(string username, string code, string deviceId, string devCred)
+    private async Task<(BootstrapCompletedDto Boot, string UsedCode)> BootstrapAndLoginOnceAsync()
+    {
+        using var provider = BuildRuntimeServiceProvider();
+        var boot = await provider.GetRequiredService<IStaffAccountManagementPort>().BootstrapInitialOwnerAsync(
+            new BootstrapOwnerRequest(BootstrapToken, "pg.restart", "PG", "StrongPass#2026", "pg-desk-01", "PG Desk", true),
+            BootstrapToken, CancellationToken.None);
+        var code = provider.GetRequiredService<ITotpCodeProvider>().GenerateCode(boot.Owner.TotpSecretBase32, provider.GetRequiredService<IClinicClock>().UtcNow);
+        var login = await provider.GetRequiredService<IAccessAuthenticationPort>().LoginAsync(new LoginRequest(boot.Owner.Username, "StrongPass#2026", code, boot.InitialDevice.DeviceId, boot.InitialDevice.DeviceCredential), null, CancellationToken.None);
+        Assert.True(login.Succeeded);
+        return (boot, code);
+    }
+
+    private async Task<LoginResultDto> LoginWithRecoveryInNewScopeAsync(string username, string code, DeviceEnrollmentDto device)
     {
         using var provider = BuildRuntimeServiceProvider();
         return await provider.GetRequiredService<IAccessAuthenticationPort>()
-            .LoginAsync(new LoginRequest(username, "StrongPass#2026", code, deviceId, devCred, IsRecoveryCode: true), null, CancellationToken.None);
+            .LoginAsync(new LoginRequest(username, "StrongPass#2026", code, device.DeviceId, device.DeviceCredential, IsRecoveryCode: true), null, CancellationToken.None);
     }
 
     private WebApplicationFactory<Janaki.Clinic.Api.Program> CreatePostgresApiFactory() =>
@@ -145,30 +186,23 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
             b.UseEnvironment("Production");
             b.UseSetting("ConnectionStrings:ClinicDb", _runtimeConnectionString);
             b.UseSetting("JANAKI_BOOTSTRAP_TOKEN", BootstrapToken);
+            b.UseSetting("JANAKI_DATA_PROTECTION_KEYS_DIR", _dpKeysDir);
         });
 
-    private static async Task<CreatedStaffAccountDto> BootstrapViaHttpAsync(HttpClient client)
+    private static async Task<BootstrapCompletedDto> BootstrapViaHttpAsync(HttpClient client)
     {
-        var req = new BootstrapOwnerRequest(BootstrapToken, "pg.http.owner", "PG Owner", "StrongPass#2026");
+        var req = new BootstrapOwnerRequest(BootstrapToken, "pg.http.owner", "PG Owner", "StrongPass#2026", "pg-http-01", "PG HTTP PC", true);
         var resp = await PostWithCsrfAsync(client, "/api/v1/auth/bootstrap-owner", req);
         Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
-        return (await resp.Content.ReadFromJsonAsync<CreatedStaffAccountDto>())!;
-    }
-
-    private static async Task<string> RegisterDeviceDirectlyAsync(WebApplicationFactory<Janaki.Clinic.Api.Program> factory, string deviceId)
-    {
-        using var scope = factory.Services.CreateScope();
-        var dev = await scope.ServiceProvider.GetRequiredService<IDeviceRegistryPort>()
-            .RegisterDeviceAsync(null, new RegisterDeviceRequest(deviceId, "PG HTTP PC", true), CancellationToken.None);
-        return dev.DeviceCredential;
+        return (await resp.Content.ReadFromJsonAsync<BootstrapCompletedDto>())!;
     }
 
     private static async Task LoginViaHttpAsync(
-        WebApplicationFactory<Janaki.Clinic.Api.Program> factory, HttpClient client, CreatedStaffAccountDto staff, string deviceId, string devCred)
+        WebApplicationFactory<Janaki.Clinic.Api.Program> factory, HttpClient client, CreatedStaffAccountDto staff, DeviceEnrollmentDto device)
     {
         using var scope = factory.Services.CreateScope();
         var code = scope.ServiceProvider.GetRequiredService<ITotpCodeProvider>().GenerateCode(staff.TotpSecretBase32, scope.ServiceProvider.GetRequiredService<IClinicClock>().UtcNow);
-        var resp = await PostWithCsrfAsync(client, "/api/v1/auth/login", new LoginRequest(staff.Username, "StrongPass#2026", code, deviceId, devCred));
+        var resp = await PostWithCsrfAsync(client, "/api/v1/auth/login", new LoginRequest(staff.Username, "StrongPass#2026", code, device.DeviceId, device.DeviceCredential));
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
     }
 
@@ -184,13 +218,13 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
     private ServiceProvider BuildRuntimeServiceProvider()
     {
         var services = new ServiceCollection();
-        services.AddJanakiInfrastructure(_runtimeConnectionString);
+        services.AddJanakiInfrastructure(_runtimeConnectionString, false, _dpKeysDir);
         services.AddAccessModule();
         return services.BuildServiceProvider();
     }
 
     private Task TruncateAccessTablesAsync() =>
-        ExecuteAsMigratorAsync("TRUNCATE TABLE access.session, access.recovery_code, access.staff_role, access.staff_account, access.registered_device, access.activity CASCADE;");
+        ExecuteAsMigratorAsync("TRUNCATE TABLE access.bootstrap_state, access.session, access.recovery_code, access.staff_role, access.staff_account, access.registered_device, access.activity CASCADE;");
 
     private async Task ExecuteAsMigratorAsync(string sql)
     {

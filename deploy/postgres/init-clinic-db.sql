@@ -42,7 +42,13 @@ GRANT USAGE ON SCHEMA patients, appointments, clinical, billing, catalogue, acce
 REVOKE CREATE ON SCHEMA patients, appointments, clinical, billing, catalogue, access FROM janaki_clinic_app;
 GRANT SELECT, INSERT, UPDATE ON TABLE appointments.chair_reservation TO janaki_clinic_app;
 
--- P02 Access schema (idempotent; append-only access.activity enforced via role revocation)
+-- P02 Access schema (idempotent; append-only access.activity & one-time bootstrap_state enforced via role revocation)
+CREATE TABLE IF NOT EXISTS access.bootstrap_state (
+    singleton_id SMALLINT PRIMARY KEY CHECK (singleton_id = 1),
+    completed_utc TIMESTAMPTZ NOT NULL,
+    owner_account_id UUID NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS access.staff_account (
     account_id UUID PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,
@@ -66,6 +72,7 @@ CREATE TABLE IF NOT EXISTS access.registered_device (
     device_id TEXT PRIMARY KEY,
     label TEXT NOT NULL,
     credential_hash TEXT NOT NULL,
+    credential_version INTEGER NOT NULL DEFAULT 1,
     is_shared_workstation BOOLEAN NOT NULL DEFAULT TRUE,
     is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
     last_contact_utc TIMESTAMPTZ NOT NULL
@@ -77,6 +84,7 @@ CREATE TABLE IF NOT EXISTS access.session (
     account_id UUID NOT NULL REFERENCES access.staff_account(account_id),
     account_security_stamp TEXT NOT NULL,
     device_id TEXT NOT NULL REFERENCES access.registered_device(device_id),
+    device_credential_version INTEGER NOT NULL DEFAULT 1,
     issued_utc TIMESTAMPTZ NOT NULL,
     last_seen_utc TIMESTAMPTZ NOT NULL,
     expires_utc TIMESTAMPTZ NOT NULL,
@@ -102,6 +110,8 @@ CREATE TABLE IF NOT EXISTS access.activity (
     outcome TEXT NOT NULL
 );
 
+GRANT SELECT, INSERT ON TABLE access.bootstrap_state TO janaki_clinic_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE access.bootstrap_state FROM janaki_clinic_app;
 GRANT SELECT, INSERT, UPDATE ON TABLE access.staff_account TO janaki_clinic_app;
 GRANT SELECT, INSERT, DELETE ON TABLE access.staff_role TO janaki_clinic_app;
 GRANT SELECT, INSERT, UPDATE ON TABLE access.registered_device TO janaki_clinic_app;

@@ -5,12 +5,18 @@ namespace Janaki.Infrastructure.Persistence;
 
 internal sealed class PostgresDeviceStore(NpgsqlDataSource dataSource) : IDeviceStore
 {
-    private const string SelectColumns = "device_id, label, credential_hash, is_shared_workstation, is_blocked, last_contact_utc";
+    private const string SelectColumns = "device_id, label, credential_hash, credential_version, is_shared_workstation, is_blocked, last_contact_utc";
 
     private const string InsertOnlySql = """
-        INSERT INTO access.registered_device (device_id, label, credential_hash, is_shared_workstation, is_blocked, last_contact_utc)
-        VALUES (@id, @l, @ch, @s, @b, @c)
+        INSERT INTO access.registered_device (device_id, label, credential_hash, credential_version, is_shared_workstation, is_blocked, last_contact_utc)
+        VALUES (@id, @l, @ch, @v, @s, @b, @c)
         ON CONFLICT (device_id) DO NOTHING;
+        """;
+
+    private const string ReactivateSql = """
+        UPDATE access.registered_device
+        SET is_blocked = FALSE, credential_hash = @ch, credential_version = credential_version + 1, last_contact_utc = @c
+        WHERE device_id = @id;
         """;
 
     public async Task<RegisteredDeviceRecord?> FindByIdAsync(string deviceId, CancellationToken cancellationToken)
@@ -36,14 +42,13 @@ internal sealed class PostgresDeviceStore(NpgsqlDataSource dataSource) : IDevice
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public async Task ReactivateWithNewCredentialAsync(string deviceId, string newCredentialHash, DateTimeOffset lastContactUtc, CancellationToken cancellationToken)
+    public async Task ReactivateWithNewCredentialAsync(string deviceId, string newCredentialHash, DateTimeOffset nowUtc, CancellationToken cancellationToken)
     {
-        const string sql = "UPDATE access.registered_device SET is_blocked = FALSE, credential_hash = @ch, last_contact_utc = @c WHERE device_id = @id;";
-        await using var cmd = dataSource.CreateCommand(sql);
-        cmd.Parameters.AddWithValue("id", deviceId);
-        cmd.Parameters.AddWithValue("ch", newCredentialHash);
-        cmd.Parameters.AddWithValue("c", lastContactUtc);
-        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        await using var conn = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var tx = await conn.BeginTransactionAsync(cancellationToken);
+        await UpdateDeviceForReactivationAsync(conn, tx, deviceId, newCredentialHash, nowUtc, cancellationToken);
+        await RevokeDeviceSessionsAsync(conn, tx, deviceId, nowUtc, cancellationToken);
+        await tx.CommitAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<RegisteredDeviceRecord>> ListAsync(CancellationToken cancellationToken)
@@ -55,18 +60,36 @@ internal sealed class PostgresDeviceStore(NpgsqlDataSource dataSource) : IDevice
         return list;
     }
 
+    private static async Task UpdateDeviceForReactivationAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string deviceId, string hash, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(ReactivateSql, conn, tx);
+        cmd.Parameters.AddWithValue("id", deviceId);
+        cmd.Parameters.AddWithValue("ch", hash);
+        cmd.Parameters.AddWithValue("c", now);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task RevokeDeviceSessionsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string deviceId, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("UPDATE access.session SET revoked_utc = @r WHERE device_id = @id AND revoked_utc IS NULL;", conn, tx);
+        cmd.Parameters.AddWithValue("id", deviceId);
+        cmd.Parameters.AddWithValue("r", now);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     private static void AddDeviceParams(NpgsqlCommand cmd, RegisteredDeviceRecord d)
     {
         cmd.Parameters.AddWithValue("id", d.DeviceId);
         cmd.Parameters.AddWithValue("l", d.Label);
         cmd.Parameters.AddWithValue("ch", d.CredentialHash);
+        cmd.Parameters.AddWithValue("v", d.CredentialVersion);
         cmd.Parameters.AddWithValue("s", d.IsSharedWorkstation);
         cmd.Parameters.AddWithValue("b", d.IsBlocked);
         cmd.Parameters.AddWithValue("c", d.LastContactUtc);
     }
 
     private static RegisteredDeviceRecord MapDevice(NpgsqlDataReader r) =>
-        new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetBoolean(3), r.GetBoolean(4), r.GetFieldValue<DateTimeOffset>(5));
+        new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetBoolean(4), r.GetBoolean(5), r.GetFieldValue<DateTimeOffset>(6));
 }
 
 internal sealed class PostgresActivityAuditStore(NpgsqlDataSource dataSource) : IActivityAuditStore

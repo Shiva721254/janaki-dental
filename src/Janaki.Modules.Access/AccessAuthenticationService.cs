@@ -27,12 +27,12 @@ internal sealed class AccessAuthenticationService(
         CancellationToken cancellationToken)
     {
         await RevokeExistingSessionAsync(existingSessionToken, cancellationToken);
-        var deviceError = await ValidateDeviceForLoginAsync(request, cancellationToken);
-        if (deviceError is not null)
+        var (device, deviceError) = await ValidateDeviceForLoginAsync(request, cancellationToken);
+        if (deviceError is not null || device is null)
         {
-            return await FailLoginAsync(null, request.DeviceId, deviceError, cancellationToken);
+            return await FailLoginAsync(null, request.DeviceId, deviceError ?? "device_untrusted", cancellationToken);
         }
-        return await AuthenticateAccountAsync(request, cancellationToken);
+        return await AuthenticateAccountAsync(request, device, cancellationToken);
     }
 
     public async Task LogoutAsync(string? sessionToken, CancellationToken cancellationToken)
@@ -58,57 +58,52 @@ internal sealed class AccessAuthenticationService(
     public async Task<bool> VerifyStepUpMfaAsync(Guid accountId, string mfaCode, CancellationToken cancellationToken)
     {
         var account = await accountStore.FindByIdAsync(accountId, cancellationToken);
-        if (account is null || !account.IsActive) return false;
+        if (account is null || !account.IsActive || IsLockedOut(account)) return false;
         var valid = await TryConsumeFreshTotpAsync(account, mfaCode, cancellationToken);
+        if (!valid)
+            await accountStore.RecordFailedAttemptAsync(accountId, MaxFailedAttempts, clock.UtcNow.Add(LockoutDuration), cancellationToken);
+        else
+            await accountStore.ResetFailedAttemptsAsync(accountId, cancellationToken);
         await audit.RecordAsync(accountId, "auth.step_up_mfa", "account", accountId.ToString(), valid ? "allowed" : "denied", cancellationToken);
         return valid;
     }
 
-    private async Task<string?> ValidateDeviceForLoginAsync(LoginRequest request, CancellationToken cancellationToken)
+    private async Task<(RegisteredDeviceRecord? Device, string? Error)> ValidateDeviceForLoginAsync(
+        LoginRequest request, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.DeviceId) || string.IsNullOrWhiteSpace(request.DeviceCredential))
-        {
-            return "device_untrusted";
-        }
+            return (null, "device_untrusted");
         var device = await deviceStore.FindByIdAsync(request.DeviceId, cancellationToken);
-        if (device is null || !CredentialMatches(request.DeviceCredential, device.CredentialHash)) return "device_untrusted";
-        if (device.IsBlocked) return "device_blocked";
-        return request.RememberMfa && device.IsSharedWorkstation ? "remembered_mfa_forbidden" : null;
+        if (device is null || !CredentialMatches(request.DeviceCredential, device.CredentialHash)) return (null, "device_untrusted");
+        if (device.IsBlocked) return (null, "device_blocked");
+        if (request.RememberMfa && device.IsSharedWorkstation) return (null, "remembered_mfa_forbidden");
+        return (device, null);
     }
 
-    private async Task<LoginResultDto> AuthenticateAccountAsync(LoginRequest request, CancellationToken cancellationToken)
+    private async Task<LoginResultDto> AuthenticateAccountAsync(
+        LoginRequest request, RegisteredDeviceRecord device, CancellationToken cancellationToken)
     {
         var account = await accountStore.FindByUsernameAsync(request.Username.Trim(), cancellationToken);
         if (account is null || !account.IsActive)
-        {
             return await FailLoginAsync(account?.AccountId, request.Username, "invalid_credentials", cancellationToken);
-        }
-        if (account.LockoutEndUtc.HasValue && account.LockoutEndUtc.Value > clock.UtcNow)
-        {
+        if (IsLockedOut(account))
             return await FailLoginAsync(account.AccountId, account.Username, "account_locked", cancellationToken);
-        }
-        return await VerifyPasswordAndMfaAsync(account, request, cancellationToken);
+        return await VerifyPasswordAndMfaAsync(account, request, device, cancellationToken);
     }
 
     private async Task<LoginResultDto> VerifyPasswordAndMfaAsync(
-        StaffAccountRecord account,
-        LoginRequest request,
-        CancellationToken cancellationToken)
+        StaffAccountRecord account, LoginRequest request, RegisteredDeviceRecord device, CancellationToken cancellationToken)
     {
         var pwResult = passwordHasher.VerifyHashedPassword(account, account.PasswordHash, request.Password);
         if (pwResult == PasswordVerificationResult.Failed)
-        {
             return await RecordFailureAndDenyAsync(account, "invalid_credentials", cancellationToken);
-        }
         var mfaOk = await VerifyMfaFactorAsync(account, request, cancellationToken);
         if (!mfaOk) return await RecordFailureAndDenyAsync(account, "invalid_mfa", cancellationToken);
-        return await IssueSessionAsync(account, request.DeviceId, cancellationToken);
+        return await IssueSessionAsync(account, device, cancellationToken);
     }
 
     private async Task<LoginResultDto> RecordFailureAndDenyAsync(
-        StaffAccountRecord account,
-        string baseError,
-        CancellationToken cancellationToken)
+        StaffAccountRecord account, string baseError, CancellationToken cancellationToken)
     {
         var outcome = await accountStore.RecordFailedAttemptAsync(
             account.AccountId, MaxFailedAttempts, clock.UtcNow.Add(LockoutDuration), cancellationToken);
@@ -118,10 +113,7 @@ internal sealed class AccessAuthenticationService(
 
     private Task<bool> VerifyMfaFactorAsync(StaffAccountRecord account, LoginRequest request, CancellationToken cancellationToken)
     {
-        if (!request.IsRecoveryCode)
-        {
-            return TryConsumeFreshTotpAsync(account, request.MfaCode, cancellationToken);
-        }
+        if (!request.IsRecoveryCode) return TryConsumeFreshTotpAsync(account, request.MfaCode, cancellationToken);
         var hash = OpaqueTokenGenerator.HashSecret(request.MfaCode.Trim());
         return accountStore.TryConsumeRecoveryCodeAsync(account.AccountId, hash, clock.UtcNow, cancellationToken);
     }
@@ -130,45 +122,42 @@ internal sealed class AccessAuthenticationService(
     {
         var secret = secretProtector.Unprotect(account.TotpSecretProtected);
         if (!totpProvider.TryValidateCode(secret, code, clock.UtcNow, out var matchedStep))
-        {
             return Task.FromResult(false);
-        }
         return accountStore.TryConsumeTotpStepAsync(account.AccountId, matchedStep, cancellationToken);
     }
 
     private async Task<LoginResultDto> IssueSessionAsync(
-        StaffAccountRecord account,
-        string deviceId,
-        CancellationToken cancellationToken)
+        StaffAccountRecord account, RegisteredDeviceRecord device, CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
         var rawToken = OpaqueTokenGenerator.GenerateSessionToken();
         var session = new SessionRecord(
             Guid.NewGuid(), OpaqueTokenGenerator.HashSecret(rawToken), account.AccountId,
-            account.SecurityStamp, deviceId, now, now, now.Add(AbsoluteTimeout), null, now);
+            account.SecurityStamp, device.DeviceId, device.CredentialVersion, now, now, now.Add(AbsoluteTimeout), null, now);
         if (!await sessionStore.TryCreateIfAccountValidAsync(session, cancellationToken))
-        {
             return await FailLoginAsync(account.AccountId, account.Username, "account_state_changed", cancellationToken);
-        }
         await accountStore.ResetFailedAttemptsAsync(account.AccountId, cancellationToken);
         await audit.RecordAsync(account.AccountId, "auth.login", "session", session.SessionId.ToString(), "allowed", cancellationToken);
         return new LoginResultDto(true, null, rawToken, session.SessionId, account.AccountId, account.Roles, authorization.ResolvePermissions(account.Roles));
     }
 
     private async Task<SessionValidationResult> ValidateLivePrincipalAsync(
-        SessionRecord session,
-        CancellationToken cancellationToken)
+        SessionRecord session, CancellationToken cancellationToken)
     {
         var account = await accountStore.FindByIdAsync(session.AccountId, cancellationToken);
         if (account is null || !account.IsActive) return InvalidSession("account_inactive");
         if (!string.Equals(account.SecurityStamp, session.AccountSecurityStamp, StringComparison.Ordinal)) return InvalidSession("security_stamp_mismatch");
         var device = await deviceStore.FindByIdAsync(session.DeviceId, cancellationToken);
         if (device is null || device.IsBlocked) return InvalidSession("device_blocked");
+        if (device.CredentialVersion != session.DeviceCredentialVersion) return InvalidSession("device_credential_rotated");
         await sessionStore.TouchAsync(session.SessionId, clock.UtcNow, cancellationToken);
         return new SessionValidationResult(
             true, null, session.SessionId, account.AccountId, device.DeviceId,
             account.Roles, authorization.ResolvePermissions(account.Roles), session.MfaVerifiedUtc);
     }
+
+    private bool IsLockedOut(StaffAccountRecord account) =>
+        account.LockoutEndUtc.HasValue && account.LockoutEndUtc.Value > clock.UtcNow;
 
     private string? CheckSessionTiming(SessionRecord? session)
     {
@@ -184,16 +173,11 @@ internal sealed class AccessAuthenticationService(
         if (string.IsNullOrWhiteSpace(existingToken)) return;
         var existing = await sessionStore.FindByTokenHashAsync(OpaqueTokenGenerator.HashSecret(existingToken), cancellationToken);
         if (existing is not null && !existing.RevokedUtc.HasValue)
-        {
             await sessionStore.RevokeByIdAsync(existing.SessionId, clock.UtcNow, cancellationToken);
-        }
     }
 
     private async Task<LoginResultDto> FailLoginAsync(
-        Guid? actorId,
-        string resourceId,
-        string errorCode,
-        CancellationToken cancellationToken)
+        Guid? actorId, string resourceId, string errorCode, CancellationToken cancellationToken)
     {
         await audit.RecordAsync(actorId, "auth.login", "account", resourceId, $"denied:{errorCode}", cancellationToken);
         return new LoginResultDto(false, errorCode, null, null, null, [], []);

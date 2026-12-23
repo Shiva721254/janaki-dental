@@ -2,10 +2,16 @@ namespace Janaki.Infrastructure.Persistence;
 
 public static class AccessSchemaMigration
 {
-    public const string MigrationId = "0002_access_identity_sessions_devices_audit_r01";
+    public const string MigrationId = "0002_access_identity_sessions_devices_audit_r02";
 
     public const string UpSql = """
         CREATE SCHEMA IF NOT EXISTS access;
+
+        CREATE TABLE IF NOT EXISTS access.bootstrap_state (
+            singleton_id SMALLINT PRIMARY KEY CHECK (singleton_id = 1),
+            completed_utc TIMESTAMPTZ NOT NULL,
+            owner_account_id UUID NOT NULL
+        );
 
         CREATE TABLE IF NOT EXISTS access.staff_account (
             account_id UUID PRIMARY KEY,
@@ -30,6 +36,7 @@ public static class AccessSchemaMigration
             device_id TEXT PRIMARY KEY,
             label TEXT NOT NULL,
             credential_hash TEXT NOT NULL,
+            credential_version INTEGER NOT NULL DEFAULT 1,
             is_shared_workstation BOOLEAN NOT NULL DEFAULT TRUE,
             is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
             last_contact_utc TIMESTAMPTZ NOT NULL
@@ -41,6 +48,7 @@ public static class AccessSchemaMigration
             account_id UUID NOT NULL REFERENCES access.staff_account(account_id),
             account_security_stamp TEXT NOT NULL,
             device_id TEXT NOT NULL REFERENCES access.registered_device(device_id),
+            device_credential_version INTEGER NOT NULL DEFAULT 1,
             issued_utc TIMESTAMPTZ NOT NULL,
             last_seen_utc TIMESTAMPTZ NOT NULL,
             expires_utc TIMESTAMPTZ NOT NULL,
@@ -77,6 +85,8 @@ public static class AccessSchemaMigration
     public const string GrantRuntimeRoleSql = """
         GRANT USAGE ON SCHEMA access TO janaki_clinic_app;
         REVOKE CREATE ON SCHEMA access FROM janaki_clinic_app;
+        GRANT SELECT, INSERT ON TABLE access.bootstrap_state TO janaki_clinic_app;
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE access.bootstrap_state FROM janaki_clinic_app;
         GRANT SELECT, INSERT, UPDATE ON TABLE access.staff_account TO janaki_clinic_app;
         GRANT SELECT, INSERT, DELETE ON TABLE access.staff_role TO janaki_clinic_app;
         GRANT SELECT, INSERT, UPDATE ON TABLE access.registered_device TO janaki_clinic_app;
