@@ -13,8 +13,11 @@ public sealed class CatalogueController(ITreatmentCatalogueApplicationPort catal
     [Authorize(Policy = ClinicPermissions.CatalogueRead)]
     public async Task<ActionResult<IReadOnlyList<TreatmentDetailDto>>> ListAsync(
         [FromQuery] bool includeInactive = false,
-        CancellationToken cancellationToken = default) =>
-        Ok(await cataloguePort.ListAsync(GetActorId(), includeInactive, cancellationToken));
+        CancellationToken cancellationToken = default)
+    {
+        try { return Ok(await cataloguePort.ListAsync(GetActorId(), includeInactive, cancellationToken)); }
+        catch (UnauthorizedAccessException) { return StatusCode(StatusCodes.Status403Forbidden, new { error = "forbidden" }); }
+    }
 
     [HttpGet("{treatmentId:guid}")]
     [Authorize(Policy = ClinicPermissions.CatalogueRead)]
@@ -22,44 +25,55 @@ public sealed class CatalogueController(ITreatmentCatalogueApplicationPort catal
         Guid treatmentId,
         CancellationToken cancellationToken)
     {
-        var treatment = await cataloguePort.GetByIdAsync(GetActorId(), treatmentId, cancellationToken);
-        return treatment is null ? NotFound(new { error = "not_found" }) : Ok(treatment);
+        try
+        {
+            var treatment = await cataloguePort.GetByIdAsync(GetActorId(), treatmentId, cancellationToken);
+            return treatment is null ? NotFound(new { error = "not_found" }) : Ok(treatment);
+        }
+        catch (UnauthorizedAccessException) { return StatusCode(StatusCodes.Status403Forbidden, new { error = "forbidden" }); }
     }
 
     [HttpPost]
     [Authorize(Policy = ClinicPermissions.CatalogueWrite)]
     [ValidateAntiForgeryToken]
-    public async Task<ActionResult<TreatmentDetailDto>> CreateAsync(
+    public Task<ActionResult<TreatmentDetailDto>> CreateAsync(
         [FromBody] CreateTreatmentRequest request,
         CancellationToken cancellationToken) =>
-        MapResult(await cataloguePort.CreateAsync(GetActorId(), request, cancellationToken));
+        ExecuteMutationAsync(() => cataloguePort.CreateAsync(GetActorId(), request, cancellationToken));
 
     [HttpPut("{treatmentId:guid}")]
     [Authorize(Policy = ClinicPermissions.CatalogueWrite)]
     [ValidateAntiForgeryToken]
-    public async Task<ActionResult<TreatmentDetailDto>> UpdateAsync(
+    public Task<ActionResult<TreatmentDetailDto>> UpdateAsync(
         Guid treatmentId,
         [FromBody] UpdateTreatmentRequest request,
         CancellationToken cancellationToken) =>
-        MapResult(await cataloguePort.UpdateAsync(GetActorId(), treatmentId, request, cancellationToken));
+        ExecuteMutationAsync(() => cataloguePort.UpdateAsync(GetActorId(), treatmentId, request, cancellationToken));
 
     [HttpPost("{treatmentId:guid}/deactivate")]
     [Authorize(Policy = ClinicPermissions.CatalogueWrite)]
     [ValidateAntiForgeryToken]
-    public async Task<ActionResult<TreatmentDetailDto>> DeactivateAsync(
+    public Task<ActionResult<TreatmentDetailDto>> DeactivateAsync(
         Guid treatmentId,
         [FromBody] TreatmentLifecycleRequest request,
         CancellationToken cancellationToken) =>
-        MapResult(await cataloguePort.DeactivateAsync(GetActorId(), treatmentId, request.ExpectedRowVersion, cancellationToken));
+        ExecuteMutationAsync(() => cataloguePort.DeactivateAsync(GetActorId(), treatmentId, request.ExpectedRowVersion, cancellationToken));
 
     [HttpPost("{treatmentId:guid}/reactivate")]
     [Authorize(Policy = ClinicPermissions.CatalogueWrite)]
     [ValidateAntiForgeryToken]
-    public async Task<ActionResult<TreatmentDetailDto>> ReactivateAsync(
+    public Task<ActionResult<TreatmentDetailDto>> ReactivateAsync(
         Guid treatmentId,
         [FromBody] TreatmentLifecycleRequest request,
         CancellationToken cancellationToken) =>
-        MapResult(await cataloguePort.ReactivateAsync(GetActorId(), treatmentId, request.ExpectedRowVersion, cancellationToken));
+        ExecuteMutationAsync(() => cataloguePort.ReactivateAsync(GetActorId(), treatmentId, request.ExpectedRowVersion, cancellationToken));
+
+    private async Task<ActionResult<TreatmentDetailDto>> ExecuteMutationAsync(
+        Func<Task<CatalogueOperationResult<TreatmentDetailDto>>> action)
+    {
+        try { return MapResult(await action()); }
+        catch (UnauthorizedAccessException) { return StatusCode(StatusCodes.Status403Forbidden, new { error = "forbidden" }); }
+    }
 
     private ActionResult<TreatmentDetailDto> MapResult(CatalogueOperationResult<TreatmentDetailDto> result) =>
         result.Status switch

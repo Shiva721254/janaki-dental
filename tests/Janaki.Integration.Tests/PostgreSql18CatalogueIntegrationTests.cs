@@ -44,10 +44,10 @@ public sealed class PostgreSql18CatalogueIntegrationTests : IAsyncLifetime
     public async Task ExactDecimalPricingAndPortLookupPersistInPostgres18()
     {
         await using var provider = BuildPostgresProvider();
-        var actorId = Guid.NewGuid();
-        var created = await CreateViaScopeAsync(provider, actorId, new CreateTreatmentRequest("scal-pg", "Ultrasonic Scaling", 30, 2750.50m));
-        var updated = await UpdateViaScopeAsync(provider, actorId, created.Value!.TreatmentId, new UpdateTreatmentRequest("Deep Scaling", 45, 9999999999.99m, 1L));
-        var summary = await FindSummaryViaScopeAsync(provider, actorId, created.Value.TreatmentId);
+        var owner = await BootstrapOwnerInDbAsync(provider);
+        var created = await CreateViaScopeAsync(provider, owner.AccountId, new CreateTreatmentRequest("scal-pg", "Ultrasonic Scaling", 30, 2750.50m));
+        var updated = await UpdateViaScopeAsync(provider, owner.AccountId, created.Value!.TreatmentId, new UpdateTreatmentRequest("Deep Scaling", 45, 9999999999.99m, 1L));
+        var summary = await FindSummaryViaScopeAsync(provider, owner.AccountId, created.Value.TreatmentId);
         Assert.Equal(CatalogueOperationStatus.Created, created.Status);
         Assert.Equal(2750.50m, created.Value.DefaultFeeNpr);
         Assert.Equal(9999999999.99m, updated.Value!.DefaultFeeNpr);
@@ -58,12 +58,12 @@ public sealed class PostgreSql18CatalogueIntegrationTests : IAsyncLifetime
     public async Task DeactivationHidesFromActiveListWhilePreservingHistoricalPortReference()
     {
         await using var provider = BuildPostgresProvider();
-        var actorId = Guid.NewGuid();
-        var created = await CreateViaScopeAsync(provider, actorId, new CreateTreatmentRequest("hist-pg", "Extraction", 30, 2000.00m));
+        var owner = await BootstrapOwnerInDbAsync(provider);
+        var created = await CreateViaScopeAsync(provider, owner.AccountId, new CreateTreatmentRequest("hist-pg", "Extraction", 30, 2000.00m));
         var id = created.Value!.TreatmentId;
-        var deactivated = await DeactivateViaScopeAsync(provider, actorId, id, 1L);
-        var activeOnly = await ListViaScopeAsync(provider, actorId, includeInactive: false);
-        var historical = await FindSummaryViaScopeAsync(provider, actorId, id);
+        var deactivated = await DeactivateViaScopeAsync(provider, owner.AccountId, id, 1L);
+        var activeOnly = await ListViaScopeAsync(provider, owner.AccountId, includeInactive: false);
+        var historical = await FindSummaryViaScopeAsync(provider, owner.AccountId, id);
         Assert.False(deactivated.Value!.IsActive);
         Assert.DoesNotContain(activeOnly, t => t.TreatmentId == id);
         Assert.True(historical is not null && !historical.IsActive);
@@ -73,37 +73,90 @@ public sealed class PostgreSql18CatalogueIntegrationTests : IAsyncLifetime
     public async Task ConcurrentDuplicateCodeInsertsYieldSingleWinnerAndAuditEntry()
     {
         await using var provider = BuildPostgresProvider();
-        var actorId = Guid.NewGuid();
+        var owner = await BootstrapOwnerInDbAsync(provider);
         var req = new CreateTreatmentRequest("RACE-CODE", "Race Treatment", 30, 1200.00m);
-        var results = await Task.WhenAll(CreateViaScopeAsync(provider, actorId, req), CreateViaScopeAsync(provider, actorId, req));
+        var results = await Task.WhenAll(CreateViaScopeAsync(provider, owner.AccountId, req), CreateViaScopeAsync(provider, owner.AccountId, req));
         Assert.Equal(1, results.Count(r => r.Status == CatalogueOperationStatus.Created));
         Assert.Equal(1, results.Count(r => r.Status == CatalogueOperationStatus.Conflict && r.Error!.Code == "duplicate_code"));
         Assert.Equal(1L, await CountRowsAsync("SELECT count(*) FROM catalogue.treatment WHERE code = 'RACE-CODE';"));
-        Assert.Equal(1L, await CountRowsAsync("SELECT count(*) FROM access.activity WHERE action = 'catalogue.treatment.create';"));
+        Assert.Equal(1L, await CountRowsAsync("SELECT count(*) FROM access.activity WHERE action = 'catalogue.treatment.create' AND outcome = 'success';"));
     }
 
     [Fact]
     public async Task ConcurrentCompareAndSwapUpdatesYieldSingleWinnerAndConcurrencyConflict()
     {
         await using var provider = BuildPostgresProvider();
-        var actorId = Guid.NewGuid();
-        var created = await CreateViaScopeAsync(provider, actorId, new CreateTreatmentRequest("CAS-01", "Initial Name", 30, 1500.00m));
+        var owner = await BootstrapOwnerInDbAsync(provider);
+        var created = await CreateViaScopeAsync(provider, owner.AccountId, new CreateTreatmentRequest("CAS-01", "Initial Name", 30, 1500.00m));
         var id = created.Value!.TreatmentId;
         var results = await Task.WhenAll(
-            UpdateViaScopeAsync(provider, actorId, id, new UpdateTreatmentRequest("Winner A", 40, 1600.00m, 1L)),
-            UpdateViaScopeAsync(provider, actorId, id, new UpdateTreatmentRequest("Winner B", 50, 1700.00m, 1L)));
+            UpdateViaScopeAsync(provider, owner.AccountId, id, new UpdateTreatmentRequest("Winner A", 40, 1600.00m, 1L)),
+            UpdateViaScopeAsync(provider, owner.AccountId, id, new UpdateTreatmentRequest("Winner B", 50, 1700.00m, 1L)));
         Assert.Equal(1, results.Count(r => r.Status == CatalogueOperationStatus.Ok && r.Value!.RowVersion == 2L));
         Assert.Equal(1, results.Count(r => r.Status == CatalogueOperationStatus.Conflict && r.Error!.Code == "concurrency_conflict"));
     }
 
     [Fact]
-    public async Task TransactionRollbackRevertsCatalogueInsertAndAuditAtomically()
+    public async Task CreateAsyncRollsBackCatalogueInsertWhenAuditWriteFailsAtomically()
+    {
+        await using var ownerProvider = BuildPostgresProvider();
+        var owner = await BootstrapOwnerInDbAsync(ownerProvider);
+        await using var failingProvider = BuildPostgresProvider(failAuditOnSuccess: true);
+        var req = new CreateTreatmentRequest("ROLL-CREATE", "Rollback Create", 30, 500.00m);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateViaScopeAsync(failingProvider, owner.AccountId, req));
+        Assert.Equal(0L, await CountRowsAsync("SELECT count(*) FROM catalogue.treatment WHERE code = 'ROLL-CREATE';"));
+        Assert.Equal(0L, await CountRowsAsync("SELECT count(*) FROM access.activity WHERE action = 'catalogue.treatment.create' AND outcome = 'success';"));
+    }
+
+    [Fact]
+    public async Task UpdateAsyncRollsBackCatalogueMutationWhenAuditWriteFailsAtomically()
     {
         await using var provider = BuildPostgresProvider();
-        var id = Guid.NewGuid();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => ExecuteFailingCatalogueTransactionAsync(provider, id));
-        Assert.Equal(0L, await CountRowsAsync("SELECT count(*) FROM catalogue.treatment WHERE code = 'ROLL-01';"));
-        Assert.Equal(0L, await CountRowsAsync($"SELECT count(*) FROM access.activity WHERE resource_id = '{id:D}';"));
+        var owner = await BootstrapOwnerInDbAsync(provider);
+        var created = await CreateViaScopeAsync(provider, owner.AccountId, new CreateTreatmentRequest("ROLL-UPD", "Original Name", 30, 1000.00m));
+        await using var failingProvider = BuildPostgresProvider(failAuditOnSuccess: true);
+        var updateReq = new UpdateTreatmentRequest("Mutated Name", 45, 2500.00m, 1L);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => UpdateViaScopeAsync(failingProvider, owner.AccountId, created.Value!.TreatmentId, updateReq));
+        var persisted = await GetByIdViaScopeAsync(provider, owner.AccountId, created.Value!.TreatmentId);
+        Assert.Equal("Original Name", persisted!.Name);
+        Assert.Equal(1000.00m, persisted.DefaultFeeNpr);
+        Assert.Equal(1L, persisted.RowVersion);
+    }
+
+    [Fact]
+    public async Task ApplicationServiceRejectsUnknownAndEmptyActorsWithAuditDenial()
+    {
+        await using var provider = BuildPostgresProvider();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CreateViaScopeAsync(provider, Guid.Empty, new CreateTreatmentRequest("ANON-1", "Anon", 20, 100m)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => FindSummaryViaScopeAsync(provider, Guid.NewGuid(), Guid.NewGuid()));
+        Assert.Equal(0L, await CountRowsAsync("SELECT count(*) FROM catalogue.treatment;"));
+        Assert.Equal(2L, await CountRowsAsync("SELECT count(*) FROM access.activity WHERE outcome = 'denied';"));
+    }
+
+    [Fact]
+    public async Task ApplicationServiceDeniesReceptionistWritesWhileAllowingReads()
+    {
+        await using var provider = BuildPostgresProvider();
+        var owner = await BootstrapOwnerInDbAsync(provider);
+        var rec = await CreateStaffInDbAsync(provider, owner, "rec.app", ClinicRole.Receptionist);
+        var created = await CreateViaScopeAsync(provider, owner.AccountId, new CreateTreatmentRequest("REC-READ", "Cleaning", 30, 1500m));
+        var summary = await FindSummaryViaScopeAsync(provider, rec.AccountId, created.Value!.TreatmentId);
+        Assert.NotNull(summary);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CreateViaScopeAsync(provider, rec.AccountId, new CreateTreatmentRequest("REC-W", "Denied", 30, 100m)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => DeactivateViaScopeAsync(provider, rec.AccountId, created.Value.TreatmentId, 1L));
+        Assert.Equal(2L, await CountRowsAsync($"SELECT count(*) FROM access.activity WHERE actor_account_id = '{rec.AccountId:D}' AND outcome = 'denied';"));
+    }
+
+    [Fact]
+    public async Task ApplicationServiceDeniesDeactivatedOwnerReadsAndWrites()
+    {
+        await using var provider = BuildPostgresProvider();
+        var owner = await BootstrapOwnerInDbAsync(provider);
+        var admin = await CreateStaffInDbAsync(provider, owner, "admin.deact", ClinicRole.Administrator);
+        await DeactivateStaffInDbAsync(provider, owner, admin.AccountId);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ListViaScopeAsync(provider, admin.AccountId, includeInactive: false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CreateViaScopeAsync(provider, admin.AccountId, new CreateTreatmentRequest("DEACT-1", "Denied", 30, 500m)));
+        Assert.Equal(2L, await CountRowsAsync($"SELECT count(*) FROM access.activity WHERE actor_account_id = '{admin.AccountId:D}' AND outcome = 'denied';"));
     }
 
     [Fact]
@@ -142,20 +195,6 @@ public sealed class PostgreSql18CatalogueIntegrationTests : IAsyncLifetime
         Assert.Contains("no-store", unauth.Headers.CacheControl?.ToString() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task ExecuteFailingCatalogueTransactionAsync(ServiceProvider provider, Guid id)
-    {
-        using var scope = provider.CreateScope();
-        var tx = scope.ServiceProvider.GetRequiredService<IClinicTransactionScope>();
-        var store = scope.ServiceProvider.GetRequiredService<ITreatmentCatalogueStore>();
-        var audit = scope.ServiceProvider.GetRequiredService<IActivityAuditPort>();
-        await tx.ExecuteAsync<int>(async ct =>
-        {
-            await store.TryInsertAsync(new TreatmentRecord(id, "ROLL-01", "Rollback Test", 30, 500.00m, true, 1L), ct);
-            await audit.RecordAsync(Guid.NewGuid(), "catalogue.treatment.create", "catalogue.treatment", id.ToString("D"), "success", ct);
-            throw new InvalidOperationException("Simulated failure.");
-        }, CancellationToken.None);
-    }
-
     private static async Task<TreatmentDetailDto> CreateViaApiAsync(HttpClient client, CreateTreatmentRequest req)
     {
         var resp = await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/catalogue/treatments", req);
@@ -163,13 +202,49 @@ public sealed class PostgreSql18CatalogueIntegrationTests : IAsyncLifetime
         return (await resp.Content.ReadFromJsonAsync<TreatmentDetailDto>())!;
     }
 
-    private ServiceProvider BuildPostgresProvider()
+    private ServiceProvider BuildPostgresProvider(bool failAuditOnSuccess = false)
     {
         var services = new ServiceCollection();
         services.AddJanakiInfrastructure(RuntimeConnectionString(), allowInMemoryFallback: false);
         services.AddAccessModule();
         services.AddCatalogueModule();
+        services.AddSingleton<IClinicClock>(new DeterministicCatalogueClock());
+        if (failAuditOnSuccess) services.AddScoped<IActivityAuditPort, FailingOnSuccessAuditPort>();
         return services.BuildServiceProvider();
+    }
+
+    private static async Task<CreatedStaffAccountDto> BootstrapOwnerInDbAsync(ServiceProvider provider)
+    {
+        using var scope = provider.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<IStaffAccountManagementPort>();
+        var req = new BootstrapOwnerRequest(BootstrapToken, $"owner.{Guid.NewGuid():N}", "Owner", "StrongPass#2026", $"dev-{Guid.NewGuid():N}", "Desk", true);
+        return (await accounts.BootstrapInitialOwnerAsync(req, BootstrapToken, CancellationToken.None)).Owner;
+    }
+
+    private static async Task<CreatedStaffAccountDto> CreateStaffInDbAsync(
+        ServiceProvider provider, CreatedStaffAccountDto owner, string username, ClinicRole role)
+    {
+        using var scope = provider.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<IStaffAccountManagementPort>();
+        var totp = GenerateTotpFromProvider(scope.ServiceProvider, owner);
+        var req = new CreateStaffAccountRequest(username, username, "StrongPass#2026", [role], totp);
+        return await accounts.CreateAccountAsync(owner.AccountId, req, CancellationToken.None);
+    }
+
+    private static async Task DeactivateStaffInDbAsync(
+        ServiceProvider provider, CreatedStaffAccountDto owner, Guid targetAccountId)
+    {
+        using var scope = provider.CreateScope();
+        var accounts = scope.ServiceProvider.GetRequiredService<IStaffAccountManagementPort>();
+        var totp = GenerateTotpFromProvider(scope.ServiceProvider, owner);
+        await accounts.DeactivateAccountAsync(owner.AccountId, targetAccountId, totp, CancellationToken.None);
+    }
+
+    private static string GenerateTotpFromProvider(IServiceProvider sp, CreatedStaffAccountDto staff)
+    {
+        var clock = (DeterministicCatalogueClock)sp.GetRequiredService<IClinicClock>();
+        clock.AdvanceSeconds(35);
+        return sp.GetRequiredService<ITotpCodeProvider>().GenerateCode(staff.TotpSecretBase32, clock.UtcNow);
     }
 
     private WebApplicationFactory<Janaki.Clinic.Api.Program> CreatePostgresApiFactory() =>
@@ -220,10 +295,7 @@ public sealed class PostgreSql18CatalogueIntegrationTests : IAsyncLifetime
     private static string GenerateTotp(WebApplicationFactory<Janaki.Clinic.Api.Program> factory, CreatedStaffAccountDto staff)
     {
         using var scope = factory.Services.CreateScope();
-        var totp = scope.ServiceProvider.GetRequiredService<ITotpCodeProvider>();
-        var clock = (DeterministicCatalogueClock)scope.ServiceProvider.GetRequiredService<IClinicClock>();
-        clock.AdvanceSeconds(35);
-        return totp.GenerateCode(staff.TotpSecretBase32, clock.UtcNow);
+        return GenerateTotpFromProvider(scope.ServiceProvider, staff);
     }
 
     private static async Task<HttpResponseMessage> SendWithCsrfAsync(HttpClient client, HttpMethod method, string path, object? body)
@@ -268,6 +340,14 @@ public sealed class PostgreSql18CatalogueIntegrationTests : IAsyncLifetime
         return await port.ListAsync(actorId, includeInactive, CancellationToken.None);
     }
 
+    private static async Task<TreatmentDetailDto?> GetByIdViaScopeAsync(
+        ServiceProvider provider, Guid actorId, Guid id)
+    {
+        using var scope = provider.CreateScope();
+        var port = scope.ServiceProvider.GetRequiredService<ITreatmentCatalogueApplicationPort>();
+        return await port.GetByIdAsync(actorId, id, CancellationToken.None);
+    }
+
     private static async Task<TreatmentSummaryDto?> FindSummaryViaScopeAsync(
         ServiceProvider provider, Guid actorId, Guid id)
     {
@@ -307,5 +387,17 @@ public sealed class PostgreSql18CatalogueIntegrationTests : IAsyncLifetime
         public void AdvanceSeconds(int seconds) => UtcNow = UtcNow.AddSeconds(seconds);
 
         public DateTimeOffset ToClinicTime(DateTimeOffset utcInstant) => utcInstant.ToOffset(TimeSpan.FromMinutes(345));
+    }
+
+    private sealed class FailingOnSuccessAuditPort : IActivityAuditPort
+    {
+        public Task RecordAsync(
+            Guid? actorAccountId, string action, string resourceType, string resourceId, string outcome, CancellationToken cancellationToken) =>
+            string.Equals(outcome, "success", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("Simulated audit store failure.")
+                : Task.CompletedTask;
+
+        public Task<IReadOnlyList<ActivityAuditEntry>> GetRecentAsync(int limit, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<ActivityAuditEntry>>([]);
     }
 }

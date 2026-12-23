@@ -7,6 +7,8 @@ internal sealed class CatalogueApplicationService(
     ITreatmentCatalogueStore store,
     ITreatmentValidator validator,
     IClinicTransactionScope transactionScope,
+    IStaffAccountManagementPort accountPort,
+    IAuthorizationPort authorizationPort,
     IActivityAuditPort auditPort,
     IClinicClock clock) : ITreatmentCatalogueApplicationPort, ITreatmentCataloguePort
 {
@@ -15,6 +17,7 @@ internal sealed class CatalogueApplicationService(
         Guid treatmentId,
         CancellationToken cancellationToken)
     {
+        await AuthorizeActorAsync(actorAccountId, ClinicPermissions.CatalogueRead, "catalogue.treatment.read", treatmentId.ToString("D"), cancellationToken);
         var record = await store.FindByIdAsync(treatmentId, cancellationToken);
         return record is null ? null : MapSummary(record);
     }
@@ -24,6 +27,7 @@ internal sealed class CatalogueApplicationService(
         bool includeInactive,
         CancellationToken cancellationToken)
     {
+        await AuthorizeActorAsync(actorAccountId, ClinicPermissions.CatalogueRead, "catalogue.treatment.list", "list", cancellationToken);
         var records = await store.ListAsync(includeInactive, cancellationToken);
         return records.Select(MapDetail).ToArray();
     }
@@ -33,6 +37,7 @@ internal sealed class CatalogueApplicationService(
         Guid treatmentId,
         CancellationToken cancellationToken)
     {
+        await AuthorizeActorAsync(actorAccountId, ClinicPermissions.CatalogueRead, "catalogue.treatment.read", treatmentId.ToString("D"), cancellationToken);
         var record = await store.FindByIdAsync(treatmentId, cancellationToken);
         return record is null ? null : MapDetail(record);
     }
@@ -42,15 +47,11 @@ internal sealed class CatalogueApplicationService(
         CreateTreatmentRequest request,
         CancellationToken cancellationToken)
     {
-        var spec = validator.ValidateSpecification(
-            request.Code, request.Name, request.DefaultDurationMinutes, request.DefaultFeeNpr);
-        if (!spec.IsSuccess)
-            return MapDomainError(spec.Error!);
-        var created = Treatment.Create(
-            Guid.NewGuid(), spec.Value!.Code, spec.Value.Name,
-            spec.Value.DefaultDuration, spec.Value.DefaultFeeNpr, clock.UtcNow);
-        if (!created.IsSuccess)
-            return MapDomainError(created.Error!);
+        await AuthorizeActorAsync(actorAccountId, ClinicPermissions.CatalogueWrite, "catalogue.treatment.create", "new", cancellationToken);
+        var spec = validator.ValidateSpecification(request.Code, request.Name, request.DefaultDurationMinutes, request.DefaultFeeNpr);
+        if (!spec.IsSuccess) return MapDomainError(spec.Error!);
+        var created = Treatment.Create(Guid.NewGuid(), spec.Value!.Code, spec.Value.Name, spec.Value.DefaultDuration, spec.Value.DefaultFeeNpr, clock.UtcNow);
+        if (!created.IsSuccess) return MapDomainError(created.Error!);
         return await PersistCreateAsync(actorAccountId, created.Value!, cancellationToken);
     }
 
@@ -60,35 +61,57 @@ internal sealed class CatalogueApplicationService(
         UpdateTreatmentRequest request,
         CancellationToken cancellationToken)
     {
-        var validated = validator.ValidateUpdate(
-            request.Name, request.DefaultDurationMinutes, request.DefaultFeeNpr);
-        if (!validated.IsSuccess)
-            return MapDomainError(validated.Error!);
+        await AuthorizeActorAsync(actorAccountId, ClinicPermissions.CatalogueWrite, "catalogue.treatment.update", treatmentId.ToString("D"), cancellationToken);
+        var validated = validator.ValidateUpdate(request.Name, request.DefaultDurationMinutes, request.DefaultFeeNpr);
+        if (!validated.IsSuccess) return MapDomainError(validated.Error!);
         return await MutateAsync(
             actorAccountId, treatmentId, request.ExpectedRowVersion, "catalogue.treatment.update",
             t => t.UpdateDetails(validated.Value!.Name, validated.Value.DefaultDuration, validated.Value.DefaultFeeNpr, request.ExpectedRowVersion, clock.UtcNow),
             cancellationToken);
     }
 
-    public Task<CatalogueOperationResult<TreatmentDetailDto>> DeactivateAsync(
+    public async Task<CatalogueOperationResult<TreatmentDetailDto>> DeactivateAsync(
         Guid actorAccountId,
         Guid treatmentId,
         long expectedRowVersion,
-        CancellationToken cancellationToken) =>
-        MutateAsync(
+        CancellationToken cancellationToken)
+    {
+        await AuthorizeActorAsync(actorAccountId, ClinicPermissions.CatalogueWrite, "catalogue.treatment.deactivate", treatmentId.ToString("D"), cancellationToken);
+        return await MutateAsync(
             actorAccountId, treatmentId, expectedRowVersion, "catalogue.treatment.deactivate",
             t => t.Deactivate(expectedRowVersion, clock.UtcNow),
             cancellationToken);
+    }
 
-    public Task<CatalogueOperationResult<TreatmentDetailDto>> ReactivateAsync(
+    public async Task<CatalogueOperationResult<TreatmentDetailDto>> ReactivateAsync(
         Guid actorAccountId,
         Guid treatmentId,
         long expectedRowVersion,
-        CancellationToken cancellationToken) =>
-        MutateAsync(
+        CancellationToken cancellationToken)
+    {
+        await AuthorizeActorAsync(actorAccountId, ClinicPermissions.CatalogueWrite, "catalogue.treatment.reactivate", treatmentId.ToString("D"), cancellationToken);
+        return await MutateAsync(
             actorAccountId, treatmentId, expectedRowVersion, "catalogue.treatment.reactivate",
             t => t.Reactivate(expectedRowVersion, clock.UtcNow),
             cancellationToken);
+    }
+
+    private async Task AuthorizeActorAsync(
+        Guid actorAccountId,
+        string requiredPermission,
+        string action,
+        string resourceId,
+        CancellationToken cancellationToken)
+    {
+        var actor = actorAccountId == Guid.Empty
+            ? null
+            : await accountPort.GetAccountSummaryAsync(actorAccountId, cancellationToken);
+        if (actor is not null && actor.IsActive && authorizationPort.HasPermission(actor.Roles, requiredPermission))
+            return;
+        Guid? auditActor = actorAccountId == Guid.Empty ? null : actorAccountId;
+        await auditPort.RecordAsync(auditActor, action, "catalogue.treatment", resourceId, "denied", cancellationToken);
+        throw new UnauthorizedAccessException("Actor is not authorized for this catalogue operation.");
+    }
 
     private Task<CatalogueOperationResult<TreatmentDetailDto>> PersistCreateAsync(
         Guid actorAccountId,
@@ -131,14 +154,11 @@ internal sealed class CatalogueApplicationService(
         CancellationToken ct)
     {
         var existingRecord = await store.FindByIdAsync(treatmentId, ct);
-        if (existingRecord is null)
-            return NotFoundResult();
+        if (existingRecord is null) return NotFoundResult();
         var rehydrated = RehydrateFromRecord(existingRecord);
-        if (!rehydrated.IsSuccess)
-            return MapDomainError(rehydrated.Error!);
+        if (!rehydrated.IsSuccess) return MapDomainError(rehydrated.Error!);
         var mutated = mutate(rehydrated.Value!);
-        if (!mutated.IsSuccess)
-            return MapDomainError(mutated.Error!);
+        if (!mutated.IsSuccess) return MapDomainError(mutated.Error!);
         return await PersistCasUpdateAsync(actorAccountId, mutated.Value!, expectedRowVersion, auditAction, ct);
     }
 
@@ -151,8 +171,7 @@ internal sealed class CatalogueApplicationService(
     {
         var record = MapRecord(mutated);
         var outcome = await store.TryUpdateCompareAndSwapAsync(record, expectedRowVersion, ct);
-        if (outcome == TreatmentWriteOutcome.NotFound)
-            return NotFoundResult();
+        if (outcome == TreatmentWriteOutcome.NotFound) return NotFoundResult();
         if (outcome == TreatmentWriteOutcome.ConcurrencyConflict)
             return ConflictResult("concurrency_conflict", "Treatment was modified concurrently; refresh and retry.");
         await RecordAuditAsync(actorAccountId, auditAction, mutated.TreatmentId, ct);
