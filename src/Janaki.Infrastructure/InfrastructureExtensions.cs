@@ -57,6 +57,8 @@ public static class InfrastructureExtensions
     private static void RegisterPostgresAccessStores(IServiceCollection services, string connectionString)
     {
         services.AddSingleton(NpgsqlDataSource.Create(connectionString));
+        services.AddScoped<PostgresClinicTransactionScope>();
+        services.AddScoped<IClinicTransactionScope>(sp => sp.GetRequiredService<PostgresClinicTransactionScope>());
         services.AddScoped<IStaffAccountStore, PostgresStaffAccountStore>();
         services.AddScoped<ISessionStore, PostgresSessionStore>();
         services.AddScoped<IDeviceStore, PostgresDeviceStore>();
