@@ -9,6 +9,8 @@ internal sealed class UnavailableP03Persistence : IPatientRepository, IPatientAs
 
     public Task<PatientRecord?> FindAsync(Guid id, CancellationToken cancellationToken) => Required<PatientRecord?>();
 
+    public Task<PatientRecord?> FindForBookingAsync(Guid id, CancellationToken cancellationToken) => Required<PatientRecord?>();
+
     public Task<IReadOnlyList<PatientRecord>> SearchAsync(PatientSearchCriteria criteria, IReadOnlyCollection<Guid>? assignedIds, int limit,
         CancellationToken cancellationToken) => Required<IReadOnlyList<PatientRecord>>();
 

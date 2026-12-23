@@ -22,6 +22,13 @@ internal sealed class CatalogueApplicationService(
         return record is null ? null : MapSummary(record);
     }
 
+    public async Task<TreatmentSummaryDto?> FindForBookingAsync(Guid actorAccountId, Guid treatmentId, CancellationToken ct)
+    {
+        await AuthorizeActorAsync(actorAccountId, ClinicPermissions.CatalogueRead, "catalogue.treatment.read", treatmentId.ToString("D"), ct);
+        var record = await store.FindForBookingAsync(treatmentId, ct);
+        return record is null ? null : MapSummary(record);
+    }
+
     public async Task<IReadOnlyList<TreatmentDetailDto>> ListAsync(
         Guid actorAccountId,
         bool includeInactive,

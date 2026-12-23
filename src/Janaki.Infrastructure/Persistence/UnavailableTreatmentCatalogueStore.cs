@@ -9,6 +9,8 @@ internal sealed class UnavailableTreatmentCatalogueStore : ITreatmentCatalogueSt
 
     public Task<TreatmentRecord?> FindByIdAsync(Guid treatmentId, CancellationToken ct) => Required<TreatmentRecord?>();
 
+    public Task<TreatmentRecord?> FindForBookingAsync(Guid treatmentId, CancellationToken ct) => Required<TreatmentRecord?>();
+
     public Task<TreatmentRecord?> FindByCodeAsync(string normalizedCode, CancellationToken ct) => Required<TreatmentRecord?>();
 
     public Task<IReadOnlyList<TreatmentRecord>> ListAsync(bool includeInactive, CancellationToken ct) => Required<IReadOnlyList<TreatmentRecord>>();

@@ -27,6 +27,14 @@ internal sealed class PatientManagementService(
         return patient is null ? null : new(patient.PatientId, patient.ClinicNumber, patient.FullName, patient.IsActive);
     }
 
+    public async Task<PatientSummaryDto?> FindForBookingAsync(Guid actorAccountId, Guid patientId, CancellationToken ct)
+    {
+        await RequireManageAsync(actorAccountId, "patient.read", patientId, ct);
+        var record = await repository.FindForBookingAsync(patientId, ct);
+        await AuditAsync(actorAccountId, "patient.read", patientId, record is null ? "not_found" : "allowed", ct);
+        return record is null ? null : new(record.PatientId, record.ClinicNumber, record.FullName, record.IsActive);
+    }
+
     public async Task<IReadOnlyList<PatientDetailsDto>> SearchAsync(Guid actorAccountId, string search, CancellationToken ct)
     {
         var access = await ResolveAccessAsync(actorAccountId, ct);

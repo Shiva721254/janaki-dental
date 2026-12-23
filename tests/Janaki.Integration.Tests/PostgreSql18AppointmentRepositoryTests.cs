@@ -1,7 +1,10 @@
 using Janaki.Contracts;
 using Janaki.Infrastructure;
 using Janaki.Infrastructure.Persistence;
+using Janaki.Modules.Access;
 using Janaki.Modules.Appointments;
+using Janaki.Modules.Catalogue;
+using Janaki.Modules.Patients;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Testcontainers.PostgreSql;
@@ -9,7 +12,7 @@ using Xunit;
 
 namespace Janaki.Integration.Tests;
 
-public sealed class PostgreSql18AppointmentRepositoryTests : IAsyncLifetime
+public sealed partial class PostgreSql18AppointmentRepositoryTests : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18-alpine")
         .WithDatabase("janaki_clinic")
@@ -26,6 +29,8 @@ public sealed class PostgreSql18AppointmentRepositoryTests : IAsyncLifetime
         await migrator.ApplySqlAsync(ClinicDatabaseFoundationSql.ProvisionSixSchemasSql, CancellationToken.None);
         await migrator.ApplySqlAsync(AppointmentsSchemaMigration.InitialSchemaSql, CancellationToken.None);
         await migrator.ApplySqlAsync(ClinicDatabaseFoundationSql.ProvisionSeparatedRolesSql, CancellationToken.None);
+        await migrator.ApplySqlAsync(AccessSchemaMigration.UpSql, CancellationToken.None);
+        await migrator.ApplySqlAsync(AccessSchemaMigration.GrantRuntimeRoleSql, CancellationToken.None);
         await P03MigrationFixture.ApplyAsync(migrator);
     }
 
@@ -150,10 +155,15 @@ public sealed class PostgreSql18AppointmentRepositoryTests : IAsyncLifetime
     private static AppointmentRecord Sample() => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null,
         1, Start, Start.AddMinutes(30), AppointmentStatus.Scheduled, 1);
 
-    private ServiceProvider BuildProvider()
+    private ServiceProvider BuildProvider(bool failAppointmentAudit = false)
     {
         var services = new ServiceCollection();
         services.AddJanakiInfrastructure(RuntimeConnectionString());
+        services.AddAccessModule();
+        services.AddPatientsModule();
+        services.AddCatalogueModule();
+        services.AddAppointmentsModule();
+        if (failAppointmentAudit) services.AddScoped<IActivityAuditPort, FailingAppointmentAudit>();
         return services.BuildServiceProvider();
     }
 

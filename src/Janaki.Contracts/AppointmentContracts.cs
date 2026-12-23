@@ -23,7 +23,9 @@ public sealed record AppointmentRecord(Guid AppointmentId, Guid PatientId, Guid 
 public sealed record AppointmentDto(Guid AppointmentId, Guid PatientId, Guid DentistAccountId, Guid? TreatmentId,
     int ChairNumber, DateTimeOffset StartUtc, DateTimeOffset EndUtc, string Status, long RowVersion);
 
-public sealed record AppointmentMutationResult(string Outcome, AppointmentDto? Appointment = null);
+public sealed record AppointmentChairConflict(int ChairNumber, DateTimeOffset StartUtc, DateTimeOffset EndUtc);
+
+public sealed record AppointmentMutationResult(string Outcome, AppointmentDto? Appointment = null, AppointmentChairConflict? ChairConflict = null);
 
 public enum AppointmentWriteOutcome
 {

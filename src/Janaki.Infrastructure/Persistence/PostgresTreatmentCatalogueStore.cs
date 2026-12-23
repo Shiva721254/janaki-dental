@@ -34,6 +34,15 @@ internal sealed class PostgresTreatmentCatalogueStore(PostgresClinicTransactionS
         return await reader.ReadAsync(cancellationToken) ? MapRecord(reader) : null;
     }
 
+    public async Task<TreatmentRecord?> FindForBookingAsync(Guid treatmentId, CancellationToken ct)
+    {
+        await using var cmd = transactionScope.CreateCommand($"SELECT {SelectColumns} FROM catalogue.treatment WHERE treatment_id=@id FOR SHARE;");
+        if (cmd.Transaction is null) throw new InvalidOperationException("Booking reference requires a clinic transaction.");
+        cmd.Parameters.AddWithValue("id", treatmentId);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? MapRecord(reader) : null;
+    }
+
     public async Task<TreatmentRecord?> FindByCodeAsync(string normalizedCode, CancellationToken cancellationToken)
     {
         await using var cmd = transactionScope.CreateCommand(

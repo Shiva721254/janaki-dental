@@ -8,6 +8,7 @@ public sealed record PatientSummaryDto(Guid PatientId, string ClinicNumber, stri
 public interface IPatientSummaryPort
 {
     Task<PatientSummaryDto?> FindAsync(Guid actorAccountId, Guid patientId, CancellationToken cancellationToken);
+    Task<PatientSummaryDto?> FindForBookingAsync(Guid actorAccountId, Guid patientId, CancellationToken cancellationToken);
 }
 
 public sealed record TreatmentSummaryDto(Guid TreatmentId, string Code, string Name,
@@ -16,4 +17,5 @@ public sealed record TreatmentSummaryDto(Guid TreatmentId, string Code, string N
 public interface ITreatmentCataloguePort
 {
     Task<TreatmentSummaryDto?> FindAsync(Guid actorAccountId, Guid treatmentId, CancellationToken cancellationToken);
+    Task<TreatmentSummaryDto?> FindForBookingAsync(Guid actorAccountId, Guid treatmentId, CancellationToken cancellationToken);
 }

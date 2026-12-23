@@ -20,6 +20,7 @@ public sealed record TreatmentRecord(
 public interface ITreatmentCatalogueStore
 {
     Task<TreatmentRecord?> FindByIdAsync(Guid treatmentId, CancellationToken cancellationToken);
+    Task<TreatmentRecord?> FindForBookingAsync(Guid treatmentId, CancellationToken cancellationToken);
 
     Task<TreatmentRecord?> FindByCodeAsync(string normalizedCode, CancellationToken cancellationToken);
 
