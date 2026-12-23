@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Janaki.Contracts;
 
 namespace Janaki.Clinic.Client.Offline;
@@ -105,12 +106,10 @@ public sealed class OfflineSessionCoordinator : IOfflineSessionCoordinator, IDis
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(verifyPinAndUnwrapKey);
+        if (accountId == Guid.Empty)
+            return new OfflineUnlockDecision(false, OfflineUnlockBlockReason.InvalidTimestamp, "Account ID is required.");
         if (!_webLocks.IsAvailable)
-        {
-            _vault.ClearAndLock();
-            return new OfflineUnlockDecision(false, OfflineUnlockBlockReason.WebLockUnavailable, "Web Locks API unavailable; failing closed.");
-        }
-
+            return FailClosedWebLocksUnavailable();
         return await _webLocks.ExecuteExclusiveAsync(
             "janaki-offline-lock",
             ct => ExecuteUnlockLockedAsync(accountId, verifyPinAndUnwrapKey, ct),
@@ -194,12 +193,19 @@ public sealed class OfflineSessionCoordinator : IOfflineSessionCoordinator, IDis
 
     private async Task SaveUnlockedStateAsync(OfflineUnlockState state, DateTimeOffset nowUtc, byte[] key, CancellationToken ct)
     {
-        var updated = state with { FailedUnlockCount = 0, LastObservedUtc = MaxUtc(state.LastObservedUtc, nowUtc) };
-        await _credentialStore.SaveStateAsync(updated, ct);
-        _vault.Unlock(state.AccountId, key);
-        _lastActivityUtc = nowUtc;
-        ObservedLockEpoch = _transport.ReadLockEpoch();
-        _transport.WriteLockMetadata(ObservedLockEpoch, "unlocked", state.AccountId);
+        try
+        {
+            var updated = state with { FailedUnlockCount = 0, LastObservedUtc = MaxUtc(state.LastObservedUtc, nowUtc) };
+            await _credentialStore.SaveStateAsync(updated, ct);
+            _vault.Unlock(state.AccountId, key);
+            _lastActivityUtc = nowUtc;
+            ObservedLockEpoch = _transport.ReadLockEpoch();
+            _transport.WriteLockMetadata(ObservedLockEpoch, "unlocked", state.AccountId);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
     }
 
     private async Task<OfflineUnlockDecision> HandleFailedUnlockAsync(
@@ -211,9 +217,21 @@ public sealed class OfflineSessionCoordinator : IOfflineSessionCoordinator, IDis
         var nextCount = state.FailedUnlockCount + 1;
         var lockedOut = nextCount >= _policy.Options.MaxFailedUnlockAttempts;
         var updated = BuildFailedState(state, nowUtc, nextCount, lockedOut);
-        if (lockedOut) await _credentialStore.WipeWrappedUnlockCredentialAsync(state.AccountId, ct);
+        if (lockedOut) await ApplyLockoutAsync(state.AccountId, ct);
         await _credentialStore.SaveStateAsync(updated, ct);
         return BuildFailedDecision(lockedOut);
+    }
+
+    private async Task ApplyLockoutAsync(Guid accountId, CancellationToken ct)
+    {
+        await _credentialStore.WipeWrappedUnlockCredentialAsync(accountId, ct);
+        AdvanceAndBroadcast(LockNowEvent, activeAccountId: null);
+    }
+
+    private OfflineUnlockDecision FailClosedWebLocksUnavailable()
+    {
+        _vault.ClearAndLock();
+        return new OfflineUnlockDecision(false, OfflineUnlockBlockReason.WebLockUnavailable, "Web Locks API unavailable; failing closed.");
     }
 
     private static OfflineUnlockState BuildFailedState(

@@ -152,6 +152,41 @@ public sealed class OfflinePolicyUnitTests
         Assert.False(vault.TryGetKeyMaterial(user1, out _));
     }
 
+    [Fact]
+    public void RolePartitionGuardDeniesClinicalPartitionToReceptionistAndAdmin()
+    {
+        var guard = new OfflineRolePartitionGuard();
+        Assert.True(guard.CanAccessPartition([ClinicRole.Receptionist], OfflineKeyPartition.ReceptionSchedule));
+        Assert.False(guard.CanAccessPartition([ClinicRole.Receptionist], OfflineKeyPartition.Clinical));
+        Assert.False(guard.CanAccessPartition([ClinicRole.Administrator], OfflineKeyPartition.Clinical));
+        Assert.True(guard.CanAccessPartition([ClinicRole.Dentist], OfflineKeyPartition.Clinical));
+        Assert.Throws<UnauthorizedAccessException>(() => guard.EnsurePartitionAllowed([ClinicRole.Receptionist], OfflineKeyPartition.Clinical));
+    }
+
+    [Fact]
+    public async Task FifthFailedUnlockBroadcastsLockToOtherOpenTabsAndZeroizesTempKeyOnSuccess()
+    {
+        var user = Guid.NewGuid();
+        var bus = new FakeCrossTabTransport();
+        var tabA = CreateSingleTabHarness(user, BaseUtc, bus, "tab-a");
+        var tabB = CreateSingleTabHarness(user, BaseUtc, bus, "tab-b");
+        byte[] tempKey = [42, 43, 44, 45];
+        await tabB.Coordinator.TryUnlockOfflineAsync(user, _ => Task.FromResult<byte[]?>(tempKey), CancellationToken.None);
+        Assert.All(tempKey, b => Assert.Equal(0, b));
+        for (var i = 0; i < 5; i++)
+            await tabA.Coordinator.TryUnlockOfflineAsync(user, _ => Task.FromResult<byte[]?>(null), CancellationToken.None);
+        Assert.False(tabB.Vault.IsUnlocked);
+    }
+
+    [Fact]
+    public void PolicyDetectsClockRollbackAgainstLastOnlineAuthEvenWhenLastObservedIsNull()
+    {
+        var evaluator = new OfflineSecurityPolicyEvaluator(OfflineSecurityPolicyOptions.Create());
+        var state = new OfflineUnlockState(Guid.NewGuid(), BaseUtc, null, 0, true);
+        var decision = evaluator.EvaluateUnlockEligibility(state, BaseUtc.AddMinutes(-6));
+        Assert.Equal(OfflineUnlockBlockReason.ClockRollbackDetected, decision.Reason);
+    }
+
     private static TabHarness CreateSingleTabHarness(
         Guid accountId, DateTimeOffset startUtc, FakeCrossTabTransport? bus = null, string tabId = "tab-1", bool webLocksAvailable = true)
     {

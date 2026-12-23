@@ -108,8 +108,8 @@ public sealed class OfflineSecurityPolicyEvaluator(OfflineSecurityPolicyOptions 
     public OfflineUnlockDecision EvaluateUnlockEligibility(OfflineUnlockState state, DateTimeOffset nowUtc)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (!IsUtc(nowUtc))
-            return Deny(OfflineUnlockBlockReason.InvalidTimestamp, "Current timestamp must be UTC.");
+        if (state.AccountId == Guid.Empty || !IsUtc(nowUtc))
+            return Deny(OfflineUnlockBlockReason.InvalidTimestamp, "Valid account ID and UTC timestamp are required.");
         if (state.FailedUnlockCount >= Options.MaxFailedUnlockAttempts || !state.HasWrappedUnlockCredential)
             return Deny(OfflineUnlockBlockReason.LocalUnlockLockedOut, "Local offline unlock is locked; online login with MFA is required.");
         if (state.LastOnlineAuthUtc is null || !IsUtc(state.LastOnlineAuthUtc.Value))
@@ -119,12 +119,18 @@ public sealed class OfflineSecurityPolicyEvaluator(OfflineSecurityPolicyOptions 
 
     private OfflineUnlockDecision EvaluateClockAndWindow(OfflineUnlockState state, DateTimeOffset nowUtc)
     {
-        if (state.LastObservedUtc is not null && IsClockRollbackDetected(state.LastObservedUtc.Value, nowUtc))
+        var anchorUtc = MaxAnchorUtc(state.LastOnlineAuthUtc!.Value, state.LastObservedUtc);
+        if (IsClockRollbackDetected(anchorUtc, nowUtc))
             return Deny(OfflineUnlockBlockReason.ClockRollbackDetected, "Clock rollback detected; online re-authentication is required.");
-        if (nowUtc - state.LastOnlineAuthUtc!.Value > Options.OfflineUnlockLimit)
+        if (nowUtc - state.LastOnlineAuthUtc.Value > Options.OfflineUnlockLimit)
             return Deny(OfflineUnlockBlockReason.OfflineWindowExpired, "Online Re-Authentication Required — Offline Unlock Window Expired.");
         return new OfflineUnlockDecision(true, OfflineUnlockBlockReason.None, "Offline unlock permitted.");
     }
+
+    private static DateTimeOffset MaxAnchorUtc(DateTimeOffset lastOnlineAuthUtc, DateTimeOffset? lastObservedUtc) =>
+        lastObservedUtc is not null && lastObservedUtc.Value > lastOnlineAuthUtc
+            ? lastObservedUtc.Value
+            : lastOnlineAuthUtc;
 
     private static OfflineUnlockDecision Deny(OfflineUnlockBlockReason reason, string message) =>
         new(false, reason, message);

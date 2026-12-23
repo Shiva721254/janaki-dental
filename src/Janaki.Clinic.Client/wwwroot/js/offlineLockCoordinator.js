@@ -73,8 +73,10 @@ function detachListeners(env, channel, onMsg, onStorage, onFocus) {
 
 function handleChannelMessage(msg, tabId, notifyLock) {
   if (!msg || msg.sourceTabId === tabId) return;
+  const epoch = Number(msg.lockEpoch);
+  if (!Number.isSafeInteger(epoch) || epoch < 0) return;
   if (msg.eventType === LOCK_NOW_EVENT || msg.eventType === ACCOUNT_SWITCHED_EVENT) {
-    notifyLock(msg.eventType, Number(msg.lockEpoch) || 0, msg.activeAccountId);
+    notifyLock(msg.eventType, epoch, msg.activeAccountId);
   }
 }
 
