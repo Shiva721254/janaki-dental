@@ -15,7 +15,8 @@ public enum CatalogueErrorCode
     AlreadyInactive = 11,
     InactiveTreatmentNotBookable = 12,
     ConcurrencyConflict = 13,
-    NotFound = 14
+    NotFound = 14,
+    RowVersionOverflow = 15
 }
 
 public sealed record CatalogueDomainError(CatalogueErrorCode Code, string Message);

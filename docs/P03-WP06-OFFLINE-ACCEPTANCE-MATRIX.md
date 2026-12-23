@@ -1,8 +1,18 @@
 # P03 WP06 — Encrypted Offline Workflows Acceptance-Test Matrix
 
-- **Status:** Prepared under `JDC-REV-012` (planning & QA specification only; zero shared sync, encryption, or auth infrastructure implemented in this work package).
+- **Status:** Prepared under `JDC-REV-012` and updated under `JDC-REV-013` to distinguish **planned WP06 verification** from **executed server-side prerequisite evidence** (zero shared sync, encryption, or offline client infrastructure implemented in WP03).
 - **Traceability Baseline:** `JDC-ARCH-001` (`ADR-05`, `ADR-06`, `ADR-09`, `N9`), `docs/P03-IMPLEMENTATION-PLAN.md` (`JDC-REV-009`, `JDC-REV-010`, `JDC-REV-011`), `SS-STD-001 v1.0`.
 - **Data Rule:** Synthetic data only. Zero real patient information, zero clinical/billing P04 scope (`clinical.*` and `billing.*` deferred to P04).
+
+---
+
+## 0. Verification Status Summary (Planned vs Executed Evidence)
+
+| Scope | Status | Executed Evidence |
+|---|---|---|
+| **WP06 Offline Client & Sync Cases (`WP06-AT-01`..`WP06-AT-20`)** | **Planned — NOT YET EXECUTED** | None yet. All 20 cases await WP05 (`sync_operation_log`, `ES256` receipt signing), WP06 (encrypted IndexedDB cache/outbox, unlock policy, cross-tab lock), and WP07 (Playwright browser harness). |
+| **Prerequisite Server Controls (P02 + WP01 + WP03)** | **Executed (Prerequisite Only)** | P02 Access/MFA/Device revocation + `Cache-Control: no-store` (`ClinicApiAccessSecurityTests`, `PostgreSql18AccessSchemaTests`); WP01 `IClinicTransactionScope` + repeatable P03 schemas (`PostgreSql18P03SchemaTests`); WP03 Catalogue exact-decimal pricing, PG18 CAS concurrency, atomic rollback, and deny-by-default API (`PostgreSql18CatalogueIntegrationTests`). These do **not** satisfy `WP06-AT-01`..`WP06-AT-20`. |
+| **Manual Device / Field Obligations (`V16`, `V18`, `OFF-02`, `OFF-05`)** | **Open — NOT YET EXECUTED** | Tracked in `PROJECT_STATE.md`; cannot be closed by automated CI alone. |
 
 ---
 
@@ -17,7 +27,7 @@
 
 ---
 
-## 2. Acceptance-Test Matrix
+## 2. Acceptance-Test Matrix (All Cases Currently `Planned — Not Executed`)
 
 ### A. Role-Partitioned Encryption & Key Lifecycle (`ADR-06`, `ADR-09`)
 

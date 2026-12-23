@@ -20,6 +20,8 @@ public static class ClinicPermissions
     public const string AccessAccountsManage = "access.accounts.manage";
     public const string AccessActivityRead = "access.activity.read";
     public const string ExportFull = "export.full";
+    public const string CatalogueRead = "catalogue.read";
+    public const string CatalogueWrite = "catalogue.write";
 }
 
 public sealed record StaffAccountRecord(

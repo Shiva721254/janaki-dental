@@ -16,7 +16,9 @@ public static class AccessSecurityExtensions
         ClinicPermissions.BillingDiscountOrReversal,
         ClinicPermissions.AccessAccountsManage,
         ClinicPermissions.AccessActivityRead,
-        ClinicPermissions.ExportFull
+        ClinicPermissions.ExportFull,
+        ClinicPermissions.CatalogueRead,
+        ClinicPermissions.CatalogueWrite
     ];
 
     public static IServiceCollection AddAccessSecurity(this IServiceCollection services)

@@ -238,6 +238,31 @@ public sealed class CatalogueDomainTests
     }
 
     [Fact]
+    public void TreatmentCreateRejectsDefaultDurationAndNullValueObjects()
+    {
+        var spec = CreateValidSpec("GUARD-01", "Guard Check", 30, 500.00m);
+        var defaultDuration = Treatment.Create(Guid.NewGuid(), spec.Code, spec.Name, default, spec.DefaultFeeNpr, BaseUtc);
+        var nullCode = Treatment.Create(Guid.NewGuid(), null!, spec.Name, spec.DefaultDuration, spec.DefaultFeeNpr, BaseUtc);
+        var nullName = Treatment.Create(Guid.NewGuid(), spec.Code, null!, spec.DefaultDuration, spec.DefaultFeeNpr, BaseUtc);
+        Assert.Equal(CatalogueErrorCode.InvalidDuration, defaultDuration.Error!.Code);
+        Assert.Equal(CatalogueErrorCode.InvalidCode, nullCode.Error!.Code);
+        Assert.Equal(CatalogueErrorCode.InvalidName, nullName.Error!.Code);
+    }
+
+    [Fact]
+    public void TreatmentRejectsRowVersionOverflowAndSupportsSchemaRehydration()
+    {
+        var spec = CreateValidSpec("MAXV-01", "Overflow Check", 30, 1000.00m);
+        var maxVersion = Treatment.Rehydrate(Guid.NewGuid(), spec.Code, spec.Name, spec.DefaultDuration, spec.DefaultFeeNpr, true, long.MaxValue);
+        Assert.True(maxVersion.IsSuccess);
+        Assert.Null(maxVersion.Value!.CreatedUtc);
+        var update = maxVersion.Value.UpdateDetails(spec.Name, spec.DefaultDuration, spec.DefaultFeeNpr, long.MaxValue, BaseUtc);
+        var deactivate = maxVersion.Value.Deactivate(long.MaxValue, BaseUtc);
+        Assert.Equal(CatalogueErrorCode.RowVersionOverflow, update.Error!.Code);
+        Assert.Equal(CatalogueErrorCode.RowVersionOverflow, deactivate.Error!.Code);
+    }
+
+    [Fact]
     public async Task UnknownTreatmentIdReturnsNotFoundForReads()
     {
         var service = BuildService(out _, out _);

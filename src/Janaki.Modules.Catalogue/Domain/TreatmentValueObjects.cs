@@ -85,6 +85,8 @@ public readonly record struct TreatmentDuration
 
     public int Minutes { get; }
 
+    public bool IsValid => Minutes is >= MinMinutes and <= MaxMinutes;
+
     public static CatalogueDomainResult<TreatmentDuration> Create(int minutes)
     {
         if (minutes is < MinMinutes or > MaxMinutes)
@@ -107,6 +109,10 @@ public readonly record struct NprMoney : IComparable<NprMoney>
     private NprMoney(decimal amount) => Amount = amount;
 
     public decimal Amount { get; }
+
+    public bool IsValid =>
+        Amount is >= MinAmount and <= MaxAmount &&
+        decimal.Round(Amount, 2, MidpointRounding.ToEven) == Amount;
 
     public static CatalogueDomainResult<NprMoney> Create(decimal amount)
     {

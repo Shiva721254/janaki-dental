@@ -63,13 +63,16 @@ public static class InfrastructureExtensions
         services.AddScoped<ISessionStore, PostgresSessionStore>();
         services.AddScoped<IDeviceStore, PostgresDeviceStore>();
         services.AddScoped<IActivityAuditStore, PostgresActivityAuditStore>();
+        services.AddScoped<ITreatmentCatalogueStore, PostgresTreatmentCatalogueStore>();
     }
 
     private static void RegisterInMemoryAccessStores(IServiceCollection services)
     {
+        services.AddScoped<IClinicTransactionScope, InMemoryClinicTransactionScope>();
         services.AddSingleton<IStaffAccountStore, InMemoryStaffAccountStore>();
         services.AddSingleton<ISessionStore, InMemorySessionStore>();
         services.AddSingleton<IDeviceStore, InMemoryDeviceStore>();
         services.AddSingleton<IActivityAuditStore, InMemoryActivityAuditStore>();
+        services.AddSingleton<ITreatmentCatalogueStore, InMemoryTreatmentCatalogueStore>();
     }
 }

@@ -1,4 +1,5 @@
 using Janaki.Contracts;
+using Janaki.Modules.Catalogue.Domain;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Janaki.Modules.Catalogue;
@@ -41,6 +42,10 @@ public static class CatalogueModuleExtensions
         services.AddScoped<ICatalogueStatusRepository, CatalogueStatusRepository>();
         services.AddScoped<ICatalogueStatusService, CatalogueStatusService>();
         services.AddScoped<IModuleDescriptor>(sp => sp.GetRequiredService<ICatalogueStatusService>());
+        services.AddSingleton<ITreatmentValidator, TreatmentValidator>();
+        services.AddScoped<CatalogueApplicationService>();
+        services.AddScoped<ITreatmentCatalogueApplicationPort>(sp => sp.GetRequiredService<CatalogueApplicationService>());
+        services.AddScoped<ITreatmentCataloguePort>(sp => sp.GetRequiredService<CatalogueApplicationService>());
         return services;
     }
 }

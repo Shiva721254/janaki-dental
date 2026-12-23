@@ -20,8 +20,8 @@ public sealed class Treatment
         NprMoney defaultFeeNpr,
         bool isActive,
         long rowVersion,
-        DateTimeOffset createdUtc,
-        DateTimeOffset updatedUtc)
+        DateTimeOffset? createdUtc,
+        DateTimeOffset? updatedUtc)
     {
         TreatmentId = treatmentId;
         Code = code;
@@ -48,9 +48,9 @@ public sealed class Treatment
 
     public long RowVersion { get; }
 
-    public DateTimeOffset CreatedUtc { get; }
+    public DateTimeOffset? CreatedUtc { get; }
 
-    public DateTimeOffset UpdatedUtc { get; }
+    public DateTimeOffset? UpdatedUtc { get; }
 
     public static CatalogueDomainResult<Treatment> Create(
         Guid treatmentId,
@@ -60,7 +60,8 @@ public sealed class Treatment
         NprMoney defaultFeeNpr,
         DateTimeOffset createdUtc)
     {
-        var guardError = ValidateCreationGuards(treatmentId, createdUtc);
+        var guardError = ValidateValueObjects(code, name, defaultDuration, defaultFeeNpr)
+            ?? ValidateCreationGuards(treatmentId, createdUtc);
         if (guardError is not null)
         {
             return CatalogueDomainResult.Failure<Treatment>(guardError);
@@ -79,11 +80,34 @@ public sealed class Treatment
         TreatmentDuration defaultDuration,
         NprMoney defaultFeeNpr,
         bool isActive,
+        long rowVersion)
+    {
+        var guardError = ValidateValueObjects(code, name, defaultDuration, defaultFeeNpr)
+            ?? ValidatePersistedIdentity(treatmentId, rowVersion);
+        if (guardError is not null)
+        {
+            return CatalogueDomainResult.Failure<Treatment>(guardError);
+        }
+
+        var treatment = new Treatment(
+            treatmentId, code, name, defaultDuration, defaultFeeNpr,
+            isActive, rowVersion, createdUtc: null, updatedUtc: null);
+        return CatalogueDomainResult.Success(treatment);
+    }
+
+    public static CatalogueDomainResult<Treatment> Rehydrate(
+        Guid treatmentId,
+        TreatmentCode code,
+        TreatmentName name,
+        TreatmentDuration defaultDuration,
+        NprMoney defaultFeeNpr,
+        bool isActive,
         long rowVersion,
         DateTimeOffset createdUtc,
         DateTimeOffset updatedUtc)
     {
-        var guardError = ValidateRehydrationGuards(treatmentId, rowVersion, createdUtc, updatedUtc);
+        var guardError = ValidateValueObjects(code, name, defaultDuration, defaultFeeNpr)
+            ?? ValidateRehydrationGuards(treatmentId, rowVersion, createdUtc, updatedUtc);
         if (guardError is not null)
         {
             return CatalogueDomainResult.Failure<Treatment>(guardError);
@@ -102,7 +126,8 @@ public sealed class Treatment
         long expectedRowVersion,
         DateTimeOffset updatedUtc)
     {
-        var guardError = ValidateMutationGuards(expectedRowVersion, updatedUtc);
+        var guardError = ValidateValueObjects(Code, name, defaultDuration, defaultFeeNpr)
+            ?? ValidateMutationGuards(expectedRowVersion, updatedUtc);
         if (guardError is not null)
         {
             return CatalogueDomainResult.Failure<Treatment>(guardError);
@@ -178,6 +203,32 @@ public sealed class Treatment
             TreatmentId, Code, Name, DefaultDuration, DefaultFeeNpr,
             isActive, RowVersion + 1L, CreatedUtc, updatedUtc);
 
+    private static CatalogueDomainError? ValidateValueObjects(
+        TreatmentCode? code,
+        TreatmentName? name,
+        TreatmentDuration duration,
+        NprMoney feeNpr)
+    {
+        if (code is null)
+            return new CatalogueDomainError(CatalogueErrorCode.InvalidCode, "Treatment code is required.");
+        if (name is null)
+            return new CatalogueDomainError(CatalogueErrorCode.InvalidName, "Treatment name is required.");
+        if (!duration.IsValid)
+            return new CatalogueDomainError(CatalogueErrorCode.InvalidDuration, "Treatment duration is invalid or default.");
+        return feeNpr.IsValid
+            ? null
+            : new CatalogueDomainError(CatalogueErrorCode.InvalidFeePrecision, "Treatment fee in NPR is invalid.");
+    }
+
+    private static CatalogueDomainError? ValidatePersistedIdentity(Guid treatmentId, long rowVersion)
+    {
+        if (treatmentId == Guid.Empty)
+            return new CatalogueDomainError(CatalogueErrorCode.InvalidTreatmentId, "Treatment ID cannot be empty.");
+        return rowVersion >= 1L
+            ? null
+            : new CatalogueDomainError(CatalogueErrorCode.InvalidRowVersion, "Row version must be at least 1.");
+    }
+
     private static CatalogueDomainError? ValidateCreationGuards(Guid treatmentId, DateTimeOffset createdUtc)
     {
         if (treatmentId == Guid.Empty)
@@ -196,15 +247,11 @@ public sealed class Treatment
         DateTimeOffset createdUtc,
         DateTimeOffset updatedUtc)
     {
-        var creationError = ValidateCreationGuards(treatmentId, createdUtc);
-        if (creationError is not null)
+        var identityError = ValidatePersistedIdentity(treatmentId, rowVersion)
+            ?? ValidateCreationGuards(treatmentId, createdUtc);
+        if (identityError is not null)
         {
-            return creationError;
-        }
-
-        if (rowVersion < 1L)
-        {
-            return new CatalogueDomainError(CatalogueErrorCode.InvalidRowVersion, "Row version must be at least 1.");
+            return identityError;
         }
 
         return IsValidUtcUpdate(updatedUtc, createdUtc)
@@ -215,17 +262,14 @@ public sealed class Treatment
     private CatalogueDomainError? ValidateMutationGuards(long expectedRowVersion, DateTimeOffset updatedUtc)
     {
         if (expectedRowVersion != RowVersion)
-        {
-            return new CatalogueDomainError(
-                CatalogueErrorCode.ConcurrencyConflict,
-                "Treatment was modified concurrently; refresh and retry.");
-        }
-
+            return new CatalogueDomainError(CatalogueErrorCode.ConcurrencyConflict, "Treatment was modified concurrently; refresh and retry.");
+        if (RowVersion == long.MaxValue)
+            return new CatalogueDomainError(CatalogueErrorCode.RowVersionOverflow, "Treatment row version has reached its maximum value.");
         return IsValidUtcUpdate(updatedUtc, CreatedUtc)
             ? null
             : new CatalogueDomainError(CatalogueErrorCode.InvalidTimestamp, "Updated timestamp must be UTC and not precede creation.");
     }
 
-    private static bool IsValidUtcUpdate(DateTimeOffset updatedUtc, DateTimeOffset createdUtc) =>
-        updatedUtc.Offset == TimeSpan.Zero && updatedUtc >= createdUtc;
+    private static bool IsValidUtcUpdate(DateTimeOffset updatedUtc, DateTimeOffset? createdUtc) =>
+        updatedUtc.Offset == TimeSpan.Zero && (createdUtc is null || updatedUtc >= createdUtc.Value);
 }
