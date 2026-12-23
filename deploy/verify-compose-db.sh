@@ -59,6 +59,7 @@ CONN_STR="Host=clinic-db;Database=janaki_clinic_dev;Username=janaki_clinic_app;P
 
 docker run -d --name p02-dp-c1 --network "$NET_NAME" -p 127.0.0.1:18090:8080 \
   -v "$DP_VOL:/var/lib/janaki/dpkeys" \
+  -e "ASPNETCORE_FORWARDEDHEADERS_ENABLED=true" \
   -e "ConnectionStrings__ClinicDb=$CONN_STR" \
   -e "JANAKI_DATA_PROTECTION_KEYS_DIR=/var/lib/janaki/dpkeys" \
   -e "JANAKI_BOOTSTRAP_TOKEN=ci-dp-bootstrap-2026" \
@@ -69,7 +70,7 @@ for i in $(seq 1 30); do curl -sf http://127.0.0.1:18090/health >/dev/null && br
 BOOT_OUT=$(python3 - <<'PY'
 import json, urllib.request
 opener = urllib.request.build_opener()
-r1 = opener.open("http://127.0.0.1:18090/api/v1/auth/csrf")
+r1 = opener.open(urllib.request.Request("http://127.0.0.1:18090/api/v1/auth/csrf", headers={"X-Forwarded-Proto": "https"}))
 cookie = r1.headers.get("Set-Cookie").split(";")[0]
 token = json.loads(r1.read())["token"]
 payload = json.dumps({
@@ -82,7 +83,7 @@ payload = json.dumps({
     "initialDeviceIsShared": True
 }).encode()
 req = urllib.request.Request("http://127.0.0.1:18090/api/v1/auth/bootstrap-owner", data=payload,
-    headers={"Content-Type": "application/json", "X-CSRF-TOKEN": token, "Cookie": cookie})
+    headers={"Content-Type": "application/json", "X-CSRF-TOKEN": token, "Cookie": cookie, "X-Forwarded-Proto": "https"})
 r2 = opener.open(req)
 assert r2.status == 201
 print(r2.read().decode())
@@ -92,6 +93,7 @@ PY
 docker rm -f p02-dp-c1 >/dev/null
 docker run -d --name p02-dp-c2 --network "$NET_NAME" -p 127.0.0.1:18090:8080 \
   -v "$DP_VOL:/var/lib/janaki/dpkeys" \
+  -e "ASPNETCORE_FORWARDEDHEADERS_ENABLED=true" \
   -e "ConnectionStrings__ClinicDb=$CONN_STR" \
   -e "JANAKI_DATA_PROTECTION_KEYS_DIR=/var/lib/janaki/dpkeys" \
   janaki-clinic-api:ci >/dev/null
@@ -109,7 +111,7 @@ counter = int(time.time()) // 30
 h = hmac.new(key, struct.pack(">Q", counter), hashlib.sha256).digest()
 off = h[-1] & 0x0F
 code = f"{(struct.unpack('>I', h[off:off+4])[0] & 0x7FFFFFFF) % 1000000:06d}"
-r1 = urllib.request.urlopen("http://127.0.0.1:18090/api/v1/auth/csrf")
+r1 = urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:18090/api/v1/auth/csrf", headers={"X-Forwarded-Proto": "https"}))
 cookie = r1.headers.get("Set-Cookie").split(";")[0]
 token = json.loads(r1.read())["token"]
 payload = json.dumps({
@@ -120,7 +122,7 @@ payload = json.dumps({
     "deviceCredential": dev_cred
 }).encode()
 req = urllib.request.Request("http://127.0.0.1:18090/api/v1/auth/login", data=payload,
-    headers={"Content-Type": "application/json", "X-CSRF-TOKEN": token, "Cookie": cookie})
+    headers={"Content-Type": "application/json", "X-CSRF-TOKEN": token, "Cookie": cookie, "X-Forwarded-Proto": "https"})
 r2 = urllib.request.urlopen(req)
 assert r2.status == 200
 print("   Container replacement MFA login SUCCEEDED (HTTP 200).")
