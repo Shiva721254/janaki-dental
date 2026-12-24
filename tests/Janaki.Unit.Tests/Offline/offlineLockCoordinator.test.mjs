@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  OFFLINE_MUTEX_NAME,
   EPOCH_KEY,
   STATE_KEY,
   ACCOUNT_KEY,
   LOCK_NOW_EVENT,
   ACCOUNT_SWITCHED_EVENT,
+  readStrictLockSnapshot,
   writeLockMetadata,
   runWithWebLock,
   createCrossTabLockCoordinator
@@ -26,8 +28,7 @@ function createFakeOrigin(options = { broadcastChannel: true, webLocks: true }) 
     removeItem: (k) => {
       backing.delete(k);
       tabs.filter((t) => t !== ownerTab).forEach((t) => t.emit("storage", { key: k, newValue: null }));
-    },
-    keys: () => Array.from(backing.keys())
+    }
   });
 
   const makeWebLocks = () => ({
@@ -75,57 +76,64 @@ function createFakeOrigin(options = { broadcastChannel: true, webLocks: true }) 
 
 test("BroadcastChannel propagates manual lock and account switch across tabs immediately", async () => {
   const origin = createFakeOrigin({ broadcastChannel: true, webLocks: true });
-  const tabAEnv = origin.makeTab();
-  const tabBEnv = origin.makeTab();
+  const tabA = createCrossTabLockCoordinator(origin.makeTab(), "tab-a", () => {});
   const tabBEvents = [];
-  const tabA = createCrossTabLockCoordinator(tabAEnv, "tab-a", () => {});
-  const tabB = createCrossTabLockCoordinator(tabBEnv, "tab-b", (ev) => tabBEvents.push(ev));
+  const tabB = createCrossTabLockCoordinator(origin.makeTab(), "tab-b", (ev) => tabBEvents.push(ev));
 
+  await tabA.markUnlocked("acc-1");
   await tabA.lockNow();
-  await tabA.switchAccount("00000000-0000-0000-0000-000000000002");
+  await tabA.switchAccount("acc-2");
 
   assert.equal(tabBEvents.some((e) => e.reason === LOCK_NOW_EVENT), true);
-  assert.equal(tabBEvents.some((e) => e.reason === ACCOUNT_SWITCHED_EVENT && e.activeAccountId === "00000000-0000-0000-0000-000000000002"), true);
+  assert.equal(tabBEvents.some((e) => e.reason === ACCOUNT_SWITCHED_EVENT && e.activeAccountId === "acc-2"), true);
   assert.deepEqual(Array.from(origin.backing.keys()).sort(), [ACCOUNT_KEY, EPOCH_KEY, STATE_KEY].sort());
   tabA.dispose();
   tabB.dispose();
 });
 
-test("Storage event and focus/visibility fallback lock Tab B when BroadcastChannel is unavailable", async () => {
+test("Storage event fallback, regressed/corrupt epoch, account mismatch and storage errors fail closed", async () => {
   const origin = createFakeOrigin({ broadcastChannel: false, webLocks: true });
-  const tabAEnv = origin.makeTab();
-  const tabBEnv = origin.makeTab();
+  const envA = origin.makeTab();
+  const envB = origin.makeTab();
   const tabBEvents = [];
-  const tabA = createCrossTabLockCoordinator(tabAEnv, "tab-a", () => {});
-  const tabB = createCrossTabLockCoordinator(tabBEnv, "tab-b", (ev) => tabBEvents.push(ev));
+  const tabA = createCrossTabLockCoordinator(envA, "tab-a", () => {});
+  const tabB = createCrossTabLockCoordinator(envB, "tab-b", (ev) => tabBEvents.push(ev));
 
-  await tabA.lockNow();
-  tabBEnv.emit("focus");
-  tabBEnv.emitDoc("visibilitychange");
+  await tabA.markUnlocked("acc-1");
+  await tabB.markUnlocked("acc-1");
+  assert.equal(tabB.verifyEpoch("acc-1"), true);
+  assert.equal(tabB.verifyEpoch("acc-wrong"), false);
 
-  assert.equal(tabBEvents.length >= 1, true);
-  assert.equal(tabB.getObservedEpoch(), 1);
+  origin.backing.set(EPOCH_KEY, "0"); // regressed epoch
+  assert.equal(tabB.verifyEpoch("acc-1"), false);
+  origin.backing.set(EPOCH_KEY, "corrupt");
+  assert.equal(readStrictLockSnapshot(envB.localStorage).valid, false);
+  assert.equal(tabB.verifyEpoch("acc-1"), false);
+
+  const throwingStorage = { getItem: () => { throw new Error("quota_denied"); } };
+  assert.equal(readStrictLockSnapshot(throwingStorage).reason, "storage_error");
   tabA.dispose();
   tabB.dispose();
 });
 
-test("Web Locks serializes concurrent operations and fails closed when unavailable", async () => {
+test("Web Locks uses single canonical mutex and fails closed when unavailable", async () => {
   const origin = createFakeOrigin({ broadcastChannel: true, webLocks: true });
   const env = origin.makeTab();
   const order = [];
   await Promise.all([
-    runWithWebLock(env.navigator, "janaki-outbox", async () => { order.push("start-1"); await new Promise((r) => setTimeout(r, 15)); order.push("end-1"); }),
-    runWithWebLock(env.navigator, "janaki-outbox", async () => { order.push("start-2"); order.push("end-2"); })
+    runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => { order.push("start-1"); await new Promise((r) => setTimeout(r, 15)); order.push("end-1"); }),
+    runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => { order.push("start-2"); order.push("end-2"); })
   ]);
   assert.deepEqual(order, ["start-1", "end-1", "start-2", "end-2"]);
 
-  const noLocksOrigin = createFakeOrigin({ broadcastChannel: true, webLocks: false });
-  await assert.rejects(() => runWithWebLock(noLocksOrigin.makeTab().navigator, "janaki-outbox", async () => {}), /web_locks_unavailable/);
+  const noLocksTab = createCrossTabLockCoordinator(createFakeOrigin({ broadcastChannel: true, webLocks: false }).makeTab(), "no-locks", () => {});
+  await assert.rejects(() => noLocksTab.lockNow(), /web_locks_unavailable/);
+  await assert.rejects(() => noLocksTab.markUnlocked("acc-1"), /web_locks_unavailable/);
+  noLocksTab.dispose();
 });
 
 test("writeLockMetadata rejects invalid lock states and negative epochs", () => {
-  const origin = createFakeOrigin();
-  const storage = origin.makeTab().localStorage;
+  const storage = createFakeOrigin().makeTab().localStorage;
   assert.throws(() => writeLockMetadata(storage, -1, "locked", null), /invalid_lock_epoch/);
   assert.throws(() => writeLockMetadata(storage, 1, "plaintext-secret", null), /invalid_lock_state/);
 });

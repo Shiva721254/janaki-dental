@@ -110,7 +110,7 @@ public sealed class OfflineSecurityPolicyEvaluator(OfflineSecurityPolicyOptions 
         ArgumentNullException.ThrowIfNull(state);
         if (state.AccountId == Guid.Empty || !IsUtc(nowUtc))
             return Deny(OfflineUnlockBlockReason.InvalidTimestamp, "Valid account ID and UTC timestamp are required.");
-        if (state.FailedUnlockCount >= Options.MaxFailedUnlockAttempts || !state.HasWrappedUnlockCredential)
+        if (state.FailedUnlockCount < 0 || state.FailedUnlockCount >= Options.MaxFailedUnlockAttempts || !state.HasWrappedUnlockCredential)
             return Deny(OfflineUnlockBlockReason.LocalUnlockLockedOut, "Local offline unlock is locked; online login with MFA is required.");
         if (state.LastOnlineAuthUtc is null || !IsUtc(state.LastOnlineAuthUtc.Value))
             return Deny(OfflineUnlockBlockReason.NoOnlineAuthRecorded, "Online server authentication is required before offline unlock.");

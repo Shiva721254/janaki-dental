@@ -6,9 +6,9 @@ import {
   SALT_BYTES,
   randomBytes,
   deriveKekFromPassphrase,
-  generateDataKey,
-  wrapDataKey,
+  generateAndWrapDataKey,
   unwrapDataKey,
+  rewrapDataKey,
   encryptJsonPayload,
   decryptJsonPayload
 } from "../../../src/Janaki.Clinic.Client/wwwroot/js/offlineCrypto.js";
@@ -28,23 +28,28 @@ test("PBKDF2-HMAC-SHA256 enforces >= 310,000 iterations and >= 128-bit salt", as
   assert.equal(kek.extractable, false);
 });
 
-test("AES-256-GCM wrap/unwrap produces non-extractable DEK and rejects tampered ciphertext or wrong AAD", async () => {
-  const salt = randomBytes(webcrypto, SALT_BYTES);
-  const kek = await deriveKekFromPassphrase(webcrypto.subtle, "ClinicPin#2026", salt, MIN_PBKDF2_ITERATIONS);
-  const rawDek = await generateDataKey(webcrypto.subtle);
-  const wrapped = await wrapDataKey(webcrypto, rawDek, kek);
-  const unwrappedDek = await unwrapDataKey(webcrypto.subtle, wrapped.wrappedKeyB64, wrapped.ivB64, kek);
-  assert.equal(unwrappedDek.extractable, false);
+test("generateAndWrapDataKey never exposes extractable DEK and rewrapDataKey preserves existing ciphertext", async () => {
+  const salt1 = randomBytes(webcrypto, SALT_BYTES);
+  const kek1 = await deriveKekFromPassphrase(webcrypto.subtle, "OldPin#2026", salt1, MIN_PBKDF2_ITERATIONS);
+  const { ivB64, wrappedKeyB64, dek } = await generateAndWrapDataKey(webcrypto, kek1);
+  assert.equal(dek.extractable, false);
 
-  const synthetic = { patientId: "00000000-0000-0000-0000-000000000010", fullName: "Synthetic Patient A", phone: "+977-9800000001" };
-  const enc = await encryptJsonPayload(webcrypto, unwrappedDek, synthetic, "reception_schedule|acc1|entry1");
+  const synthetic = { patientId: "00000000-0000-0000-0000-000000000010", fullName: "Synthetic Patient A" };
+  const aad = "outbox|op-1|acc1|reception_schedule|v1|t1000";
+  const enc = await encryptJsonPayload(webcrypto, dek, synthetic, aad);
   assert.equal(enc.ciphertextB64.includes("Synthetic"), false);
-  const decrypted = await decryptJsonPayload(webcrypto.subtle, unwrappedDek, enc.ivB64, enc.ciphertextB64, "reception_schedule|acc1|entry1");
+
+  const salt2 = randomBytes(webcrypto, SALT_BYTES);
+  const kek2 = await deriveKekFromPassphrase(webcrypto.subtle, "NewPin#2026", salt2, MIN_PBKDF2_ITERATIONS);
+  const rotated = await rewrapDataKey(webcrypto, kek1, kek2, wrappedKeyB64, ivB64);
+  assert.equal(rotated.dek.extractable, false);
+  const decrypted = await decryptJsonPayload(webcrypto.subtle, rotated.dek, enc.ivB64, enc.ciphertextB64, aad);
   assert.deepEqual(decrypted, synthetic);
 
-  await assert.rejects(() => decryptJsonPayload(webcrypto.subtle, unwrappedDek, enc.ivB64, enc.ciphertextB64, "clinical|acc1|entry1"));
-  const tampered = enc.ciphertextB64.slice(0, -2) + (enc.ciphertextB64.endsWith("AA") ? "BB" : "AA");
-  await assert.rejects(() => decryptJsonPayload(webcrypto.subtle, unwrappedDek, enc.ivB64, tampered, "reception_schedule|acc1|entry1"));
+  // Tampered expectedRowVersion in AAD fails GCM authentication
+  await assert.rejects(() => decryptJsonPayload(webcrypto.subtle, rotated.dek, enc.ivB64, enc.ciphertextB64, "outbox|op-1|acc1|reception_schedule|v2|t1000"));
+  // Old KEK cannot unwrap rotated key
+  await assert.rejects(() => unwrapDataKey(webcrypto.subtle, rotated.wrappedKeyB64, rotated.ivB64, kek1));
 });
 
 test("Role partition guard and offline unlock window bounds fail closed", () => {

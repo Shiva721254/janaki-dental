@@ -10,7 +10,7 @@ public interface IOfflineDecryptedSessionState
 
     void Unlock(Guid accountId, byte[] decryptedKeyMaterial);
 
-    bool TryGetKeyMaterial(Guid expectedAccountId, out byte[] keyCopy);
+    bool TryUseKeyMaterial<T>(Guid expectedAccountId, Func<ReadOnlySpan<byte>, T> operation, out T? result);
 
     void ClearAndLock();
 }
@@ -38,17 +38,18 @@ public sealed class OfflineInMemoryVault : IOfflineDecryptedSessionState, IDispo
         }
     }
 
-    public bool TryGetKeyMaterial(Guid expectedAccountId, out byte[] keyCopy)
+    public bool TryUseKeyMaterial<T>(Guid expectedAccountId, Func<ReadOnlySpan<byte>, T> operation, out T? result)
     {
+        ArgumentNullException.ThrowIfNull(operation);
         lock (_gate)
         {
             if (!IsUnlocked || ActiveAccountId != expectedAccountId || _keyBuffer is null)
             {
-                keyCopy = [];
+                result = default;
                 return false;
             }
 
-            keyCopy = [.. _keyBuffer];
+            result = operation(_keyBuffer);
             return true;
         }
     }

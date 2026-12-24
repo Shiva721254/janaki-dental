@@ -1,4 +1,5 @@
 // WP06 WebCrypto AES-256-GCM & PBKDF2-HMAC-SHA256 (>= 310,000 iterations) helper (SS-STD-001 v1.0).
+// Raw extractable DEKs never escape this module; all returned DEKs are non-extractable.
 
 export const MIN_PBKDF2_ITERATIONS = 310000;
 export const SALT_BYTES = 16;
@@ -41,14 +42,14 @@ export async function deriveKekFromPassphrase(subtle, passphrase, saltBytes, ite
   );
 }
 
-export async function generateDataKey(subtle) {
-  return await subtle.generateKey({ name: "AES-GCM", length: DEK_BITS }, true, ["encrypt", "decrypt"]);
-}
-
-export async function wrapDataKey(cryptoObj, dek, kek) {
+export async function generateAndWrapDataKey(cryptoObj, kek) {
+  const ephemeralDek = await cryptoObj.subtle.generateKey({ name: "AES-GCM", length: DEK_BITS }, true, ["encrypt", "decrypt"]);
   const iv = randomBytes(cryptoObj, IV_BYTES);
-  const wrapped = await cryptoObj.subtle.wrapKey("raw", dek, kek, { name: "AES-GCM", iv });
-  return { ivB64: toBase64(iv), wrappedKeyB64: toBase64(new Uint8Array(wrapped)) };
+  const wrapped = await cryptoObj.subtle.wrapKey("raw", ephemeralDek, kek, { name: "AES-GCM", iv });
+  const ivB64 = toBase64(iv);
+  const wrappedKeyB64 = toBase64(new Uint8Array(wrapped));
+  const dek = await unwrapDataKey(cryptoObj.subtle, wrappedKeyB64, ivB64, kek);
+  return { ivB64, wrappedKeyB64, dek };
 }
 
 export async function unwrapDataKey(subtle, wrappedKeyB64, ivB64, kek) {
@@ -58,6 +59,18 @@ export async function unwrapDataKey(subtle, wrappedKeyB64, ivB64, kek) {
     "raw", wrapped, kek, { name: "AES-GCM", iv },
     { name: "AES-GCM", length: DEK_BITS }, false, ["encrypt", "decrypt"]
   );
+}
+
+export async function rewrapDataKey(cryptoObj, oldKek, newKek, wrappedKeyB64, oldIvB64) {
+  const ephemeral = await cryptoObj.subtle.unwrapKey(
+    "raw", fromBase64(wrappedKeyB64), oldKek, { name: "AES-GCM", iv: fromBase64(oldIvB64) },
+    { name: "AES-GCM", length: DEK_BITS }, true, ["encrypt", "decrypt"]
+  );
+  const newIv = randomBytes(cryptoObj, IV_BYTES);
+  const rewrapped = await cryptoObj.subtle.wrapKey("raw", ephemeral, newKek, { name: "AES-GCM", iv: newIv });
+  const ivB64 = toBase64(newIv);
+  const nextWrappedB64 = toBase64(new Uint8Array(rewrapped));
+  return { ivB64, wrappedKeyB64: nextWrappedB64, dek: await unwrapDataKey(cryptoObj.subtle, nextWrappedB64, ivB64, newKek) };
 }
 
 export async function encryptJsonPayload(cryptoObj, dek, payload, aadText) {

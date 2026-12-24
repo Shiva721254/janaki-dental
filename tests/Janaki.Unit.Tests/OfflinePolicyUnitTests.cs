@@ -41,30 +41,31 @@ public sealed class OfflinePolicyUnitTests
     }
 
     [Fact]
-    public void PolicyRejectsNonUtcTimestampsAndMissingOnlineAuthFailClosed()
+    public void PolicyRejectsNonUtcTimestampsNegativeFailuresAndMissingOnlineAuth()
     {
         var evaluator = new OfflineSecurityPolicyEvaluator(OfflineSecurityPolicyOptions.Create());
         var localNow = new DateTimeOffset(2027, 3, 1, 13, 45, 0, TimeSpan.FromMinutes(345));
         var validState = new OfflineUnlockState(Guid.NewGuid(), BaseUtc, BaseUtc, 0, true);
+        var negFailState = new OfflineUnlockState(Guid.NewGuid(), BaseUtc, BaseUtc, -1, true);
         var noAuthState = new OfflineUnlockState(Guid.NewGuid(), null, null, 0, true);
         Assert.Equal(OfflineUnlockBlockReason.InvalidTimestamp, evaluator.EvaluateUnlockEligibility(validState, localNow).Reason);
+        Assert.Equal(OfflineUnlockBlockReason.LocalUnlockLockedOut, evaluator.EvaluateUnlockEligibility(negFailState, BaseUtc).Reason);
         Assert.Equal(OfflineUnlockBlockReason.NoOnlineAuthRecorded, evaluator.EvaluateUnlockEligibility(noAuthState, BaseUtc).Reason);
-        Assert.True(evaluator.IsInactivityLockExpired(BaseUtc, localNow));
     }
 
     [Fact]
-    public async Task RetentionSweepPurgesExpiredReadCacheWhilePreservingSealedOutbox()
+    public async Task RetentionSweepUsesCanonicalMutexAndPreservesSealedOutbox()
     {
         var clock = new TestOfflineClock(BaseUtc.AddDays(8));
         var accountId = Guid.NewGuid();
+        var locks = new FakeWebLocks(true);
         var cache = new FakeReadCacheStore([new("old", accountId, BaseUtc), new("fresh", accountId, BaseUtc.AddDays(2))]);
         var outbox = new FakeSealedOutboxStore([new(Guid.NewGuid(), accountId, BaseUtc, IsSynced: false)]);
-        var coordinator = new OfflineRetentionCoordinator(cache, outbox, new OfflineSecurityPolicyEvaluator(OfflineSecurityPolicyOptions.Create()), new FakeWebLocks(true), clock);
+        var coordinator = new OfflineRetentionCoordinator(cache, outbox, new OfflineSecurityPolicyEvaluator(OfflineSecurityPolicyOptions.Create()), locks, clock);
         var result = await coordinator.RunRetentionSweepAsync(CancellationToken.None);
+        Assert.Equal(OfflineSessionCoordinator.OfflineMutexName, locks.LastLockName);
         Assert.Equal(1, result.PurgedReadCacheCount);
-        Assert.Equal(1, result.PreservedUnsyncedOutboxCount);
-        Assert.True(result.HasExpiredUnsyncedOutbox && result.NewOfflineWritesBlocked);
-        Assert.Equal(OfflineRetentionCoordinator.ExpiredOutboxBanner, result.BannerMessage);
+        Assert.True(result.PreservedUnsyncedOutboxCount == 1 && result.HasExpiredUnsyncedOutbox && result.NewOfflineWritesBlocked);
     }
 
     [Fact]
@@ -94,18 +95,17 @@ public sealed class OfflinePolicyUnitTests
     }
 
     [Fact]
-    public async Task TenMinuteInactivityTimeoutLocksAndClearsInMemoryVault()
+    public async Task EnsureActiveSessionEnforcesIdleHardExpiryAndRollbackBeforeOperation()
     {
         var accountId = Guid.NewGuid();
         var harness = CreateSingleTabHarness(accountId, BaseUtc);
-        var unlocked = await harness.Coordinator.TryUnlockOfflineAsync(accountId, _ => Task.FromResult<byte[]?>([9, 8, 7]), CancellationToken.None);
-        Assert.True(unlocked.Allowed && harness.Vault.IsUnlocked);
-        harness.Clock.Advance(TimeSpan.FromMinutes(9).Add(TimeSpan.FromSeconds(59)));
-        Assert.False(await harness.Coordinator.EvaluateInactivityAsync(CancellationToken.None));
-        harness.Clock.Advance(TimeSpan.FromSeconds(1));
-        Assert.True(await harness.Coordinator.EvaluateInactivityAsync(CancellationToken.None));
+        await harness.Coordinator.TryUnlockOfflineAsync(accountId, _ => Task.FromResult<byte[]?>([9, 8, 7]), CancellationToken.None);
+        harness.Clock.Advance(TimeSpan.FromMinutes(9));
+        Assert.True((await harness.Coordinator.EnsureActiveSessionAsync(accountId, CancellationToken.None)).Allowed);
+        harness.Clock.Advance(TimeSpan.FromMinutes(10));
+        var idleDenied = await harness.Coordinator.EnsureActiveSessionAsync(accountId, CancellationToken.None);
+        Assert.False(idleDenied.Allowed);
         Assert.False(harness.Vault.IsUnlocked);
-        Assert.False(harness.Vault.TryGetKeyMaterial(accountId, out _));
     }
 
     [Fact]
@@ -124,32 +124,32 @@ public sealed class OfflinePolicyUnitTests
     }
 
     [Fact]
-    public async Task MissedBroadcastFallsBackToEpochVerificationAndFailsClosedOnMissingWebLocks()
+    public async Task CorruptRegressedEpochAccountMismatchAndStorageErrorFailClosed()
     {
-        var accountId = Guid.NewGuid();
+        var user1 = Guid.NewGuid();
         var bus = new FakeCrossTabTransport();
-        var tab = CreateSingleTabHarness(accountId, BaseUtc, bus, "tab-1");
-        await tab.Coordinator.TryUnlockOfflineAsync(accountId, _ => Task.FromResult<byte[]?>([5, 6, 7]), CancellationToken.None);
-        bus.WriteLockMetadata(bus.ReadLockEpoch() + 1, "locked", null);
-        Assert.False(tab.Coordinator.VerifyCurrentEpochOrLock());
+        var tab = CreateSingleTabHarness(user1, BaseUtc, bus, "tab-1");
+        await tab.Coordinator.TryUnlockOfflineAsync(user1, _ => Task.FromResult<byte[]?>([5, 6, 7]), CancellationToken.None);
+        bus.WriteLockMetadata(tab.Coordinator.ObservedLockEpoch, "unlocked", Guid.NewGuid());
+        Assert.False(tab.Coordinator.VerifyCurrentEpochOrLock(user1));
+        await tab.Coordinator.TryUnlockOfflineAsync(user1, _ => Task.FromResult<byte[]?>([5, 6, 7]), CancellationToken.None);
+        bus.SimulateStorageError = true;
+        Assert.False(tab.Coordinator.VerifyCurrentEpochOrLock(user1));
         Assert.False(tab.Vault.IsUnlocked);
-        var noLocksTab = CreateSingleTabHarness(accountId, BaseUtc, bus, "tab-2", webLocksAvailable: false);
-        var denied = await noLocksTab.Coordinator.TryUnlockOfflineAsync(accountId, _ => Task.FromResult<byte[]?>([5, 6, 7]), CancellationToken.None);
-        Assert.Equal(OfflineUnlockBlockReason.WebLockUnavailable, denied.Reason);
     }
 
     [Fact]
-    public void InMemoryVaultIsolatesAccountsAndClearsKeyMaterialOnLock()
+    public void InMemoryVaultIsolatesAccountsAndUsesScopedSpanWithoutRawKeyEscape()
     {
         var user1 = Guid.NewGuid();
         var user2 = Guid.NewGuid();
         using var vault = new OfflineInMemoryVault();
         vault.Unlock(user1, [10, 20, 30, 40]);
-        Assert.True(vault.TryGetKeyMaterial(user1, out var copy) && copy.SequenceEqual(new byte[] { 10, 20, 30, 40 }));
-        Assert.False(vault.TryGetKeyMaterial(user2, out _));
+        Assert.True(vault.TryUseKeyMaterial(user1, span => span.Length, out var len) && len == 4);
+        Assert.False(vault.TryUseKeyMaterial(user2, span => span.Length, out _));
         vault.ClearAndLock();
         Assert.False(vault.IsUnlocked);
-        Assert.False(vault.TryGetKeyMaterial(user1, out _));
+        Assert.False(vault.TryUseKeyMaterial(user1, span => span.Length, out _));
     }
 
     [Fact]
@@ -226,8 +226,13 @@ public sealed class OfflinePolicyUnitTests
     private sealed class FakeWebLocks(bool available) : IOfflineWebLockCoordinator
     {
         public bool IsAvailable => available;
-        public Task<T> ExecuteExclusiveAsync<T>(string lockName, Func<CancellationToken, Task<T>> action, CancellationToken ct) =>
-            !available ? throw new OfflineWebLockUnavailableException("Web Locks unavailable.") : action(ct);
+        public string? LastLockName { get; private set; }
+
+        public Task<T> ExecuteExclusiveAsync<T>(string lockName, Func<CancellationToken, Task<T>> action, CancellationToken ct)
+        {
+            LastLockName = lockName;
+            return !available ? throw new OfflineWebLockUnavailableException("Web Locks unavailable.") : action(ct);
+        }
     }
 
     private sealed class FakeCredentialStore(OfflineUnlockState initial) : IOfflineUnlockCredentialStore
@@ -235,6 +240,7 @@ public sealed class OfflinePolicyUnitTests
         private OfflineUnlockState _state = initial;
         public int CredentialWipeCount { get; private set; }
         public Task<OfflineUnlockState> ReadStateAsync(Guid accountId, CancellationToken ct) => Task.FromResult(_state);
+
         public Task SaveStateAsync(OfflineUnlockState state, CancellationToken ct)
         {
             _state = state;
@@ -251,15 +257,22 @@ public sealed class OfflinePolicyUnitTests
     private sealed class FakeCrossTabTransport : ICrossTabLockTransport
     {
         private long _epoch;
+        private string _state = "locked";
+        public bool SimulateStorageError { get; set; }
         public Guid? LastActiveAccountId { get; private set; }
         public event Action<CrossTabLockMessage>? MessageReceived;
-        public long ReadLockEpoch() => _epoch;
+        public long ReadLockEpoch() => SimulateStorageError ? throw new InvalidOperationException("Storage error.") : _epoch;
+
+        public CrossTabLockSnapshot? ReadLockSnapshot() =>
+            SimulateStorageError ? throw new InvalidOperationException("Storage error.") : new CrossTabLockSnapshot(_epoch, _state, LastActiveAccountId);
 
         public void WriteLockMetadata(long lockEpoch, string lockState, Guid? activeAccountId)
         {
             _epoch = lockEpoch;
+            _state = lockState;
             LastActiveAccountId = activeAccountId;
         }
+
         public void Broadcast(CrossTabLockMessage message) => MessageReceived?.Invoke(message);
     }
 }

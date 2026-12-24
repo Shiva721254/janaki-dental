@@ -6,12 +6,13 @@ import {
   fromBase64,
   randomBytes,
   deriveKekFromPassphrase,
-  generateDataKey,
-  wrapDataKey,
+  generateAndWrapDataKey,
   unwrapDataKey,
+  rewrapDataKey,
   encryptJsonPayload,
   decryptJsonPayload
 } from "./offlineCrypto.js";
+import { OFFLINE_MUTEX_NAME, runWithWebLock } from "./offlineLockCoordinator.js";
 
 export const DB_NAME = "janaki-clinic-offline-v1";
 export const DB_VERSION = 1;
@@ -21,6 +22,7 @@ export const EXPIRED_OUTBOX_BANNER = "Sync Required — Offline Window Expired";
 
 const HOUR_MS = 3600 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 const MIN_UNLOCK_MS = 12 * HOUR_MS;
 const MAX_UNLOCK_MS = 7 * DAY_MS;
 const DEFAULT_UNLOCK_MS = 24 * HOUR_MS;
@@ -68,64 +70,99 @@ function idbReq(request) {
   });
 }
 
-function putRecord(db, storeName, record) {
-  const tx = db.transaction(storeName, "readwrite");
-  return idbReq(tx.objectStore(storeName).put(record));
+function runIdbTx(db, storeNames, mode, work) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeNames, mode);
+    let result;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(tx.error ?? new Error("indexeddb_transaction_aborted"));
+    tx.onerror = () => reject(tx.error ?? new Error("indexeddb_transaction_failed"));
+    Promise.resolve(work(tx)).then((r) => { result = r; }, (err) => { try { tx.abort(); } catch { /* ignore */ } reject(err); });
+  });
 }
 
-function getRecord(db, storeName, key) {
-  const tx = db.transaction(storeName, "readonly");
-  return idbReq(tx.objectStore(storeName).get(key));
+function readAll(tx, storeName) { return idbReq(tx.objectStore(storeName).getAll()); }
+function readOne(tx, storeName, key) { return idbReq(tx.objectStore(storeName).get(key)); }
+
+export function createOfflineSession({ accountId, roles, partition, dek, lockCoordinator, nowUtcMs }) {
+  const session = { accountId, roles, partition, dek, lockCoordinator, lastActivityUtcMs: nowUtcMs, isUnlocked: Boolean(dek) };
+  session.clear = () => { session.dek = null; session.isUnlocked = false; };
+  return session;
 }
 
-function getAllRecords(db, storeName) {
-  const tx = db.transaction(storeName, "readonly");
-  return idbReq(tx.objectStore(storeName).getAll());
-}
-
-function deleteRecord(db, storeName, key) {
-  const tx = db.transaction(storeName, "readwrite");
-  return idbReq(tx.objectStore(storeName).delete(key));
-}
-
-export async function provisionPartition(db, cryptoObj, { accountId, roles, partition, passphrase, nowUtcMs, iterations = MIN_PBKDF2_ITERATIONS }) {
+export async function provisionPartition(db, env, { accountId, roles, partition, passphrase, nowUtcMs, lockCoordinator, iterations = MIN_PBKDF2_ITERATIONS }) {
   assertRoleAllowsPartition(roles, partition);
-  const salt = randomBytes(cryptoObj, SALT_BYTES);
-  const kek = await deriveKekFromPassphrase(cryptoObj.subtle, passphrase, salt, iterations);
-  const dek = await generateDataKey(cryptoObj.subtle);
-  const wrapped = await wrapDataKey(cryptoObj, dek, kek);
-  const record = buildPartitionRecord(accountId, partition, salt, iterations, wrapped, nowUtcMs);
-  await putRecord(db, "key_partitions", record);
-  return { partitionKey: record.partitionKey, dek: await unwrapDataKey(cryptoObj.subtle, wrapped.wrappedKeyB64, wrapped.ivB64, kek) };
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    await ensureNoUnsyncedOutboxForPartition(db, accountId, partition);
+    const salt = randomBytes(env.crypto, SALT_BYTES);
+    const kek = await deriveKekFromPassphrase(env.crypto.subtle, passphrase, salt, iterations);
+    const { ivB64, wrappedKeyB64, dek } = await generateAndWrapDataKey(env.crypto, kek);
+    const record = buildPartitionRecord(accountId, partition, salt, iterations, ivB64, wrappedKeyB64, nowUtcMs);
+    await runIdbTx(db, ["key_partitions"], "readwrite", (tx) => idbReq(tx.objectStore("key_partitions").put(record)));
+    if (lockCoordinator) lockCoordinator.syncUnlockedState(accountId);
+    return createOfflineSession({ accountId, roles, partition, dek, lockCoordinator, nowUtcMs });
+  });
 }
 
-function buildPartitionRecord(accountId, partition, salt, iterations, wrapped, nowUtcMs) {
+export async function rotatePartitionPassphrase(db, env, { accountId, roles, partition, currentPassphrase, newPassphrase, nowUtcMs, lockCoordinator, iterations = MIN_PBKDF2_ITERATIONS }) {
+  assertRoleAllowsPartition(roles, partition);
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const record = await runIdbTx(db, ["key_partitions"], "readonly", (tx) => readOne(tx, "key_partitions", `${accountId}:${partition}`));
+    if (!record || validatePartitionMetadata(record) || !record.hasWrappedCredential) throw new Error("rotation_requires_valid_partition");
+    const oldKek = await deriveKekFromPassphrase(env.crypto.subtle, currentPassphrase, fromBase64(record.saltB64), record.iterations);
+    const newSalt = randomBytes(env.crypto, SALT_BYTES);
+    const newKek = await deriveKekFromPassphrase(env.crypto.subtle, newPassphrase, newSalt, iterations);
+    const { ivB64, wrappedKeyB64, dek } = await rewrapDataKey(env.crypto, oldKek, newKek, record.wrappedKeyB64, record.ivB64);
+    const next = { ...record, saltB64: toBase64(newSalt), iterations, ivB64, wrappedKeyB64, lastOnlineAuthUtcMs: nowUtcMs, lastObservedUtcMs: Math.max(record.lastObservedUtcMs, nowUtcMs), failedUnlockCount: 0, hasWrappedCredential: true };
+    await runIdbTx(db, ["key_partitions"], "readwrite", (tx) => idbReq(tx.objectStore("key_partitions").put(next)));
+    if (lockCoordinator) lockCoordinator.syncUnlockedState(accountId);
+    return createOfflineSession({ accountId, roles, partition, dek, lockCoordinator, nowUtcMs });
+  });
+}
+
+async function ensureNoUnsyncedOutboxForPartition(db, accountId, partition) {
+  const hasUnsynced = await runIdbTx(db, ["sealed_outbox"], "readonly", async (tx) => {
+    const rows = await readAll(tx, "sealed_outbox");
+    return rows.some((r) => r.authorAccountId === accountId && r.partition === partition && r.status !== "accepted");
+  });
+  if (hasUnsynced) throw new Error("unsynced_outbox_exists_rekey_required");
+}
+
+function buildPartitionRecord(accountId, partition, salt, iterations, ivB64, wrappedKeyB64, nowUtcMs) {
   return {
-    partitionKey: `${accountId}:${partition}`,
-    accountId,
-    partition,
-    saltB64: toBase64(salt),
-    iterations,
-    ivB64: wrapped.ivB64,
-    wrappedKeyB64: wrapped.wrappedKeyB64,
-    lastOnlineAuthUtcMs: nowUtcMs,
-    lastObservedUtcMs: nowUtcMs,
-    failedUnlockCount: 0,
-    hasWrappedCredential: true
+    partitionKey: `${accountId}:${partition}`, accountId, partition,
+    saltB64: toBase64(salt), iterations, ivB64, wrappedKeyB64,
+    lastOnlineAuthUtcMs: nowUtcMs, lastObservedUtcMs: nowUtcMs,
+    failedUnlockCount: 0, hasWrappedCredential: true
   };
 }
 
-export async function unlockPartition(db, cryptoObj, { accountId, roles, partition, passphrase, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
+export async function unlockPartition(db, env, { accountId, roles, partition, passphrase, nowUtcMs, lockCoordinator, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
   assertRoleAllowsPartition(roles, partition);
   const limitMs = validateUnlockWindowMs(unlockWindowMs);
-  const record = await getRecord(db, "key_partitions", `${accountId}:${partition}`);
-  if (!record) return { unlocked: false, reason: "storage_evicted_or_missing" };
-  const policyError = evaluatePartitionPolicy(record, nowUtcMs, limitMs);
-  if (policyError) return { unlocked: false, reason: policyError };
-  return await attemptUnwrap(db, cryptoObj, record, passphrase, nowUtcMs);
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const record = await runIdbTx(db, ["key_partitions"], "readonly", (tx) => readOne(tx, "key_partitions", `${accountId}:${partition}`));
+    if (!record) return { unlocked: false, reason: "storage_evicted_or_missing" };
+    const policyError = evaluatePartitionPolicy(record, nowUtcMs, limitMs);
+    if (policyError) return { unlocked: false, reason: policyError };
+    return await attemptUnwrap(db, env, record, roles, passphrase, nowUtcMs, lockCoordinator);
+  });
+}
+
+function validatePartitionMetadata(record) {
+  if (!record || typeof record !== "object") return "corrupt_auth_metadata";
+  const validNums = Number.isSafeInteger(record.lastOnlineAuthUtcMs) && record.lastOnlineAuthUtcMs > 0
+    && Number.isSafeInteger(record.lastObservedUtcMs) && record.lastObservedUtcMs > 0
+    && Number.isSafeInteger(record.failedUnlockCount) && record.failedUnlockCount >= 0
+    && Number.isSafeInteger(record.iterations) && record.iterations >= MIN_PBKDF2_ITERATIONS;
+  if (!validNums || typeof record.hasWrappedCredential !== "boolean") return "corrupt_auth_metadata";
+  if (record.hasWrappedCredential && (!record.saltB64 || !record.ivB64 || !record.wrappedKeyB64)) return "corrupt_auth_metadata";
+  return null;
 }
 
 function evaluatePartitionPolicy(record, nowUtcMs, limitMs) {
+  const metaErr = validatePartitionMetadata(record);
+  if (metaErr) return metaErr;
   if (!record.hasWrappedCredential || record.failedUnlockCount >= MAX_FAILED_UNLOCKS) return "local_unlock_locked_out";
   const anchor = Math.max(record.lastOnlineAuthUtcMs, record.lastObservedUtcMs);
   if (anchor - nowUtcMs > ROLLBACK_TOLERANCE_MS) return "clock_rollback_detected";
@@ -133,92 +170,128 @@ function evaluatePartitionPolicy(record, nowUtcMs, limitMs) {
   return null;
 }
 
-async function attemptUnwrap(db, cryptoObj, record, passphrase, nowUtcMs) {
+async function attemptUnwrap(db, env, record, roles, passphrase, nowUtcMs, lockCoordinator) {
   try {
-    const kek = await deriveKekFromPassphrase(cryptoObj.subtle, passphrase, fromBase64(record.saltB64), record.iterations);
-    const dek = await unwrapDataKey(cryptoObj.subtle, record.wrappedKeyB64, record.ivB64, kek);
-    await putRecord(db, "key_partitions", { ...record, failedUnlockCount: 0, lastObservedUtcMs: Math.max(record.lastObservedUtcMs, nowUtcMs) });
-    return { unlocked: true, reason: "ok", dek };
-  } catch {
-    return await recordFailedUnlock(db, record, nowUtcMs);
-  }
+    const kek = await deriveKekFromPassphrase(env.crypto.subtle, passphrase, fromBase64(record.saltB64), record.iterations);
+    const dek = await unwrapDataKey(env.crypto.subtle, record.wrappedKeyB64, record.ivB64, kek);
+    const updated = { ...record, failedUnlockCount: 0, lastObservedUtcMs: Math.max(record.lastObservedUtcMs, nowUtcMs) };
+    await runIdbTx(db, ["key_partitions"], "readwrite", (tx) => idbReq(tx.objectStore("key_partitions").put(updated)));
+    if (lockCoordinator) lockCoordinator.syncUnlockedState(record.accountId);
+    const session = createOfflineSession({ accountId: record.accountId, roles, partition: record.partition, dek, lockCoordinator, nowUtcMs });
+    return { unlocked: true, reason: "ok", session };
+  } catch { return await recordFailedUnlock(db, record, nowUtcMs); }
 }
 
 async function recordFailedUnlock(db, record, nowUtcMs) {
   const nextCount = record.failedUnlockCount + 1;
   const lockedOut = nextCount >= MAX_FAILED_UNLOCKS;
   const updated = {
-    ...record,
-    failedUnlockCount: nextCount,
-    lastObservedUtcMs: Math.max(record.lastObservedUtcMs, nowUtcMs),
-    hasWrappedCredential: !lockedOut && record.hasWrappedCredential,
-    wrappedKeyB64: lockedOut ? null : record.wrappedKeyB64
+    ...record, failedUnlockCount: nextCount, lastObservedUtcMs: Math.max(record.lastObservedUtcMs, nowUtcMs),
+    hasWrappedCredential: !lockedOut && record.hasWrappedCredential, wrappedKeyB64: lockedOut ? null : record.wrappedKeyB64
   };
-  await putRecord(db, "key_partitions", updated);
+  await runIdbTx(db, ["key_partitions"], "readwrite", (tx) => idbReq(tx.objectStore("key_partitions").put(updated)));
   return { unlocked: false, reason: lockedOut ? "local_unlock_locked_out" : "invalid_local_credential" };
 }
 
-export async function putEncryptedCacheEntry(db, cryptoObj, dek, { entryId, partition, ownerAccountId, cachedUtcMs, payload }) {
-  const aad = `${partition}|${ownerAccountId}|${entryId}`;
-  const enc = await encryptJsonPayload(cryptoObj, dek, payload, aad);
-  await putRecord(db, "read_cache", { entryId, partition, ownerAccountId, cachedUtcMs, ...enc });
+async function assertSessionActive(db, session, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS) {
+  if (!session || !session.isUnlocked || !session.dek) return "session_locked";
+  if (session.lockCoordinator && !session.lockCoordinator.verifyEpoch(session.accountId)) { session.clear(); return "session_locked"; }
+  if (nowUtcMs - session.lastActivityUtcMs >= IDLE_TIMEOUT_MS) { session.clear(); return "inactivity_timeout"; }
+  const record = await runIdbTx(db, ["key_partitions"], "readonly", (tx) => readOne(tx, "key_partitions", `${session.accountId}:${session.partition}`));
+  const policyErr = record ? evaluatePartitionPolicy(record, nowUtcMs, validateUnlockWindowMs(unlockWindowMs)) : "storage_evicted_or_missing";
+  if (policyErr) { session.clear(); return policyErr; }
+  session.lastActivityUtcMs = nowUtcMs;
+  return null;
 }
 
-export async function getDecryptedCacheEntry(db, subtle, dek, { entryId, partition, ownerAccountId }) {
-  const rec = await getRecord(db, "read_cache", entryId);
-  if (!rec || rec.partition !== partition || rec.ownerAccountId !== ownerAccountId) {
-    return { ok: false, reason: "storage_evicted_or_missing" };
-  }
+export async function putEncryptedCacheEntry(db, env, session, { entryId, cachedUtcMs, payload, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs);
+    if (err) return { ok: false, reason: err };
+    const aad = `cache|${session.partition}|${session.accountId}|${entryId}|t${cachedUtcMs}`;
+    const enc = await encryptJsonPayload(env.crypto, session.dek, payload, aad);
+    await runIdbTx(db, ["read_cache"], "readwrite", (tx) => idbReq(tx.objectStore("read_cache").put({ entryId, partition: session.partition, ownerAccountId: session.accountId, cachedUtcMs, ...enc })));
+    return { ok: true };
+  });
+}
+
+export async function getDecryptedCacheEntry(db, env, session, { entryId, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs);
+    if (err) return { ok: false, reason: err };
+    const rec = await runIdbTx(db, ["read_cache"], "readonly", (tx) => readOne(tx, "read_cache", entryId));
+    if (!rec || rec.partition !== session.partition || rec.ownerAccountId !== session.accountId) return { ok: false, reason: "storage_evicted_or_missing" };
+    return await tryDecryptRecord(env.crypto.subtle, session.dek, rec, `cache|${rec.partition}|${rec.ownerAccountId}|${rec.entryId}|t${rec.cachedUtcMs}`);
+  });
+}
+
+export async function enqueueEncryptedOutbox(db, env, session, { operationId, expectedRowVersion, createdUtcMs, payload, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs);
+    if (err) return { ok: false, reason: err };
+    const aad = `outbox|${operationId}|${session.accountId}|${session.partition}|v${expectedRowVersion}|t${createdUtcMs}`;
+    const enc = await encryptJsonPayload(env.crypto, session.dek, payload, aad);
+    const record = { operationId, authorAccountId: session.accountId, partition: session.partition, expectedRowVersion, createdUtcMs, retryCount: 0, status: "pending", ...enc };
+    return await persistOutboxEntryAtomic(db, record, nowUtcMs);
+  });
+}
+
+async function persistOutboxEntryAtomic(db, record, nowUtcMs) {
   try {
-    const payload = await decryptJsonPayload(subtle, dek, rec.ivB64, rec.ciphertextB64, `${partition}|${ownerAccountId}|${entryId}`);
-    return { ok: true, payload };
-  } catch {
-    return { ok: false, reason: "storage_evicted_or_corrupted" };
-  }
+    return await runIdbTx(db, ["sealed_outbox"], "readwrite", async (tx) => {
+      const existing = await readAll(tx, "sealed_outbox");
+      if (existing.some((e) => e.status !== "accepted" && nowUtcMs - e.createdUtcMs > RETENTION_MS)) {
+        return { ok: false, reason: "offline_window_expired_sync_required", bannerMessage: EXPIRED_OUTBOX_BANNER };
+      }
+      if (existing.some((e) => e.operationId === record.operationId)) return { ok: false, reason: "duplicate_operation_id" };
+      await idbReq(tx.objectStore("sealed_outbox").add(record));
+      return { ok: true, record };
+    });
+  } catch (e) { return { ok: false, reason: e?.name === "ConstraintError" ? "duplicate_operation_id" : "indexeddb_write_failed" }; }
 }
 
-export async function enqueueEncryptedOutbox(db, cryptoObj, dek, { operationId, authorAccountId, partition, expectedRowVersion, createdUtcMs, payload }) {
-  const aad = `${operationId}|${authorAccountId}|${partition}`;
-  const enc = await encryptJsonPayload(cryptoObj, dek, payload, aad);
-  const record = { operationId, authorAccountId, partition, expectedRowVersion, createdUtcMs, retryCount: 0, status: "pending", ...enc };
-  await putRecord(db, "sealed_outbox", record);
-  return record;
+export async function decryptOutboxEntry(db, env, session, { operationId, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs);
+    if (err) return { ok: false, reason: err };
+    const rec = await runIdbTx(db, ["sealed_outbox"], "readonly", (tx) => readOne(tx, "sealed_outbox", operationId));
+    if (!rec || rec.authorAccountId !== session.accountId || rec.partition !== session.partition) return { ok: false, reason: "outbox_entry_not_accessible" };
+    const aad = `outbox|${rec.operationId}|${rec.authorAccountId}|${rec.partition}|v${rec.expectedRowVersion}|t${rec.createdUtcMs}`;
+    const dec = await tryDecryptRecord(env.crypto.subtle, session.dek, rec, aad);
+    return dec.ok ? { ok: true, status: rec.status, expectedRowVersion: rec.expectedRowVersion, payload: dec.payload } : dec;
+  });
 }
 
-export async function decryptOutboxEntry(db, subtle, dek, { operationId, authorAccountId, partition }) {
-  const rec = await getRecord(db, "sealed_outbox", operationId);
-  if (!rec || rec.authorAccountId !== authorAccountId || rec.partition !== partition) {
-    return { ok: false, reason: "outbox_entry_not_accessible" };
-  }
-  try {
-    const payload = await decryptJsonPayload(subtle, dek, rec.ivB64, rec.ciphertextB64, `${operationId}|${authorAccountId}|${partition}`);
-    return { ok: true, status: rec.status, expectedRowVersion: rec.expectedRowVersion, payload };
-  } catch {
-    return { ok: false, reason: "storage_evicted_or_corrupted" };
-  }
+async function tryDecryptRecord(subtle, dek, rec, aad) {
+  try { return { ok: true, payload: await decryptJsonPayload(subtle, dek, rec.ivB64, rec.ciphertextB64, aad) }; }
+  catch { return { ok: false, reason: "storage_evicted_or_corrupted" }; }
 }
 
-export async function runRetentionSweep(db, nowUtcMs) {
-  const cacheEntries = await getAllRecords(db, "read_cache");
-  let purgedReadCacheCount = 0;
-  for (const entry of cacheEntries) {
-    if (nowUtcMs - entry.cachedUtcMs > RETENTION_MS) {
-      await deleteRecord(db, "read_cache", entry.entryId);
-      purgedReadCacheCount += 1;
-    }
-  }
-  return await summarizeOutboxRetention(db, nowUtcMs, purgedReadCacheCount);
+export async function runRetentionSweep(db, env, nowUtcMs) {
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    return await runIdbTx(db, ["read_cache", "sealed_outbox"], "readwrite", async (tx) => {
+      const purgedReadCacheCount = await purgeExpiredCacheInTx(tx, nowUtcMs);
+      return await summarizeOutboxInTx(tx, nowUtcMs, purgedReadCacheCount);
+    });
+  });
 }
 
-async function summarizeOutboxRetention(db, nowUtcMs, purgedReadCacheCount) {
-  const outbox = await getAllRecords(db, "sealed_outbox");
+async function purgeExpiredCacheInTx(tx, nowUtcMs) {
+  const entries = await readAll(tx, "read_cache");
+  let count = 0;
+  for (const entry of entries) {
+    if (nowUtcMs - entry.cachedUtcMs > RETENTION_MS) { await idbReq(tx.objectStore("read_cache").delete(entry.entryId)); count += 1; }
+  }
+  return count;
+}
+
+async function summarizeOutboxInTx(tx, nowUtcMs, purgedReadCacheCount) {
+  const outbox = await readAll(tx, "sealed_outbox");
   const unsynced = outbox.filter((e) => e.status !== "accepted");
-  const hasExpiredUnsyncedOutbox = unsynced.some((e) => nowUtcMs - e.createdUtcMs > RETENTION_MS);
+  const hasExpired = unsynced.some((e) => nowUtcMs - e.createdUtcMs > RETENTION_MS);
   return {
-    purgedReadCacheCount,
-    preservedUnsyncedOutboxCount: unsynced.length,
-    hasExpiredUnsyncedOutbox,
-    newOfflineWritesBlocked: hasExpiredUnsyncedOutbox,
-    bannerMessage: hasExpiredUnsyncedOutbox ? EXPIRED_OUTBOX_BANNER : null
+    purgedReadCacheCount, preservedUnsyncedOutboxCount: unsynced.length,
+    hasExpiredUnsyncedOutbox: hasExpired, newOfflineWritesBlocked: hasExpired,
+    bannerMessage: hasExpired ? EXPIRED_OUTBOX_BANNER : null
   };
 }

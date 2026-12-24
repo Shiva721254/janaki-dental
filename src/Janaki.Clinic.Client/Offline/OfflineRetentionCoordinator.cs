@@ -40,7 +40,7 @@ public sealed class OfflineRetentionCoordinator(
     public const string ExpiredOutboxBanner = "Sync Required — Offline Window Expired";
 
     public Task<RetentionSweepResult> RunRetentionSweepAsync(CancellationToken cancellationToken) =>
-        webLocks.ExecuteExclusiveAsync("janaki-offline-retention", ExecuteSweepAsync, cancellationToken);
+        webLocks.ExecuteExclusiveAsync(OfflineSessionCoordinator.OfflineMutexName, ExecuteSweepAsync, cancellationToken);
 
     private async Task<RetentionSweepResult> ExecuteSweepAsync(CancellationToken ct)
     {
