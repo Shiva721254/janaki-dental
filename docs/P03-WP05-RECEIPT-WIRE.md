@@ -105,3 +105,29 @@ the online session into a revocation guarantee while disconnected. Client encryp
 role-partition binding, cache retention, receipt verification, recovery and browser
 integration still require WP06/WP07 acceptance. No production key provider is added.
 
+
+## Development signing-provider increment (planned; not production authorization)
+
+Use the existing provider/opaque signing handle contracts rather than coupling Access
+or synchronization to a key-storage implementation. Default behavior remains
+unavailable (503) until a provider is explicitly registered.
+
+For synthetic end-to-end testing and local development, implement an explicitly
+enabled Development/Testing-only provider using an operator-supplied persistent
+P-256 private key outside source control, and a public verification-key manifest
+containing one active key ID and retained historical public keys. Load and validate
+the manifest and active key together; reject duplicate IDs, missing active key,
+invalid curves/windows, nonmatching public/private material and malformed encoding.
+No default private key, automatic key creation on startup, production credentials,
+or secret values in settings, logs, or CI artifacts. Do not silently rotate on
+restart. An invalid configured provider fails closed; the production environment
+must reject this development mechanism even if its configuration is supplied.
+
+Test synthetic key loading, stable identity after provider restart, historical
+public-key retention, wrong private key, invalid/expired active key, absence of
+private material in published keysets, and explicit production-environment refusal.
+Local dev key provisioning details must be reviewed before enabling the provider.
+Production implementation remains a separate KMS/HSM-backed opaque signing provider,
+with key wrapping, retention, documented rotation and restore rehearsal retained as
+pre-production obligations. No real credentials or deployments are authorized.
+

@@ -86,7 +86,7 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
     public async Task FinalSyncAuditFailureRollsBackBusinessMutationAndSignedReceipt()
     {
         using var key = new SyntheticSyncKey();
-        using var provider = BuildProvider(keyProvider: key, failSyncAudit: true);
+        using var provider = BuildProvider(keyProvider: key, failFinalAuditAction: "sync.operation");
         using var scope = provider.CreateScope();
         var identity = await SeedSyncIdentityAsync(scope.ServiceProvider, ClinicRole.Receptionist);
         var request = new SyncOperationRequest(Guid.NewGuid(), identity.Account, identity.Device, new SyncPatientCreate(SyncPatientRequest()));
@@ -106,11 +106,11 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
         Assert.Equal(SyncReplayStatus.Missing, result.Status);
     }
 
-    private sealed class FailingSyncAudit(IActivityAuditStore store, IClinicClock clock) : IActivityAuditPort
+    private sealed class FailingFinalAudit(IActivityAuditStore store, IClinicClock clock, string actionToFail) : IActivityAuditPort
     {
         public Task RecordAsync(Guid? actorAccountId, string action, string resourceType, string resourceId, string outcome, CancellationToken ct)
         {
-            if (action == "sync.operation") throw new InvalidOperationException("Synthetic sync audit failure.");
+            if (action == actionToFail) throw new InvalidOperationException("Synthetic final audit failure.");
             return store.AppendAsync(new ActivityAuditEntry(Guid.NewGuid(), clock.UtcNow, actorAccountId, actorAccountId,
                 action, resourceType, resourceId, outcome), ct);
         }
@@ -130,7 +130,7 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
         Assert.Equal(0, key.SignCount);
     }
 
-    private static async Task<SyncTestIdentity> SeedSyncIdentityAsync(IServiceProvider provider, ClinicRole role)
+    private static async Task<SyncTestIdentity> SeedSyncIdentityAsync(IServiceProvider provider, ClinicRole role, int mfaOffsetMinutes = 0)
     {
         var id = await SeedAccountAsync(provider, role);
         var account = await provider.GetRequiredService<IStaffAccountStore>().FindByIdAsync(id, CancellationToken.None);
@@ -138,14 +138,14 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
         var now = provider.GetRequiredService<IClinicClock>().UtcNow;
         Assert.True(await provider.GetRequiredService<IDeviceStore>().TryCreateAsync(new(device, "Synthetic Device", "synthetic-hash", 1, true, false, now), CancellationToken.None));
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        await CreateSyncSessionAsync(provider, account!, device, token, now);
+        await CreateSyncSessionAsync(provider, account!, device, token, now, now.AddMinutes(mfaOffsetMinutes));
         return new(id, device, token);
     }
 
-    private static async Task CreateSyncSessionAsync(IServiceProvider provider, StaffAccountRecord account, string device, string token, DateTimeOffset now)
+    private static async Task CreateSyncSessionAsync(IServiceProvider provider, StaffAccountRecord account, string device, string token, DateTimeOffset now, DateTimeOffset? mfaVerifiedUtc = null)
     {
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
-        var record = new SessionRecord(Guid.NewGuid(), hash, account.AccountId, account.SecurityStamp, device, 1, now, now, now.AddHours(1), null, now);
+        var record = new SessionRecord(Guid.NewGuid(), hash, account.AccountId, account.SecurityStamp, device, 1, now, now, now.AddHours(1), null, mfaVerifiedUtc ?? now);
         Assert.True(await provider.GetRequiredService<ISessionStore>().TryCreateIfAccountValidAsync(record, CancellationToken.None));
     }
 
