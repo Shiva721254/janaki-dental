@@ -185,8 +185,9 @@ export async function rehydrateOnlineAuth(db, env, opts) {
 }
 
 async function executeRehydrateOnlineAuth(db, env, p) {
-  const { record, anchor } = await readPartitionAndAnchor(db, `${p.accountId}:${p.partition}`);
-  const metaErr = record ? (validatePartitionMetadata(record) ?? validateGlobalClockAnchor(anchor, p.nowUtcMs, true)) : "storage_evicted_or_missing";
+  const { existing: record, anchor, hasUnsynced } = await readProvisionCheck(db, p.accountId, p.partition);
+  if (!record) return { unlocked: false, reason: hasUnsynced ? "recovery_key_required" : "storage_evicted_or_missing" };
+  const metaErr = validatePartitionMetadata(record) ?? validateGlobalClockAnchor(anchor, p.nowUtcMs, true);
   if (metaErr) return { unlocked: false, reason: metaErr };
   if (p.authUtcMs < record.lastOnlineAuthUtcMs) return { unlocked: false, reason: "stale_server_auth_timestamp" };
   if (!record.hasWrappedCredential || record.failedUnlockCount >= MAX_FAILED_UNLOCKS) return { unlocked: false, reason: "recovery_key_required" };
@@ -290,8 +291,15 @@ function validateGlobalClockAnchor(anchor, nowUtcMs, requirePresent = false) {
   return null;
 }
 
+function hasValidPartitionIdentity(record) {
+  return typeof record.accountId === "string" && record.accountId.length > 0
+    && typeof record.deviceId === "string" && record.deviceId.length > 0
+    && (record.partition === PARTITION_RECEPTION || record.partition === PARTITION_CLINICAL)
+    && record.partitionKey === `${record.accountId}:${record.partition}`;
+}
+
 function validatePartitionMetadata(record) {
-  if (!record || typeof record !== "object") return "corrupt_auth_metadata";
+  if (!record || typeof record !== "object" || !hasValidPartitionIdentity(record)) return "corrupt_auth_metadata";
   const validNums = Number.isSafeInteger(record.lastOnlineAuthUtcMs) && record.lastOnlineAuthUtcMs > 0
     && Number.isSafeInteger(record.lastObservedUtcMs) && record.lastObservedUtcMs >= record.lastOnlineAuthUtcMs
     && Number.isSafeInteger(record.failedUnlockCount) && record.failedUnlockCount >= 0
@@ -354,6 +362,7 @@ async function assertSessionActive(db, session, nowUtcMs, unlockWindowMs = DEFAU
 
 async function verifyPartitionAndAdvanceClock(db, session, nowUtcMs, unlockWindowMs) {
   const { record, anchor } = await readPartitionAndAnchor(db, `${session.accountId}:${session.partition}`);
+  if (record && record.deviceId !== session.deviceId) return lockSessionAndReturn(session, "corrupt_auth_metadata");
   const policyErr = record ? evaluatePartitionPolicy(record, anchor, nowUtcMs, validateUnlockWindowMs(unlockWindowMs)) : "storage_evicted_or_missing";
   if (policyErr) return lockSessionAndReturn(session, policyErr);
   await persistPartitionAndClock(db, record, nowUtcMs);

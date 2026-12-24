@@ -379,3 +379,75 @@ export async function recreateLockMetadata(baseUtc) {
   const read = await decryptSwitchOperation(db, restored.session, baseUtc);
   return { epoch: coord.getObservedEpoch(), generation: coord.getObservedGeneration(), restored: restored.unlocked, recovered: read.ok, pendingCount: (await readAllStore(db, "sealed_outbox")).length };
 }
+
+function deleteSyntheticPartition(db, accountId) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("key_partitions", "readwrite");
+    tx.objectStore("key_partitions").delete(`${accountId}:${store.PARTITION_RECEPTION}`);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export async function evictKeyPartitionReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  await deleteSyntheticPartition(db, LOCKOUT_ACCOUNT);
+  const current = await store.decryptOutboxEntry(db, window, window.__sessionA, { operationId: LOCKOUT_OPERATION_ID, nowUtcMs: baseUtc });
+  const opts = reviewOptions(baseUtc, window.__coordA, LOCKOUT_ACCOUNT);
+  const offline = await store.unlockPartition(db, window, opts);
+  return { activeDenied: !current.ok, activeReason: current.reason, activeCleared: window.__sessionA.dek === null, offlineReason: offline.reason };
+}
+
+export async function inspectEvictedPartitionRecovery(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const coord = lock.createCrossTabLockCoordinator(window, "eviction-recovery", () => {});
+  const opts = reviewOptions(baseUtc + 1000, coord, LOCKOUT_ACCOUNT);
+  const rehydrated = await store.rehydrateOnlineAuth(db, window, opts);
+  const reprovision = await callReviewOperation(() => store.provisionPartition(db, window, opts));
+  const pending = await readAllStore(db, "sealed_outbox");
+  const record = await readKeyStore(db, `${LOCKOUT_ACCOUNT}:${store.PARTITION_RECEPTION}`);
+  coord.dispose();
+  return { recoveryReason: rehydrated.reason, reprovision, missingPartition: !record, count: pending.length, pending: pending[0]?.status === "pending", ciphertext: pending[0]?.ciphertextB64 };
+}
+
+function replaceSyntheticPartition(db, record) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("key_partitions", "readwrite");
+    tx.objectStore("key_partitions").put(record);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function probePartitionIdentity(db, opts, original, changes) {
+  await replaceSyntheticPartition(db, { ...original, ...changes });
+  const result = await store.unlockPartition(db, window, opts);
+  await replaceSyntheticPartition(db, original);
+  return { reason: result.reason, unlocked: result.unlocked };
+}
+
+async function probeActiveDeviceMismatch(db, session, record, nowUtcMs) {
+  await replaceSyntheticPartition(db, { ...record, deviceId: "another-device" });
+  const result = await store.decryptOutboxEntry(db, window, session, { operationId: LOCKOUT_OPERATION_ID, nowUtcMs });
+  await replaceSyntheticPartition(db, record);
+  return { reason: result.reason, cleared: session.dek === null };
+}
+
+async function probeStoredIdentityChanges(db, opts, original) {
+  const wrongAccount = await probePartitionIdentity(db, opts, original, { accountId: "another-account" });
+  const wrongRolePartition = await probePartitionIdentity(db, opts, original, { partition: store.PARTITION_CLINICAL });
+  return { wrongAccount, wrongRolePartition };
+}
+
+export async function inspectPartitionIdentityReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const coord = lock.createCrossTabLockCoordinator(window, "identity-review", () => {});
+  const opts = reviewOptions(baseUtc, coord, "identity-review");
+  const session = await store.provisionPartition(db, window, opts);
+  const original = await readKeyStore(db, `${opts.accountId}:${opts.partition}`);
+  const identity = await probeStoredIdentityChanges(db, opts, original);
+  const wrongDevice = await probeActiveDeviceMismatch(db, session, original, baseUtc);
+  const restored = await store.unlockPartition(db, window, opts);
+  coord.dispose();
+  return { ...identity, wrongDevice, restored: restored.unlocked };
+}
