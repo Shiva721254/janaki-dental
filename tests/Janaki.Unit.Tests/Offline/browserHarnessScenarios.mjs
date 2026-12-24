@@ -88,7 +88,7 @@ export async function runIdleLockAndMfaRecoveryScenario(baseUtc) {
   const u = await store.unlockPartition(db, window, { accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, passphrase: "RotatedPin#2026", nowUtcMs: t0, lockCoordinator: coord });
   const idleErr = await store.getDecryptedCacheEntry(db, window, u.session, { entryId: "rec-1", nowUtcMs: t0 + 11 * 60000 });
   const t25h = baseUtc + 25 * 3600000;
-  const rehydrated = await store.rehydrateOnlineAuth(db, window, { accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, passphrase: "RotatedPin#2026", serverLastOnlineAuthUtcMs: t25h, nowUtcMs: t25h, lockCoordinator: coord });
+  const rehydrated = await store.rehydrateOnlineAuth(db, window, { accountId: "acc-rec-1", deviceId: "Desk-PC-01", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, passphrase: "RotatedPin#2026", serverLastOnlineAuthUtcMs: t25h, nowUtcMs: t25h, lockCoordinator: coord });
   const dec = await store.decryptOutboxEntry(db, window, rehydrated.session, { operationId: "22222222-2222-2222-2222-222222222222", nowUtcMs: t25h + 1000 });
   coord.dispose();
   return { idleReason: idleErr.reason, rehydratedOk: rehydrated.unlocked, decDeviceId: dec.deviceId, decOk: dec.ok };
@@ -450,4 +450,52 @@ export async function inspectPartitionIdentityReview(baseUtc) {
   const restored = await store.unlockPartition(db, window, opts);
   coord.dispose();
   return { ...identity, wrongDevice, restored: restored.unlocked };
+}
+
+async function seedReceiptOutbox(db, session, fixture) {
+  const cases = fixture.cases.filter((c) => c.binding.deviceId === session.deviceId);
+  for (const c of cases) {
+    const result = await store.enqueueEncryptedOutbox(db, window, session, { operationId: c.binding.operationId, expectedRowVersion: "1", payload: { synthetic: true }, createdUtcMs: fixture.nowUtcMs, nowUtcMs: fixture.nowUtcMs });
+    if (!result.ok) throw new Error(result.reason);
+  }
+  return cases;
+}
+
+function applyCoreReceipt(db, session, fixture, c, envelope = c.envelope) {
+  return store.applyVerifiedReceiptToOutbox(db, window, session, { operationId: c.binding.operationId, envelope, keyset: fixture.keyset, nowUtcMs: fixture.nowUtcMs });
+}
+
+async function verifyCoreReceiptTransitions(db, session, fixture, cases) {
+  const [accepted, conflict] = cases;
+  const bad = await applyCoreReceipt(db, session, fixture, accepted, { ...accepted.envelope, signature: "invalid" });
+  const pending = await store.listOutboxEntries(db, window, session, fixture);
+  const a = await applyCoreReceipt(db, session, fixture, accepted);
+  const c = await applyCoreReceipt(db, session, fixture, conflict);
+  const reviewed = await store.markOutboxConflictReviewed(db, window, session, { operationId: conflict.binding.operationId, nowUtcMs: fixture.nowUtcMs });
+  const persisted = await store.listOutboxEntries(db, window, session, fixture);
+  return { invalidRejected: !bad.ok, pendingBefore: pending.entries.every((e) => e.status === "pending"), accepted: a.ok, conflict: c.ok, reviewed: reviewed.ok, persisted: persisted.entries.map((e) => [e.status, e.conflictReviewed]).sort() };
+}
+
+async function verifyCoreIsolation(db, session, fixture, opts) {
+  session.clear();
+  const locked = await store.listOutboxEntries(db, window, session, fixture);
+  const wrongDevice = await store.rehydrateOnlineAuth(db, window, { ...opts, deviceId: "different-device" });
+  const missingDevice = await store.rehydrateOnlineAuth(db, window, { ...opts, deviceId: undefined });
+  const other = await store.provisionPartition(db, window, { ...opts, accountId: "other-synthetic-user" });
+  const switched = await store.listOutboxEntries(db, window, other, fixture);
+  const foreign = await applyCoreReceipt(db, other, fixture, fixture.cases[0]);
+  return { locked: locked.reason, wrongDevice: wrongDevice.reason, missingDevice: missingDevice.reason, otherCount: switched.entries.length, foreign: foreign.reason };
+}
+
+export async function inspectDurableCoreReceiptReview(fixture) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const coordinator = lock.createCrossTabLockCoordinator(window, "durable-core-review", () => {});
+  const binding = fixture.cases[0].binding;
+  const opts = { ...reviewOptions(fixture.nowUtcMs, coordinator, binding.actorAccountId), deviceId: binding.deviceId };
+  const session = await store.provisionPartition(db, window, opts);
+  const cases = await seedReceiptOutbox(db, session, fixture);
+  const transitions = await verifyCoreReceiptTransitions(db, session, fixture, cases);
+  const isolation = await verifyCoreIsolation(db, session, fixture, opts);
+  coordinator.dispose();
+  return { transitions, isolation };
 }

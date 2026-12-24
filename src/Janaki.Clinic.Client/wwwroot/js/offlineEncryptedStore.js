@@ -13,6 +13,7 @@ import {
   decryptJsonPayload
 } from "./offlineCrypto.js";
 import { LOCK_NOW_EVENT, OFFLINE_MUTEX_NAME, runWithWebLock } from "./offlineLockCoordinator.js";
+import { applyReceiptToOutboxEntry } from "./offlineReceiptVerifier.js";
 
 export const DB_NAME = "janaki-clinic-offline-v1";
 export const DB_VERSION = 1;
@@ -174,20 +175,26 @@ async function ensureProvisionAllowed(db, accountId, partition, nowUtcMs) {
   if (anchorErr) throw new Error(anchorErr);
 }
 
+function validateRehydrateIdentity(record, deviceId) {
+  if (typeof deviceId !== "string" || !deviceId) return "device_id_required";
+  return validatePartitionMetadata(record) ?? (record.deviceId === deviceId ? null : "device_identity_mismatch");
+}
+
 export async function rehydrateOnlineAuth(db, env, opts) {
-  const { accountId, roles, partition, passphrase, serverLastOnlineAuthUtcMs, nowUtcMs, lockCoordinator } = opts;
+  const { accountId, deviceId, roles, partition, passphrase, serverLastOnlineAuthUtcMs, nowUtcMs, lockCoordinator } = opts;
   assertRoleAllowsPartition(roles, partition);
   assertValidLockCoordinator(lockCoordinator);
   const authUtcMs = resolveServerAuthTimestamp(serverLastOnlineAuthUtcMs, nowUtcMs);
   return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, () =>
-    executeRehydrateOnlineAuth(db, env, { accountId, roles, partition, passphrase, authUtcMs, nowUtcMs, lockCoordinator })
+    executeRehydrateOnlineAuth(db, env, { accountId, deviceId, roles, partition, passphrase, authUtcMs, nowUtcMs, lockCoordinator })
   );
 }
 
 async function executeRehydrateOnlineAuth(db, env, p) {
+  if (typeof p.deviceId !== "string" || !p.deviceId) return { unlocked: false, reason: "device_id_required" };
   const { existing: record, anchor, hasUnsynced } = await readProvisionCheck(db, p.accountId, p.partition);
   if (!record) return { unlocked: false, reason: hasUnsynced ? "recovery_key_required" : "storage_evicted_or_missing" };
-  const metaErr = validatePartitionMetadata(record) ?? validateGlobalClockAnchor(anchor, p.nowUtcMs, true);
+  const metaErr = validateRehydrateIdentity(record, p.deviceId) ?? validateGlobalClockAnchor(anchor, p.nowUtcMs, true);
   if (metaErr) return { unlocked: false, reason: metaErr };
   if (p.authUtcMs < record.lastOnlineAuthUtcMs) return { unlocked: false, reason: "stale_server_auth_timestamp" };
   if (!record.hasWrappedCredential || record.failedUnlockCount >= MAX_FAILED_UNLOCKS) return { unlocked: false, reason: "recovery_key_required" };
@@ -510,4 +517,72 @@ async function summarizeOutboxInTx(tx, nowUtcMs, purgedReadCacheCount) {
     hasExpiredUnsyncedOutbox: hasExpired, newOfflineWritesBlocked: Boolean(pendingError),
     bannerMessage: pendingError?.bannerMessage ?? null
   };
+}
+
+// Only the active account, device and partition may inspect or transition its sealed entries.
+function ownsOutboxEntry(entry, session) {
+  return entry && entry.authorAccountId === session.accountId
+    && entry.deviceId === session.deviceId && entry.partition === session.partition;
+}
+
+function outboxMetadata(entry) {
+  const { operationId, authorAccountId, deviceId, expectedRowVersion, createdUtcMs, status, syncReceiptId, serverRowVersion, conflictReviewed } = entry;
+  return { operationId, authorAccountId, deviceId, expectedRowVersion: String(expectedRowVersion), createdUtcMs, status, syncReceiptId: syncReceiptId ?? null, serverRowVersion: serverRowVersion ?? null, conflictReviewed: conflictReviewed === true };
+}
+
+export async function listOutboxEntries(db, env, session, { nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs);
+    if (err) return { ok: false, reason: err, entries: [] };
+    const entries = await runIdbTx(db, ["sealed_outbox"], "readonly", (tx) => readAll(tx, "sealed_outbox"));
+    return { ok: true, entries: entries.filter((entry) => ownsOutboxEntry(entry, session)).map(outboxMetadata) };
+  });
+}
+
+async function readOwnedOutboxEntry(db, session, operationId) {
+  const entry = await runIdbTx(db, ["sealed_outbox"], "readonly", (tx) => readOne(tx, "sealed_outbox", operationId));
+  return ownsOutboxEntry(entry, session) ? entry : null;
+}
+
+function outboxAad(entry) {
+  return `outbox|${entry.operationId}|${entry.authorAccountId}|${entry.deviceId}|${entry.partition}|v${entry.expectedRowVersion}|t${entry.createdUtcMs}`;
+}
+
+async function replaceUnchangedOutboxEntry(db, prior, next) {
+  return await runIdbTx(db, ["sealed_outbox"], "readwrite", async (tx) => {
+    const current = await readOne(tx, "sealed_outbox", prior.operationId);
+    if (JSON.stringify(current) !== JSON.stringify(prior)) return { ok: false, reason: "outbox_changed" };
+    await idbReq(tx.objectStore("sealed_outbox").put(next));
+    return { ok: true };
+  });
+}
+
+async function verifyAndPersistOutboxReceipt(db, env, session, entry, opts) {
+  const decrypted = await tryDecryptRecord(env.crypto.subtle, session.dek, entry, outboxAad(entry));
+  if (!decrypted.ok) return decrypted;
+  const binding = { operationId: entry.operationId, actorAccountId: session.accountId, deviceId: session.deviceId };
+  const result = await applyReceiptToOutboxEntry(env.crypto.subtle, entry, opts.envelope, opts.keyset, binding, opts.nowUtcMs);
+  if (!result.ok) return { ok: false, reason: result.reason };
+  const persisted = await replaceUnchangedOutboxEntry(db, entry, result.outboxEntry);
+  return persisted.ok ? { ok: true, receipt: result.receipt } : persisted;
+}
+
+export async function applyVerifiedReceiptToOutbox(db, env, session, opts) {
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const err = await assertSessionActive(db, session, opts.nowUtcMs, opts.unlockWindowMs);
+    if (err) return { ok: false, reason: err };
+    const entry = await readOwnedOutboxEntry(db, session, opts.operationId);
+    if (!entry) return { ok: false, reason: "outbox_entry_not_accessible" };
+    return await verifyAndPersistOutboxReceipt(db, env, session, entry, opts);
+  });
+}
+
+export async function markOutboxConflictReviewed(db, env, session, opts) {
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const err = await assertSessionActive(db, session, opts.nowUtcMs, opts.unlockWindowMs);
+    if (err) return { ok: false, reason: err };
+    const entry = await readOwnedOutboxEntry(db, session, opts.operationId);
+    if (!entry || entry.status !== "conflict" || !entry.syncReceiptId) return { ok: false, reason: "verified_conflict_required" };
+    return await replaceUnchangedOutboxEntry(db, entry, { ...entry, conflictReviewed: true });
+  });
 }

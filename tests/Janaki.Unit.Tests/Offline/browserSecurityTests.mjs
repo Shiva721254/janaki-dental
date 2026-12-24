@@ -484,3 +484,24 @@ test("Independent key partition metadata identity: altered account or role parti
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function verifyDurableCoreReceiptReview(cdp, sessionId) {
+  const fixture = readReceiptFixture();
+  const expression = `import('/harness/browserHarnessScenarios.mjs').then(m => m.inspectDurableCoreReceiptReview(${JSON.stringify(fixture)}))`;
+  const result = await cdp.evalAsync(sessionId, expression);
+  console.log("Durable sealed outbox review:", JSON.stringify(result));
+  assert.deepEqual(result.transitions, { invalidRejected: true, pendingBefore: true, accepted: true, conflict: true, reviewed: true, persisted: [["accepted", false], ["conflict", true]] });
+  assert.deepEqual(result.isolation, { locked: "session_locked", wrongDevice: "device_identity_mismatch", missingDevice: "device_id_required", otherCount: 0, foreign: "outbox_entry_not_accessible" });
+}
+
+test("Durable sealed outbox: signed transitions persist, reviewed conflicts remain conflicts, account and device isolation fail closed", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyDurableCoreReceiptReview(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
