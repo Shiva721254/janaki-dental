@@ -6,10 +6,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TEST_DIR = "tests/Janaki.Unit.Tests/Offline";
 const REQUIRED = new Map([
-  ["offlineLockCoordinator.test.mjs", 4],
+  ["offlineLockCoordinator.test.mjs", 5],
   ["offlineCryptoAndStore.test.mjs", 3],
-  ["offlineReceiptVerifier.test.mjs", 5],
-  ["browserSecurityTests.mjs", 1],
+  ["offlineReceiptVerifier.test.mjs", 8],
+  ["browserSecurityTests.mjs", 2],
   ["receiptWireInterop.test.mjs", 7]
 ]);
 const TIMEOUT_MS = 120_000;
@@ -38,7 +38,7 @@ export function discoverTests(root) {
   for (const name of REQUIRED.keys()) {
     if (!files.includes(name)) throw new Error(`Missing required offline test: ${name}`);
   }
-  return files.filter((name) => REQUIRED.has(name) || name.endsWith(".test.mjs") || name.endsWith("Test.mjs")).sort();
+  return files.filter((name) => REQUIRED.has(name) || name.endsWith(".test.mjs") || name.endsWith("Test.mjs") || name.endsWith("Test.mjs")).sort();
 }
 
 function runFile(root, name) {
@@ -72,4 +72,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 1;
   }
 }
+
 

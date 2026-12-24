@@ -1,0 +1,160 @@
+// Browser-executed WP06 adversarial scenario helpers (SS-STD-001 v1.0, <= 10 lines/fn).
+import * as store from "/js/offlineEncryptedStore.js";
+import * as lock from "/js/offlineLockCoordinator.js";
+import * as verifier from "/js/offlineReceiptVerifier.js";
+
+function readAllStore(db, storeName) {
+  return new Promise((resolve) => {
+    const req = db.transaction(storeName, "readonly").objectStore(storeName).getAll();
+    req.onsuccess = () => resolve(req.result);
+  });
+}
+
+function readKeyStore(db, key) {
+  return new Promise((resolve) => {
+    const req = db.transaction("key_partitions", "readonly").objectStore("key_partitions").get(key);
+    req.onsuccess = () => resolve(req.result);
+  });
+}
+
+async function checkMissingCoordBlocked(db, baseUtc) {
+  try {
+    await store.provisionPartition(db, window, {
+      accountId: "acc-rec-1", deviceId: "Desk-PC-01", roles: ["Receptionist"],
+      partition: store.PARTITION_RECEPTION, passphrase: "SynthPin#2026",
+      serverLastOnlineAuthUtcMs: baseUtc, nowUtcMs: baseUtc
+    });
+    return false;
+  } catch (e) {
+    return e.message === "lock_coordinator_required";
+  }
+}
+
+async function provisionTabA(db, baseUtc) {
+  window.__coordA = lock.createCrossTabLockCoordinator(window, "tab-a", () => window.__sessionA?.clear());
+  await store.provisionPartition(db, window, {
+    accountId: "acc-rec-1", deviceId: "Desk-PC-01", roles: ["Receptionist"],
+    partition: store.PARTITION_RECEPTION, passphrase: "SynthPin#2026",
+    serverLastOnlineAuthUtcMs: baseUtc, nowUtcMs: baseUtc, lockCoordinator: window.__coordA
+  });
+}
+
+async function provisionAndUnlockAt3h(db, baseUtc, t3h) {
+  await provisionTabA(db, baseUtc);
+  const u = await store.unlockPartition(db, window, {
+    accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION,
+    passphrase: "SynthPin#2026", nowUtcMs: t3h, lockCoordinator: window.__coordA
+  });
+  window.__sessionA = u.session;
+}
+
+export async function runProvisionScenario(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const t3h = baseUtc + 3 * 3600000;
+  const missingCoordBlocked = await checkMissingCoordBlocked(db, baseUtc);
+  await provisionAndUnlockAt3h(db, baseUtc, t3h);
+  await store.putEncryptedCacheEntry(db, window, window.__sessionA, { entryId: "rec-1", cachedUtcMs: baseUtc, payload: { fullName: "Synthetic Patient 1" }, nowUtcMs: t3h });
+  const enq = await store.enqueueEncryptedOutbox(db, window, window.__sessionA, { operationId: "22222222-2222-2222-2222-222222222222", expectedRowVersion: 1, createdUtcMs: baseUtc, payload: { action: "book" }, nowUtcMs: t3h });
+  const dup = await store.enqueueEncryptedOutbox(db, window, window.__sessionA, { operationId: "22222222-2222-2222-2222-222222222222", expectedRowVersion: 2, createdUtcMs: baseUtc, payload: { action: "dup" }, nowUtcMs: t3h });
+  return { missingCoordBlocked, enqOk: enq.ok, storedDeviceId: enq.record?.deviceId, dupReason: dup.reason };
+}
+
+export async function runRotationExpiryScenario(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const t3h = baseUtc + 3 * 3600000 + 1000;
+  const t24h = baseUtc + 24 * 3600000 + 1000;
+  const rotAt3h = await store.rotatePartitionPassphrase(db, window, { accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, currentPassphrase: "SynthPin#2026", newPassphrase: "RotatedPin#2026", nowUtcMs: t3h, lockCoordinator: window.__coordA });
+  const rotAfter24h = await store.rotatePartitionPassphrase(db, window, { accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, currentPassphrase: "RotatedPin#2026", newPassphrase: "BypassPin#2026", nowUtcMs: t24h, lockCoordinator: window.__coordA });
+  const unlockAfter24h = await store.unlockPartition(db, window, { accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, passphrase: "RotatedPin#2026", nowUtcMs: t24h, lockCoordinator: window.__coordA });
+  const outboxCount = (await readAllStore(db, "sealed_outbox")).length;
+  return { rotAt3hOk: rotAt3h.rotated, rotAfter24hReason: rotAfter24h.reason, unlockAfter24hReason: unlockAfter24h.reason, outboxCount };
+}
+
+export async function runClockRollbackTabBScenario(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  window.__coordB = lock.createCrossTabLockCoordinator(window, "tab-b", () => window.__sessionB?.clear());
+  const rolledBack = await store.unlockPartition(db, window, { accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, passphrase: "RotatedPin#2026", nowUtcMs: baseUtc + 3 * 3600000 - 6 * 60000, lockCoordinator: window.__coordB });
+  const withinTol = await store.unlockPartition(db, window, { accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, passphrase: "RotatedPin#2026", nowUtcMs: baseUtc + 3 * 3600000 - 2 * 60000, lockCoordinator: window.__coordB });
+  window.__sessionB = withinTol.session;
+  const anchor = (await readKeyStore(db, store.CLOCK_ANCHOR_KEY)).lastObservedUtcMs;
+  const readOk = await store.getDecryptedCacheEntry(db, window, window.__sessionB, { entryId: "rec-1", nowUtcMs: baseUtc + 3 * 3600000 + 2000 });
+  return { rolledBackReason: rolledBack.reason, withinTolOk: withinTol.unlocked, anchorNotRegressed: anchor >= baseUtc + 3 * 3600000 + 1000, readName: readOk.payload?.fullName };
+}
+
+export async function runIdleLockAndMfaRecoveryScenario(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const coord = lock.createCrossTabLockCoordinator(window, "tab-a-idle", () => {});
+  const t0 = baseUtc + 3 * 3600000 + 3000;
+  const u = await store.unlockPartition(db, window, { accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, passphrase: "RotatedPin#2026", nowUtcMs: t0, lockCoordinator: coord });
+  const idleErr = await store.getDecryptedCacheEntry(db, window, u.session, { entryId: "rec-1", nowUtcMs: t0 + 11 * 60000 });
+  const t25h = baseUtc + 25 * 3600000;
+  const rehydrated = await store.rehydrateOnlineAuth(db, window, { accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, passphrase: "RotatedPin#2026", serverLastOnlineAuthUtcMs: t25h, nowUtcMs: t25h, lockCoordinator: coord });
+  const dec = await store.decryptOutboxEntry(db, window, rehydrated.session, { operationId: "22222222-2222-2222-2222-222222222222", nowUtcMs: t25h + 1000 });
+  coord.dispose();
+  return { idleReason: idleErr.reason, rehydratedOk: rehydrated.unlocked, decDeviceId: dec.deviceId, decOk: dec.ok };
+}
+
+function toB64u(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function buildSignedChromeReceipt() {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  const payload = { actor_account_id: "11111111-1111-1111-1111-111111111111", device_id: "Desk-01", key_id: "k1", occurred_utc: "2027-03-10T08:15:30.123456Z", operation_id: "22222222-2222-2222-2222-222222222222", outcome: "accepted", server_row_version: "42", sync_receipt_id: "33333333-3333-3333-3333-333333333333" };
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, bytes));
+  const keyset = [{ key_id: "k1", public_jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }, not_before_utc: "2027-03-01T00:00:00+00:00", expires_utc: "2027-04-01T00:00:00+00:00" }];
+  return { payload, bytes, sig, keyset };
+}
+
+async function runReceiptChecksInChrome() {
+  const { payload, bytes, sig, keyset } = await buildSignedChromeReceipt();
+  const binding = { operationId: payload.operation_id, actorAccountId: payload.actor_account_id, deviceId: payload.device_id };
+  const outbox = { operationId: payload.operation_id, authorAccountId: payload.actor_account_id, deviceId: payload.device_id, status: "pending" };
+  const now = Date.parse("2027-03-10T08:16:00.000Z");
+  const okRes = await verifier.applyReceiptToOutboxEntry(crypto.subtle, outbox, { payload: toB64u(bytes), signature: toB64u(sig) }, keyset, binding, now);
+  sig[0] ^= 0xff;
+  const badRes = await verifier.applyReceiptToOutboxEntry(crypto.subtle, outbox, { payload: toB64u(bytes), signature: toB64u(sig) }, keyset, binding, now);
+  return { okStatus: okRes.outboxEntry.status, badReason: badRes.reason };
+}
+
+function deleteClockAnchor(db) {
+  return new Promise((resolve) => {
+    const tx = db.transaction("key_partitions", "readwrite");
+    tx.objectStore("key_partitions").delete(store.CLOCK_ANCHOR_KEY);
+    tx.oncomplete = () => resolve();
+  });
+}
+
+export async function runReceiptsAndCorruptAnchorScenario(baseUtc) {
+  const receiptRes = await runReceiptChecksInChrome();
+  const db = await store.openOfflineDatabase(indexedDB);
+  await deleteClockAnchor(db);
+  const coord = lock.createCrossTabLockCoordinator(window, "tab-a-anchor", () => {});
+  const missingAnchor = await store.unlockPartition(db, window, { accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION, passphrase: "RotatedPin#2026", nowUtcMs: baseUtc + 26 * 3600000, lockCoordinator: coord });
+  coord.dispose();
+  return { ...receiptRes, missingAnchorReason: missingAnchor.reason };
+}
+
+function reviewOptions(baseUtc, coordinator, accountId) {
+  return { accountId, deviceId: "Review-Device", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION,
+    passphrase: "SyntheticReview#1", serverLastOnlineAuthUtcMs: baseUtc, nowUtcMs: baseUtc, lockCoordinator: coordinator };
+}
+
+async function callReviewOperation(operation) {
+  try { const result = await operation(); return result.reason ?? "accepted"; }
+  catch (error) { return error.message; }
+}
+
+export async function runIndependentAnchorReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const coord = lock.createCrossTabLockCoordinator(window, "independent-review", () => {});
+  const opts = reviewOptions(baseUtc, coord, "review-anchor");
+  await store.provisionPartition(db, window, opts);
+  const expiry = await store.unlockPartition(db, window, { ...opts, nowUtcMs: baseUtc + 86400000 });
+  const missingMfa = await callReviewOperation(() => store.rehydrateOnlineAuth(db, window, { ...opts, serverLastOnlineAuthUtcMs: undefined, nowUtcMs: baseUtc + 90000000 }));
+  const missingDevice = await callReviewOperation(() => store.provisionPartition(db, window, { ...opts, accountId: "review-device", deviceId: undefined, nowUtcMs: baseUtc + 90000000, serverLastOnlineAuthUtcMs: baseUtc + 90000000 }));
+  coord.dispose();
+  return { exactExpiry: expiry.reason, missingMfa, missingDevice };
+}

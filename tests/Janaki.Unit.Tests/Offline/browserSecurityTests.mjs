@@ -1,0 +1,206 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { spawn } from "node:child_process";
+
+const JS_ROOT = path.resolve("src/Janaki.Clinic.Client/wwwroot/js");
+const HARNESS_ROOT = path.resolve("tests/Janaki.Unit.Tests/Offline");
+const CHROME_CANDIDATES = [
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser"
+];
+
+function findBrowserExecutable() {
+  return CHROME_CANDIDATES.find((p) => fs.existsSync(p)) ?? null;
+}
+
+function resolveServedJsFile(url) {
+  if (url?.startsWith("/js/") && url.endsWith(".js")) return path.join(JS_ROOT, path.basename(url));
+  if (url === "/harness/browserHarnessScenarios.mjs") return path.join(HARNESS_ROOT, "browserHarnessScenarios.mjs");
+  return null;
+}
+
+function sendStaticResponse(res, status, contentType, body) {
+  res.writeHead(status, contentType ? { "Content-Type": contentType } : undefined);
+  res.end(body);
+}
+
+function handleStaticRequest(req, res) {
+  if (req.url === "/harness.html") {
+    return sendStaticResponse(res, 200, "text/html; charset=utf-8", "<!doctype html><html><body><h1>WP06 Adversarial Harness</h1></body></html>");
+  }
+  const file = resolveServedJsFile(req.url);
+  if (file && fs.existsSync(file)) {
+    return sendStaticResponse(res, 200, "text/javascript; charset=utf-8", fs.readFileSync(file));
+  }
+  sendStaticResponse(res, 404, null, "not_found");
+}
+
+function startStaticServer() {
+  return new Promise((resolve) => {
+    const server = http.createServer(handleStaticRequest);
+    server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}` }));
+  });
+}
+
+async function launchBrowser(executable) {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "janaki-wp06-chrome-"));
+  const args = ["--headless=new", "--disable-gpu", "--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${userDataDir}`, "about:blank"];
+  const proc = spawn(executable, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const wsUrl = await waitForDevToolsWs(proc);
+  return { proc, wsUrl, userDataDir };
+}
+
+function onStderrChunk(chunk, timer, resolve) {
+  const match = chunk.toString().match(/DevTools listening on (ws:\/\/[^\s]+)/);
+  if (!match) return;
+  clearTimeout(timer);
+  resolve(match[1]);
+}
+
+function waitForDevToolsWs(proc) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timed out waiting for DevTools URL.")), 15000);
+    proc.stderr.on("data", (chunk) => onStderrChunk(chunk, timer, resolve));
+    proc.on("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Browser exited early (${code}).`));
+    });
+  });
+}
+
+function dispatchCdpMessage(pending, rawData) {
+  const msg = JSON.parse(rawData);
+  if (!msg.id || !pending.has(msg.id)) return;
+  const { resolve, reject } = pending.get(msg.id);
+  pending.delete(msg.id);
+  if (msg.error) reject(new Error(msg.error.message));
+  else resolve(msg.result);
+}
+
+class CdpClient {
+  constructor(ws) {
+    this.ws = ws;
+    this.nextId = 1;
+    this.pending = new Map();
+    ws.addEventListener("message", (ev) => dispatchCdpMessage(this.pending, ev.data));
+  }
+
+  static async connect(wsUrl) {
+    const ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve, { once: true });
+      ws.addEventListener("error", reject, { once: true });
+    });
+    return new CdpClient(ws);
+  }
+
+  send(method, params = {}, sessionId = undefined) {
+    const id = this.nextId++;
+    const payload = sessionId ? { id, method, params, sessionId } : { id, method, params };
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify(payload));
+    });
+  }
+
+  async evalAsync(sessionId, expression) {
+    const res = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
+    if (res.exceptionDetails) throw new Error(res.exceptionDetails.text + ": " + JSON.stringify(res.exceptionDetails.exception));
+    return res.result?.value;
+  }
+
+  close() { this.ws.close(); }
+}
+
+const BROWSER_EXE = findBrowserExecutable();
+const BASE_UTC = Date.UTC(2027, 3, 1, 8, 0, 0);
+
+function evalScenario(cdp, sessionId, fnName) {
+  return cdp.evalAsync(sessionId, `import('/harness/browserHarnessScenarios.mjs').then((m) => m.${fnName}(${BASE_UTC}))`);
+}
+
+async function openTwoTabs(cdp, url) {
+  const tabA = (await cdp.send("Target.createTarget", { url: `${url}/harness.html` })).targetId;
+  const tabB = (await cdp.send("Target.createTarget", { url: `${url}/harness.html` })).targetId;
+  const sA = (await cdp.send("Target.attachToTarget", { targetId: tabA, flatten: true })).sessionId;
+  const sB = (await cdp.send("Target.attachToTarget", { targetId: tabB, flatten: true })).sessionId;
+  await new Promise((r) => setTimeout(r, 350));
+  return { sA, sB };
+}
+
+async function verifyProvisionAndRotation(cdp, sA) {
+  const p = await evalScenario(cdp, sA, "runProvisionScenario");
+  assert.equal(p.missingCoordBlocked, true);
+  assert.equal(p.enqOk, true);
+  assert.equal(p.storedDeviceId, "Desk-PC-01");
+  assert.equal(p.dupReason, "duplicate_operation_id");
+  const r = await evalScenario(cdp, sA, "runRotationExpiryScenario");
+  assert.equal(r.rotAt3hOk, true);
+  assert.equal(r.rotAfter24hReason, "offline_window_expired");
+  assert.equal(r.unlockAfter24hReason, "offline_window_expired");
+  assert.equal(r.outboxCount, 1);
+}
+
+async function verifyRollbackAndIdleLock(cdp, sA, sB) {
+  await cdp.send("Page.reload", {}, sA);
+  await new Promise((r) => setTimeout(r, 300));
+  const rb = await evalScenario(cdp, sB, "runClockRollbackTabBScenario");
+  assert.deepEqual(rb, { rolledBackReason: "clock_rollback_detected", withinTolOk: true, anchorNotRegressed: true, readName: "Synthetic Patient 1" });
+  const idle = await evalScenario(cdp, sA, "runIdleLockAndMfaRecoveryScenario");
+  await new Promise((r) => setTimeout(r, 150));
+  const tabB = await cdp.evalAsync(sB, `({ dekNull: window.__sessionB.dek === null })`);
+  assert.deepEqual(idle, { idleReason: "inactivity_timeout", rehydratedOk: true, decDeviceId: "Desk-PC-01", decOk: true });
+  assert.equal(tabB.dekNull, true);
+}
+
+async function verifyRollbackIdleMfaAndReceipts(cdp, sA, sB) {
+  await verifyRollbackAndIdleLock(cdp, sA, sB);
+  const rc = await evalScenario(cdp, sA, "runReceiptsAndCorruptAnchorScenario");
+  assert.deepEqual(rc, { okStatus: "accepted", badReason: "invalid_signature", missingAnchorReason: "corrupt_auth_metadata" });
+}
+
+async function cleanupBrowserSession(cdp, browser, server) {
+  try { await cdp.send("Browser.close"); } catch { /* ignore */ }
+  cdp.close();
+  browser.proc.kill();
+  server.close();
+  try { fs.rmSync(browser.userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }); } catch { /* ignore */ }
+}
+
+test("Adversarial two-tab headless Chromium: lock coordinator, non-extending rotation, MFA recovery, global idle lock, clock rollback & ES256 receipts", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer();
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA, sB } = await openTwoTabs(cdp, url);
+    await verifyProvisionAndRotation(cdp, sA);
+    await verifyRollbackIdleMfaAndReceipts(cdp, sA, sB);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
+
+async function verifyIndependentAnchorBoundary(cdp, sessionId) {
+  const result = await evalScenario(cdp, sessionId, "runIndependentAnchorReview");
+  console.log("Independent anchor review:", JSON.stringify(result));
+  assert.deepEqual(result, { exactExpiry: "offline_window_expired", missingMfa: "invalid_server_auth_timestamp", missingDevice: "device_id_required" });
+}
+
+test("Independent review: exact expiry, missing server MFA and missing device fail closed", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer();
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyIndependentAnchorBoundary(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
