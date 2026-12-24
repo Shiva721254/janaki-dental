@@ -10,21 +10,22 @@ function fromB64(b64) {
   return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
 }
 
+function ensureStore(db, name, keyPath) {
+  if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath });
+}
+
+function upgradeDbSchema(db, oldVersion, version) {
+  ensureStore(db, 'key_locks', 'id');
+  ensureStore(db, 'partitions', 'part');
+  ensureStore(db, 'outbox', 'operationId');
+  ensureStore(db, 'meta', 'key');
+  if (oldVersion < 2 && version >= 2) ensureStore(db, 'schema_migrations', 'version');
+}
+
 function openDb(version = 1) {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, version);
-    req.onupgradeneeded = (e) => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('key_locks')) db.createObjectStore('key_locks', { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('partitions')) db.createObjectStore('partitions', { keyPath: 'part' });
-      if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'operationId' });
-      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
-      if (e.oldVersion < 2 && version >= 2) {
-        if (!db.objectStoreNames.contains('schema_migrations')) {
-          db.createObjectStore('schema_migrations', { keyPath: 'version' });
-        }
-      }
-    };
+    req.onupgradeneeded = (e) => upgradeDbSchema(req.result, e.oldVersion, version);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -77,19 +78,19 @@ async function generatePartDek() {
   return crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
 }
 
+function buildKeyLockRecord(part, username, salt, iv, wrapped) {
+  return {
+    id: `${part}:${username}`, part, username,
+    salt: toB64(salt), iv: toB64(iv), wrappedDek: toB64(wrapped)
+  };
+}
+
 async function wrapDekForUser(dek, part, username, password, version) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const kek = await deriveKek(password, salt);
   const wrapped = await crypto.subtle.wrapKey('raw', dek, kek, { name: 'AES-GCM', iv });
-  await idbPut('key_locks', {
-    id: `${part}:${username}`,
-    part,
-    username,
-    salt: toB64(salt),
-    iv: toB64(iv),
-    wrappedDek: toB64(wrapped)
-  }, version);
+  await idbPut('key_locks', buildKeyLockRecord(part, username, salt, iv, wrapped), version);
 }
 
 async function unwrapDekForUser(part, username, password, version) {
