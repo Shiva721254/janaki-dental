@@ -21,7 +21,7 @@ internal sealed class PostgresAppointmentRepository(PostgresClinicTransactionSco
         SELECT appointment_id, patient_id, dentist_account_id, treatment_id, chair_number, start_utc, end_utc, status, row_version
         FROM appointments.appointment WHERE start_utc < @end AND end_utc > @start
             AND (@dentist IS NULL OR dentist_account_id=@dentist)
-        ORDER BY start_utc, chair_number, appointment_id;
+        ORDER BY start_utc, chair_number, appointment_id LIMIT @limit;
         """;
     private const string Savepoint = "appointment_mutation";
     private const string WriteLockSql = "SELECT pg_advisory_xact_lock(4867139, 4);";
@@ -34,12 +34,13 @@ internal sealed class PostgresAppointmentRepository(PostgresClinicTransactionSco
         return await reader.ReadAsync(ct) ? Map(reader) : null;
     }
 
-    public async Task<IReadOnlyList<AppointmentRecord>> ListAsync(DateTimeOffset startUtc, DateTimeOffset endUtc, Guid? dentistAccountId, CancellationToken ct)
+    public async Task<IReadOnlyList<AppointmentRecord>> ListAsync(DateTimeOffset startUtc, DateTimeOffset endUtc, Guid? dentistAccountId, CancellationToken ct, int? limit = null)
     {
         await using var cmd = scope.CreateCommand(DaySql);
         cmd.Parameters.AddWithValue("start", startUtc);
         cmd.Parameters.AddWithValue("end", endUtc);
         cmd.Parameters.AddWithValue("dentist", NpgsqlDbType.Uuid, (object?)dentistAccountId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("limit", NpgsqlDbType.Integer, (object?)limit ?? DBNull.Value);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var rows = new List<AppointmentRecord>();
         while (await reader.ReadAsync(ct)) rows.Add(Map(reader));
@@ -112,7 +113,7 @@ internal sealed class UnavailableAppointmentRepository : IAppointmentRepository
 
     public Task<AppointmentRecord?> FindAsync(Guid appointmentId, CancellationToken ct) => Required<AppointmentRecord?>();
 
-    public Task<IReadOnlyList<AppointmentRecord>> ListAsync(DateTimeOffset startUtc, DateTimeOffset endUtc, Guid? dentistAccountId, CancellationToken ct) =>
+    public Task<IReadOnlyList<AppointmentRecord>> ListAsync(DateTimeOffset startUtc, DateTimeOffset endUtc, Guid? dentistAccountId, CancellationToken ct, int? limit = null) =>
         Required<IReadOnlyList<AppointmentRecord>>();
 
     public Task<AppointmentWriteOutcome> TryInsertAsync(AppointmentRecord appointment, CancellationToken ct) => Required<AppointmentWriteOutcome>();

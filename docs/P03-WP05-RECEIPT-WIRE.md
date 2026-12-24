@@ -66,3 +66,42 @@ Patient create/update/deactivate and appointment create/reschedule/terminal-stat
 HTTP 200 returns the exact signed envelope for a committed accepted or conflict result, including replay. Inspect the signed outcome only after cryptographic verification. This avoids treating unsigned HTTP status or extra text as the definitive mutation result. Online appointment endpoints retain their approved HTTP 409 chair-conflict response. HTTP 409 without a receipt means `payload_hash_mismatch` or `operation_identity_mismatch`; the local outbox remains unchanged and surfaces an integrity error. HTTP 400 is an invalid request or missing/invalid CSRF, 401 missing session, 403 forbidden/invalid existing session (including blocked or revoked device, without revealing session details), 503 signing provider unavailable. No API responses are cacheable. Other server/network failures are retryable only with the original immutable operation ID; do not convert failures into accepted/conflict state.
 
 Configured durable signing provider, offline-copy endpoint, browser receipt reconciliation and integrated end-to-end evidence remain pending. A conflict receipt contains only the approved generic conflict outcome and nullable version; the client must not act on unsigned additional details as authoritative.
+
+## Offline-copy bootstrap (WP05 increment 5)
+
+Authenticated GET /api/v1/offline-copy returns snake_case JSON; no client-supplied actor,
+device, role or time parameters. Missing session returns 401; invalid existing session,
+blocked device, stale authentication or changed identity returns 403. Unconfigured
+signing provider returns 503; an oversized schedule/catalogue returns 409
+(offline_copy_limit_exceeded), without a partial payload.
+
+Top-level fields: account_id, device_id, roles (ClinicRole names), last_online_auth_utc,
+unlock_expires_utc, cached_utc, schedule_start, schedule_end_exclusive, patients,
+appointments, treatments, receipt_keys (same public JWK format as receipt-keys).
+The last_online_auth_utc is the live session MFA verification instant, NOT the copy
+request time; unlock_expires_utc is exactly 24h later. Repeated hydration cannot
+extend the window. This default remains fixed pending V18.
+
+Schedule spans today in Asia/Kathmandu through the following six calendar days
+(half-open overlap); Dentist-only users see their own appointments. Receptionist
+and Administrator receive patient demographics/contact fields for the included
+noncancelled/non-no-show schedule patients, Dentist only those currently assigned,
+and DentalAssistant/Owner no patient demographics absent another authorized role.
+No unrestricted patient registry export or clinical data. Treatment definitions
+include inactive historical references. Row versions and exact NPR fees are
+decimal strings. Patient entries omit creation/update timestamps. Patient fields:
+patient_id, clinic_number, full_name, phone, date_of_birth, notes_non_clinical,
+is_active, row_version. Appointment fields: appointment_id, patient_id,
+dentist_account_id, treatment_id, chair_number, start_utc, end_utc, status,
+row_version. Treatment fields: treatment_id, code, name, default_duration_minutes,
+default_fee_npr, is_active, row_version.
+
+The 1000-record schedule and patient ceiling is enforced without silently truncating;
+the catalogue payload is rejected above 1000 definitions. Patient reads use one
+parameterized batch query and individually recorded patient.read UUID audits.
+Schedule and patient reads and offline_copy.read audit share the clinic transaction;
+the session is revalidated before the response is constructed. This does not turn
+the online session into a revocation guarantee while disconnected. Client encryption,
+role-partition binding, cache retention, receipt verification, recovery and browser
+integration still require WP06/WP07 acceptance. No production key provider is added.
+

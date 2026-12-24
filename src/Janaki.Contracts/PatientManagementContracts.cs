@@ -40,6 +40,7 @@ public sealed record PatientMutationResult(string Outcome, PatientDetailsDto? Pa
 public interface IPatientRepository
 {
     Task<PatientRecord?> FindAsync(Guid id, CancellationToken cancellationToken);
+    Task<IReadOnlyList<PatientRecord>> ListByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
     Task<PatientRecord?> FindForBookingAsync(Guid id, CancellationToken cancellationToken);
     Task<IReadOnlyList<PatientRecord>> SearchAsync(PatientSearchCriteria criteria, IReadOnlyCollection<Guid>? assignedIds, int limit, CancellationToken cancellationToken);
     Task<bool> TryInsertAsync(PatientRecord patient, CancellationToken cancellationToken);

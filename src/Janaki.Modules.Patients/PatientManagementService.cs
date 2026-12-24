@@ -9,7 +9,7 @@ internal sealed partial class PatientManagementService(
     IStaffAccountManagementPort staff,
     IActivityAuditPort audit,
     IClinicClock clock,
-    IClinicTransactionScope transaction) : IPatientManagementPort, IPatientSummaryPort, ISyncMutationParticipant
+    IClinicTransactionScope transaction) : IPatientManagementPort, IPatientSummaryPort, ISyncMutationParticipant, IPatientOfflineReadPort
 {
     private const int SearchLimit = 50;
 

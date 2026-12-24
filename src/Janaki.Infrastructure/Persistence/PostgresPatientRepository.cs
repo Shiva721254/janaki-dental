@@ -34,6 +34,16 @@ internal sealed class PostgresPatientRepository(PostgresClinicTransactionScope s
         return await reader.ReadAsync(ct) ? Map(reader) : null;
     }
 
+    public async Task<IReadOnlyList<PatientRecord>> ListByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        await using var cmd = scope.CreateRequiredCommand($"SELECT {Columns} FROM patients.patient WHERE patient_id=ANY(@ids) ORDER BY patient_id;");
+        cmd.Parameters.AddWithValue("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, ids.ToArray());
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        var results = new List<PatientRecord>();
+        while (await reader.ReadAsync(ct)) results.Add(Map(reader));
+        return results;
+    }
+
     public async Task<PatientRecord?> FindForBookingAsync(Guid id, CancellationToken ct)
     {
         await using var cmd = scope.CreateRequiredCommand($"SELECT {Columns} FROM patients.patient WHERE patient_id=@id FOR SHARE;");

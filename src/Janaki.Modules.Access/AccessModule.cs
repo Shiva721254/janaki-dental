@@ -61,5 +61,6 @@ public static class AccessModuleExtensions
         services.AddScoped<IStaffAccountManagementPort, StaffAccountManagementService>();
         services.AddScoped<IDeviceRegistryPort, DeviceRegistryService>();
         services.AddScoped<ISyncOperationService, SyncOperationService>();
+        services.AddScoped<IOfflineCopyService, OfflineCopyService>();
     }
 }

@@ -10,7 +10,7 @@ internal sealed partial class AppointmentManagementService(
     IStaffAccountManagementPort staff,
     IActivityAuditPort audit,
     IClinicClock clock,
-    IClinicTransactionScope transaction) : IAppointmentManagementPort, ISyncMutationParticipant
+    IClinicTransactionScope transaction) : IAppointmentManagementPort, ISyncMutationParticipant, IAppointmentOfflineReadPort
 {
     public async Task<AppointmentDto?> GetAsync(Guid actorAccountId, Guid appointmentId, CancellationToken ct)
     {

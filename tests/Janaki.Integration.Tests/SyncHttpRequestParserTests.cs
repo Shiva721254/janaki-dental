@@ -64,15 +64,17 @@ public sealed class SyncHttpRequestParserTests : IDisposable
         Assert.Equal(expected, Parse(body.ToJsonString()).Mutation.GetType());
     }
 
-    [Fact]
-    public async Task KeysetEndpointDeniesMissingAndInvalidSessionWithoutCache()
+    [Theory]
+    [InlineData("/api/v1/sync/receipt-keys")]
+    [InlineData("/api/v1/offline-copy")]
+    public async Task BootstrapEndpointsDenyMissingAndInvalidSessionWithoutCache(string path)
     {
         using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
-        using var missing = await client.GetAsync("/api/v1/sync/receipt-keys");
+        using var missing = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.Unauthorized, missing.StatusCode);
         Assert.Contains("no-store", missing.Headers.CacheControl?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
         client.DefaultRequestHeaders.Add("Cookie", "janaki_session=synthetic-invalid-token");
-        using var invalid = await client.GetAsync("/api/v1/sync/receipt-keys");
+        using var invalid = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.Forbidden, invalid.StatusCode);
     }
 

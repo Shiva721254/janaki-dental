@@ -38,7 +38,7 @@ public interface IAppointmentRepository
 {
     Task<AppointmentRecord?> FindAsync(Guid appointmentId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AppointmentRecord>> ListAsync(DateTimeOffset startUtc, DateTimeOffset endUtc,
-        Guid? dentistAccountId, CancellationToken cancellationToken);
+        Guid? dentistAccountId, CancellationToken cancellationToken, int? limit = null);
     Task<AppointmentWriteOutcome> TryInsertAsync(AppointmentRecord appointment, CancellationToken cancellationToken);
     Task<AppointmentWriteOutcome> TryUpdateAsync(AppointmentRecord appointment, long expectedRowVersion,
         CancellationToken cancellationToken);
