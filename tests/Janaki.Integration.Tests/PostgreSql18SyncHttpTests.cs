@@ -83,9 +83,22 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
 
     private static JsonObject CreateSyncHttpBody(SyncTestIdentity identity) => new()
     {
-        ["operation_id"] = Guid.NewGuid(), ["author_account_id"] = identity.Account, ["device_id"] = identity.Device,
-        ["operation_type"] = "patient.create", ["resource_id"] = Guid.NewGuid(), ["expected_row_version"] = "0",
-        ["payload"] = new JsonObject { ["clinic_number"] = "HTTP-" + Guid.NewGuid().ToString("N"), ["full_name"] = "Synthetic HTTP Patient",
-            ["phone"] = null, ["date_of_birth"] = null, ["notes_non_clinical"] = null, ["confirm_duplicate"] = false }
+        ["operation_id"] = Guid.NewGuid(),
+        ["author_account_id"] = identity.Account,
+        ["device_id"] = identity.Device,
+        ["operation_type"] = "patient.create",
+        ["resource_id"] = Guid.NewGuid(),
+        ["expected_row_version"] = "0",
+        ["payload"] = CreatePatientPayload()
+    };
+
+    private static JsonObject CreatePatientPayload() => new()
+    {
+        ["clinic_number"] = "HTTP-" + Guid.NewGuid().ToString("N"),
+        ["full_name"] = "Synthetic HTTP Patient",
+        ["phone"] = null,
+        ["date_of_birth"] = null,
+        ["notes_non_clinical"] = null,
+        ["confirm_duplicate"] = false
     };
 }
