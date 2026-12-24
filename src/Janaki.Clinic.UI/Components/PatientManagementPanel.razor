@@ -7,7 +7,7 @@
     <div class="field">
       <label for="patient-search">Search by name, clinic number, or phone</label>
       <input id="patient-search" type="search" @bind="_query" aria-describedby="patient-search-help" />
-      <small id="patient-search-help">Synthetic preview data only; no clinical diagnoses shown.</small>
+      <small id="patient-search-help">Demographics only; clinical diagnoses remain role-restricted.</small>
     </div>
     <button type="button" class="btn btn-secondary" @onclick="SearchAsync">Search Patients</button>
 
@@ -25,7 +25,12 @@
             {
               <tr>
                 <td>@p.ClinicNumber</td><td>@p.FullName</td><td>@p.Phone</td>
-                <td><button type="button" class="btn btn-secondary" @onclick="() => BeginEdit(p)">Edit</button></td>
+                <td>
+                  @if (CanWrite)
+                  {
+                    <button type="button" class="btn btn-secondary" @onclick="() => BeginEdit(p)">Edit</button>
+                  }
+                </td>
               </tr>
             }
           </tbody>
@@ -34,26 +39,32 @@
     </div>
   </div>
 
-  <div class="panel">
-    <h2>@(_editingId is null ? "Register Patient" : "Edit Patient Demographics")</h2>
-    @if (_feedback is not null)
-    {
-      <div class="alert @(_feedback.Succeeded ? "alert-ok" : "alert-danger")" role="status">@_feedback.Message</div>
-    }
-    <div class="field"><label for="p-clinic-num">Clinic Number</label><input id="p-clinic-num" @bind="_form.ClinicNumber" /></div>
-    <div class="field"><label for="p-full-name">Full Name</label><input id="p-full-name" @bind="_form.FullName" /></div>
-    <div class="field"><label for="p-phone">Phone</label><input id="p-phone" @bind="_form.Phone" /></div>
-    <div class="field"><label for="p-dob">Date of Birth (YYYY-MM-DD)</label><input id="p-dob" @bind="_form.DateOfBirth" /></div>
-    <div class="field"><label for="p-notes">Non-Clinical Notes</label><textarea id="p-notes" @bind="_form.NonClinicalNotes"></textarea></div>
-    <div style="margin-bottom: 0.75rem;">
-      <label><input type="checkbox" @bind="_form.ConfirmDuplicate" /> Confirm intentional duplicate patient entry</label>
+  @if (CanWrite)
+  {
+    <div class="panel">
+      <h2>@(_editingId is null ? "Register Patient" : "Edit Patient Demographics")</h2>
+      @if (_feedback is not null)
+      {
+        <div class="alert @(_feedback.Succeeded ? "alert-ok" : "alert-danger")" role="status">@_feedback.Message</div>
+      }
+      <div class="field"><label for="p-clinic-num">Clinic Number</label><input id="p-clinic-num" @bind="_form.ClinicNumber" /></div>
+      <div class="field"><label for="p-full-name">Full Name</label><input id="p-full-name" @bind="_form.FullName" /></div>
+      <div class="field"><label for="p-phone">Phone</label><input id="p-phone" @bind="_form.Phone" /></div>
+      <div class="field"><label for="p-dob">Date of Birth (YYYY-MM-DD)</label><input id="p-dob" @bind="_form.DateOfBirth" /></div>
+      <div class="field"><label for="p-notes">Non-Clinical Notes</label><textarea id="p-notes" @bind="_form.NonClinicalNotes"></textarea></div>
+      <div style="margin-bottom: 0.75rem;">
+        <label><input type="checkbox" @bind="_form.ConfirmDuplicate" /> Confirm intentional duplicate patient entry</label>
+      </div>
+      <button type="button" class="btn" @onclick="SaveAsync">Save Patient</button>
+      <button type="button" class="btn btn-secondary" @onclick="ResetForm">Clear</button>
     </div>
-    <button type="button" class="btn" @onclick="SaveAsync">Save Patient</button>
-    <button type="button" class="btn btn-secondary" @onclick="ResetForm">Clear</button>
-  </div>
+  }
 </section>
 
 @code {
+    [Parameter]
+    public bool CanWrite { get; set; }
+
     private string _query = string.Empty;
     private IReadOnlyList<PatientViewModel> _patients = [];
     private PatientFormModel _form = new();

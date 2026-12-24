@@ -1,6 +1,42 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Janaki.Clinic.UI.Services;
+
+public sealed class SyntheticClinicAuthUiService : IClinicAuthUiService
+{
+    private static readonly ClinicSessionViewModel PreviewSession = new(
+        true,
+        Guid.Parse("50000000-0000-0000-0000-000000000001"),
+        "preview.receptionist",
+        ["Receptionist"],
+        ["patients.read", "patients.write", "appointments.read", "appointments.write", "catalogue.read", "catalogue.write"],
+        "SYNTH-DEV-01");
+
+    private bool _authenticated = true;
+
+    public Task<ClinicSessionViewModel> GetCurrentSessionAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_authenticated ? PreviewSession : ClinicSessionViewModel.Unauthenticated);
+    }
+
+    public Task<UiActionFeedback> LoginAsync(LoginFormModel form, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(form.Username) || string.IsNullOrWhiteSpace(form.Password))
+            return Task.FromResult(new UiActionFeedback(false, "Username and password are required."));
+        _authenticated = true;
+        return Task.FromResult(new UiActionFeedback(true, "Synthetic preview session unlocked."));
+    }
+
+    public Task LogoutAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _authenticated = false;
+        return Task.CompletedTask;
+    }
+}
 
 public sealed class SyntheticPatientUiService : IPatientUiService
 {
@@ -28,6 +64,15 @@ public sealed class SyntheticPatientUiService : IPatientUiService
         return Task.FromResult(editingPatientId is null ? RegisterSynthetic(form) : UpdateSynthetic(form, editingPatientId.Value));
     }
 
+    public Task<UiActionFeedback> DeactivateAsync(Guid patientId, long expectedRowVersion, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var idx = _patients.FindIndex(p => p.PatientId == patientId);
+        if (idx < 0) return Task.FromResult(new UiActionFeedback(false, "Patient record not found."));
+        _patients[idx] = _patients[idx] with { IsActive = false, RowVersion = expectedRowVersion + 1L };
+        return Task.FromResult(new UiActionFeedback(true, "Deactivated synthetic patient."));
+    }
+
     private UiActionFeedback RegisterSynthetic(PatientFormModel form)
     {
         var created = new PatientViewModel(Guid.NewGuid(), form.ClinicNumber.Trim(), form.FullName.Trim(), form.Phone.Trim(), form.DateOfBirth.Trim(), form.NonClinicalNotes.Trim(), true, 1L);
@@ -52,29 +97,49 @@ public sealed class SyntheticPatientUiService : IPatientUiService
 
 public sealed class SyntheticCatalogueUiService : ICatalogueUiService
 {
-    private static readonly TreatmentViewModel[] Items =
+    private readonly List<TreatmentViewModel> _items =
     [
-        new(Guid.Parse("20000000-0000-0000-0000-000000000001"), "CONS-01", "General Consultation", 20, "NPR 500.00", true, 1L),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000002"), "SCAL-01", "Ultrasonic Scaling", 30, "NPR 1,500.00", true, 1L),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000003"), "FILL-01", "Composite Filling", 45, "NPR 2,500.00", true, 2L),
-        new(Guid.Parse("20000000-0000-0000-0000-000000000004"), "LEG-01", "Legacy Amalgam Check", 30, "NPR 1,000.00", false, 3L)
+        new(Guid.Parse("20000000-0000-0000-0000-000000000001"), "CONS-01", "General Consultation", 20, 500.00m, "NPR 500.00", true, 1L),
+        new(Guid.Parse("20000000-0000-0000-0000-000000000002"), "SCAL-01", "Ultrasonic Scaling", 30, 1500.00m, "NPR 1,500.00", true, 1L),
+        new(Guid.Parse("20000000-0000-0000-0000-000000000003"), "FILL-01", "Composite Filling", 45, 2500.00m, "NPR 2,500.00", true, 2L),
+        new(Guid.Parse("20000000-0000-0000-0000-000000000004"), "LEG-01", "Legacy Amalgam Check", 30, 1000.00m, "NPR 1,000.00", false, 3L)
     ];
 
     public Task<IReadOnlyList<TreatmentViewModel>> ListAsync(bool includeInactive, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<TreatmentViewModel> list = includeInactive ? Items : Items.Where(t => t.IsActive).ToArray();
+        IReadOnlyList<TreatmentViewModel> list = includeInactive ? _items.ToArray() : _items.Where(t => t.IsActive).ToArray();
         return Task.FromResult(list);
+    }
+
+    public Task<UiActionFeedback> SaveAsync(TreatmentFormModel form, Guid? editingTreatmentId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var formatted = string.Format(CultureInfo.InvariantCulture, "NPR {0:N2}", form.DefaultFeeNpr);
+        var next = new TreatmentViewModel(editingTreatmentId ?? Guid.NewGuid(), form.Code.Trim(), form.Name.Trim(), form.DefaultDurationMinutes, form.DefaultFeeNpr, formatted, true, form.ExpectedRowVersion + 1L);
+        _items.RemoveAll(t => t.TreatmentId == next.TreatmentId);
+        _items.Add(next);
+        return Task.FromResult(new UiActionFeedback(true, $"Saved synthetic treatment {next.Code}."));
+    }
+
+    public Task<UiActionFeedback> SetActiveAsync(Guid treatmentId, bool active, long expectedRowVersion, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var idx = _items.FindIndex(t => t.TreatmentId == treatmentId);
+        if (idx < 0) return Task.FromResult(new UiActionFeedback(false, "Treatment not found."));
+        _items[idx] = _items[idx] with { IsActive = active, RowVersion = expectedRowVersion + 1L };
+        return Task.FromResult(new UiActionFeedback(true, active ? "Reactivated treatment." : "Deactivated treatment."));
     }
 }
 
 public sealed class SyntheticAppointmentUiService : IAppointmentUiService
 {
+    private static readonly Guid DentistA = Guid.Parse("60000000-0000-0000-0000-000000000001");
     private readonly List<AppointmentViewModel> _appointments =
     [
-        new(Guid.Parse("30000000-0000-0000-0000-000000000001"), Guid.Parse("10000000-0000-0000-0000-000000000001"), "Aarav Synthetic", "Ultrasonic Scaling", 1, "2027-03-10", "09:00", "09:30", "scheduled", false, null, 1L),
-        new(Guid.Parse("30000000-0000-0000-0000-000000000002"), Guid.Parse("10000000-0000-0000-0000-000000000002"), "Sita Synthetic", "Composite Filling", 1, "2027-03-10", "09:15", "10:00", "conflict", true, "Chair 1 overlap detected with 09:00–09:30 slot.", 1L),
-        new(Guid.Parse("30000000-0000-0000-0000-000000000003"), Guid.Parse("10000000-0000-0000-0000-000000000002"), "Sita Synthetic", "General Consultation", 2, "2027-03-12", "11:00", "11:20", "scheduled", false, null, 1L)
+        new(Guid.Parse("30000000-0000-0000-0000-000000000001"), Guid.Parse("10000000-0000-0000-0000-000000000001"), DentistA, Guid.Parse("20000000-0000-0000-0000-000000000002"), "Aarav Synthetic", "Ultrasonic Scaling", 1, "2027-03-10", "09:00", "09:30", "scheduled", false, null, 1L),
+        new(Guid.Parse("30000000-0000-0000-0000-000000000002"), Guid.Parse("10000000-0000-0000-0000-000000000002"), DentistA, Guid.Parse("20000000-0000-0000-0000-000000000003"), "Sita Synthetic", "Composite Filling", 1, "2027-03-10", "09:15", "10:00", "conflict", true, "Chair 1 overlap detected with 09:00–09:30 slot.", 1L),
+        new(Guid.Parse("30000000-0000-0000-0000-000000000003"), Guid.Parse("10000000-0000-0000-0000-000000000002"), DentistA, Guid.Parse("20000000-0000-0000-0000-000000000001"), "Sita Synthetic", "General Consultation", 2, "2027-03-12", "11:00", "11:20", "scheduled", false, null, 1L)
     ];
 
     public Task<IReadOnlyList<AppointmentViewModel>> ListScheduleAsync(string viewMode, CancellationToken cancellationToken)
@@ -86,13 +151,31 @@ public sealed class SyntheticAppointmentUiService : IAppointmentUiService
         return Task.FromResult(result);
     }
 
-    public Task<UiActionFeedback> SubmitBookingAsync(Guid patientId, string treatmentName, int chairNumber, string startTimeLabel, CancellationToken cancellationToken)
+    public Task<UiActionFeedback> SubmitBookingAsync(AppointmentBookingInput input, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var overlaps = _appointments.Any(a => a.ClinicDate == "2027-03-10" && a.ChairNumber == chairNumber && a.StartTimeLabel == startTimeLabel && a.Status == "scheduled");
-        if (overlaps) return Task.FromResult(new UiActionFeedback(false, $"Visible conflict: Chair {chairNumber} already booked at {startTimeLabel}.", IsConflict: true));
-        _appointments.Add(new(Guid.NewGuid(), patientId, "Synthetic Walk-In", treatmentName, chairNumber, "2027-03-10", startTimeLabel, "10:30", "scheduled", false, null, 1L));
-        return Task.FromResult(new UiActionFeedback(true, $"Queued synthetic appointment on Chair {chairNumber} at {startTimeLabel}."));
+        var overlaps = _appointments.Any(a => a.ClinicDate == input.ClinicDate && a.ChairNumber == input.ChairNumber && a.StartTimeLabel == input.StartTimeLabel && a.Status == "scheduled");
+        if (overlaps) return Task.FromResult(new UiActionFeedback(false, $"Visible conflict: Chair {input.ChairNumber} already booked at {input.StartTimeLabel}.", IsConflict: true));
+        _appointments.Add(new(Guid.NewGuid(), input.PatientId, input.DentistAccountId, input.TreatmentId, "Synthetic Patient", "Scheduled", input.ChairNumber, input.ClinicDate, input.StartTimeLabel, input.EndTimeLabel, "scheduled", false, null, 1L));
+        return Task.FromResult(new UiActionFeedback(true, $"Queued synthetic appointment on Chair {input.ChairNumber} at {input.StartTimeLabel}."));
+    }
+
+    public Task<UiActionFeedback> RescheduleAsync(Guid appointmentId, long expectedRowVersion, AppointmentBookingInput input, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var idx = _appointments.FindIndex(a => a.AppointmentId == appointmentId);
+        if (idx < 0) return Task.FromResult(new UiActionFeedback(false, "Appointment not found."));
+        _appointments[idx] = _appointments[idx] with { ChairNumber = input.ChairNumber, ClinicDate = input.ClinicDate, StartTimeLabel = input.StartTimeLabel, EndTimeLabel = input.EndTimeLabel, RowVersion = expectedRowVersion + 1L };
+        return Task.FromResult(new UiActionFeedback(true, "Rescheduled synthetic appointment."));
+    }
+
+    public Task<UiActionFeedback> ChangeStatusAsync(Guid appointmentId, long expectedRowVersion, string status, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var idx = _appointments.FindIndex(a => a.AppointmentId == appointmentId);
+        if (idx < 0) return Task.FromResult(new UiActionFeedback(false, "Appointment not found."));
+        _appointments[idx] = _appointments[idx] with { Status = status, RowVersion = expectedRowVersion + 1L };
+        return Task.FromResult(new UiActionFeedback(true, $"Updated synthetic appointment to {status}."));
     }
 }
 
@@ -131,6 +214,19 @@ public sealed class SyntheticOfflineSyncUiService : IOfflineSyncUiService
         return Task.FromResult(BuildState());
     }
 
+    public Task<OfflineCopySummary?> HydrateOfflineCopyAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<OfflineCopySummary?>(new(Guid.Parse("50000000-0000-0000-0000-000000000001"), "SYNTH-DEV-01", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(24), 2, 3, 4, 1));
+    }
+
+    public Task<UiActionFeedback> SubmitSyncOperationAsync(SyncOperationEnvelopeInput input, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _items.Add(new(input.OperationId, input.OperationType, input.OperationType, "pending", null, null));
+        return Task.FromResult(new UiActionFeedback(true, "Queued synthetic sync operation."));
+    }
+
     public Task<UiActionFeedback> MarkConflictReviewedAsync(Guid operationId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -155,6 +251,7 @@ public static class ClinicUiServiceExtensions
 {
     public static IServiceCollection AddClinicUiPreviewServices(this IServiceCollection services)
     {
+        services.AddScoped<IClinicAuthUiService, SyntheticClinicAuthUiService>();
         services.AddScoped<IPatientUiService, SyntheticPatientUiService>();
         services.AddScoped<ICatalogueUiService, SyntheticCatalogueUiService>();
         services.AddScoped<IAppointmentUiService, SyntheticAppointmentUiService>();

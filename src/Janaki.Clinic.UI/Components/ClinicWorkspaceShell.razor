@@ -1,4 +1,5 @@
 @using Janaki.Clinic.UI.Services
+@inject IClinicAuthUiService AuthService
 @inject IOfflineSyncUiService OfflineSyncService
 
 <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -7,7 +8,7 @@
   <ClinicShellBanner Title="Janaki Dental Clinic" Subtitle="Staff PWA Workspace (P03 WP07)" />
   <OfflineStatusBar State="_bannerState" OnLockRequested="LockAsync" />
 
-  @if (_bannerState.IsLocked)
+  @if (_bannerState.IsLocked || !_session.IsAuthenticated)
   {
     <main id="main-content" tabindex="-1">
       <LockAndReauthPanel State="_bannerState" OnReauthenticateRequested="ReauthenticateAsync" />
@@ -23,9 +24,9 @@
     </nav>
 
     <main id="main-content" tabindex="-1">
-      @if (_activeTab == "patients") { <PatientManagementPanel /> }
-      else if (_activeTab == "catalogue") { <TreatmentCataloguePanel /> }
-      else if (_activeTab == "schedule") { <AppointmentSchedulePanel /> }
+      @if (_activeTab == "patients") { <PatientManagementPanel CanWrite="@_session.HasPermission("patients.write")" /> }
+      else if (_activeTab == "catalogue") { <TreatmentCataloguePanel CanWrite="@_session.HasPermission("catalogue.write")" /> }
+      else if (_activeTab == "schedule") { <AppointmentSchedulePanel CanWrite="@_session.HasPermission("appointments.write")" /> }
       else { <PendingSyncConflictPanel OnSyncStateChanged="RefreshBannerAsync" /> }
     </main>
   }
@@ -33,16 +34,27 @@
 
 @code {
     private string _activeTab = "patients";
-    private OfflineBannerState _bannerState = new(false, false, false, false, 0, 0, "Loading status…");
+    private ClinicSessionViewModel _session = ClinicSessionViewModel.Unauthenticated;
+    private OfflineBannerState _bannerState = new(false, IsLocked: true, false, false, 0, 0, "Locked — Verifying Session…");
 
     protected override Task OnInitializedAsync() => RefreshBannerAsync();
 
-    private async Task RefreshBannerAsync() =>
-        _bannerState = await OfflineSyncService.GetBannerStateAsync(CancellationToken.None);
+    private async Task RefreshBannerAsync()
+    {
+        _session = await AuthService.GetCurrentSessionAsync(CancellationToken.None);
+        var banner = await OfflineSyncService.GetBannerStateAsync(CancellationToken.None);
+        _bannerState = _session.IsAuthenticated ? banner : banner with { IsLocked = true };
+    }
 
-    private async Task LockAsync() =>
+    private async Task LockAsync()
+    {
+        _session = ClinicSessionViewModel.Unauthenticated;
         _bannerState = await OfflineSyncService.RequestLockAsync(CancellationToken.None);
+    }
 
-    private async Task ReauthenticateAsync() =>
-        _bannerState = await OfflineSyncService.RequestReauthenticateAsync(CancellationToken.None);
+    private async Task ReauthenticateAsync()
+    {
+        await OfflineSyncService.RequestReauthenticateAsync(CancellationToken.None);
+        await RefreshBannerAsync();
+    }
 }

@@ -36,8 +36,9 @@ public sealed class ClinicUiPresentationTests
         var svc = new SyntheticAppointmentUiService();
         var daily = await svc.ListScheduleAsync("daily", CancellationToken.None);
         var weekly = await svc.ListScheduleAsync("weekly", CancellationToken.None);
-        var conflict = await svc.SubmitBookingAsync(Guid.NewGuid(), "Ultrasonic Scaling", 1, "09:00", CancellationToken.None);
-        var freeSlot = await svc.SubmitBookingAsync(Guid.NewGuid(), "Ultrasonic Scaling", 2, "10:00", CancellationToken.None);
+        var dentistId = Guid.Parse("60000000-0000-0000-0000-000000000001");
+        var conflict = await svc.SubmitBookingAsync(new AppointmentBookingInput(Guid.NewGuid(), dentistId, null, 1, "2027-03-10", "09:00", "09:30"), CancellationToken.None);
+        var freeSlot = await svc.SubmitBookingAsync(new AppointmentBookingInput(Guid.NewGuid(), dentistId, null, 2, "2027-03-10", "10:00", "10:30"), CancellationToken.None);
         Assert.True(weekly.Count > daily.Count);
         Assert.Contains(daily, a => a.HasConflict && !string.IsNullOrWhiteSpace(a.ConflictReason));
         Assert.True(!conflict.Succeeded && conflict.IsConflict && freeSlot.Succeeded);
@@ -64,6 +65,7 @@ public sealed class ClinicUiPresentationTests
         var services = new ServiceCollection();
         services.AddClinicUiPreviewServices();
         using var provider = services.BuildServiceProvider();
+        Assert.NotNull(provider.GetRequiredService<IClinicAuthUiService>());
         Assert.NotNull(provider.GetRequiredService<IPatientUiService>());
         Assert.NotNull(provider.GetRequiredService<ICatalogueUiService>());
         Assert.NotNull(provider.GetRequiredService<IAppointmentUiService>());

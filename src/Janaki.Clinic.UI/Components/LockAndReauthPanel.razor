@@ -1,17 +1,28 @@
 @using Janaki.Clinic.UI.Services
+@inject IClinicAuthUiService AuthService
 
 <section class="panel" role="region" aria-labelledby="lock-heading">
   <h2 id="lock-heading">Session Locked — Reauthentication Required</h2>
   <p>
     @(State.OfflineWindowExpired
       ? "Your bounded offline unlock window has expired. Online server login with MFA is required. Unsynced outbox records remain sealed."
-      : "In-memory decrypted keys have been cleared. Reauthenticate through the clinic security flow to resume.")
+      : "In-memory decrypted keys have been cleared. Authenticate with clinic credentials and MFA to unlock.")
   </p>
   <p class="badge badge-warn">Pending sealed outbox items: @State.PendingSyncCount</p>
+
+  @if (_feedback is not null)
+  {
+    <div class="alert @(_feedback.Succeeded ? "alert-ok" : "alert-danger")" role="alert">@_feedback.Message</div>
+  }
+
+  <div class="grid-two" style="margin-top: 1rem;">
+    <div class="field"><label for="auth-user">Username</label><input id="auth-user" autocomplete="username" @bind="_form.Username" /></div>
+    <div class="field"><label for="auth-pass">Password</label><input id="auth-pass" type="password" autocomplete="current-password" @bind="_form.Password" /></div>
+    <div class="field"><label for="auth-mfa">MFA Code (TOTP)</label><input id="auth-mfa" inputmode="numeric" autocomplete="one-time-code" @bind="_form.MfaCode" /></div>
+    <div class="field"><label for="auth-dev">Registered Device ID</label><input id="auth-dev" @bind="_form.DeviceId" /></div>
+  </div>
   <div style="margin-top: 1rem;">
-    <button type="button" class="btn" @onclick="OnReauthenticateRequested">
-      Proceed to Authenticated Unlock
-    </button>
+    <button type="button" class="btn" @onclick="SubmitLoginAsync">Sign In &amp; Unlock</button>
   </div>
 </section>
 
@@ -21,4 +32,15 @@
 
     [Parameter]
     public EventCallback OnReauthenticateRequested { get; set; }
+
+    private readonly LoginFormModel _form = new();
+    private UiActionFeedback? _feedback;
+
+    private async Task SubmitLoginAsync()
+    {
+        _feedback = await AuthService.LoginAsync(_form, CancellationToken.None);
+        _form.Password = string.Empty;
+        _form.MfaCode = string.Empty;
+        if (_feedback.Succeeded) await OnReauthenticateRequested.InvokeAsync();
+    }
 }

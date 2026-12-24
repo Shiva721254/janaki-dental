@@ -3,6 +3,10 @@
 
 <section class="panel" aria-labelledby="catalogue-heading">
   <h2 id="catalogue-heading">Treatment Catalogue (NPR)</h2>
+  @if (_feedback is not null)
+  {
+    <div class="alert @(_feedback.Succeeded ? "alert-ok" : "alert-danger")" role="status">@_feedback.Message</div>
+  }
   <div style="margin-bottom: 0.75rem;">
     <label>
       <input type="checkbox" checked="@_includeInactive" @onchange="ToggleInactiveAsync" />
@@ -12,7 +16,7 @@
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th scope="col">Code</th><th scope="col">Treatment</th><th scope="col">Duration</th><th scope="col">Default Fee</th><th scope="col">Status</th></tr>
+        <tr><th scope="col">Code</th><th scope="col">Treatment</th><th scope="col">Duration</th><th scope="col">Default Fee</th><th scope="col">Status</th>@if (CanWrite) { <th scope="col">Action</th> }</tr>
       </thead>
       <tbody>
         @foreach (var item in _items)
@@ -23,22 +27,57 @@
             <td>@item.DefaultDurationMinutes min</td>
             <td>@item.FormattedFeeNpr</td>
             <td><span class="badge @(item.IsActive ? "badge-ok" : "badge-warn")">@(item.IsActive ? "Active" : "Inactive")</span></td>
+            @if (CanWrite)
+            {
+              <td>
+                <button type="button" class="btn btn-secondary" @onclick="() => ToggleActiveAsync(item)">@(item.IsActive ? "Deactivate" : "Reactivate")</button>
+              </td>
+            }
           </tr>
         }
       </tbody>
     </table>
   </div>
+
+  @if (CanWrite)
+  {
+    <div class="grid-two" style="margin-top: 1rem;">
+      <div class="field"><label for="cat-code">Code</label><input id="cat-code" @bind="_form.Code" /></div>
+      <div class="field"><label for="cat-name">Treatment Name</label><input id="cat-name" @bind="_form.Name" /></div>
+      <div class="field"><label for="cat-dur">Duration (min)</label><input id="cat-dur" type="number" min="5" max="480" @bind="_form.DefaultDurationMinutes" /></div>
+      <div class="field"><label for="cat-fee">Default Fee (NPR)</label><input id="cat-fee" type="number" step="0.01" min="0" @bind="_form.DefaultFeeNpr" /></div>
+    </div>
+    <button type="button" class="btn" @onclick="SaveTreatmentAsync">Add Treatment</button>
+  }
 </section>
 
 @code {
+    [Parameter]
+    public bool CanWrite { get; set; }
+
     private bool _includeInactive;
     private IReadOnlyList<TreatmentViewModel> _items = [];
+    private TreatmentFormModel _form = new();
+    private UiActionFeedback? _feedback;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
     private async Task ToggleInactiveAsync(ChangeEventArgs args)
     {
         _includeInactive = args.Value is bool flag && flag;
+        await LoadAsync();
+    }
+
+    private async Task SaveTreatmentAsync()
+    {
+        _feedback = await CatalogueService.SaveAsync(_form, null, CancellationToken.None);
+        if (_feedback.Succeeded) _form = new TreatmentFormModel();
+        await LoadAsync();
+    }
+
+    private async Task ToggleActiveAsync(TreatmentViewModel item)
+    {
+        _feedback = await CatalogueService.SetActiveAsync(item.TreatmentId, !item.IsActive, item.RowVersion, CancellationToken.None);
         await LoadAsync();
     }
 
