@@ -112,6 +112,7 @@ export function createOfflineSession({ accountId, deviceId, roles, partition, de
   assertValidLockCoordinator(lockCoordinator);
   if (typeof deviceId !== "string" || deviceId.length === 0) throw new Error("device_id_required");
   const session = { accountId, deviceId, roles, partition, dek, lockCoordinator, lastActivityUtcMs: nowUtcMs, isUnlocked: Boolean(dek) };
+  session.lockEpoch = lockCoordinator.getObservedEpoch();
   session.clear = () => clearSessionMemory(session);
   return session;
 }
@@ -343,6 +344,7 @@ function lockSessionAndReturn(session, reason, broadcastGlobal = false) {
 async function assertSessionActive(db, session, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS) {
   if (!session || !session.isUnlocked || !session.dek) return "session_locked";
   assertValidLockCoordinator(session.lockCoordinator);
+  if (session.lockEpoch !== session.lockCoordinator.getObservedEpoch()) return lockSessionAndReturn(session, "session_locked");
   if (!session.lockCoordinator.verifyEpoch(session.accountId)) return lockSessionAndReturn(session, "session_locked");
   if (nowUtcMs - session.lastActivityUtcMs >= IDLE_TIMEOUT_MS) return lockSessionAndReturn(session, "inactivity_timeout", true);
   return await verifyPartitionAndAdvanceClock(db, session, nowUtcMs, unlockWindowMs);

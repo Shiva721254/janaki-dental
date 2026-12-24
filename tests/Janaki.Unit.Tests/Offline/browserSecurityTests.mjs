@@ -339,3 +339,26 @@ test("Independent outbox timestamp integrity: malformed creation times cannot ev
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function verifyAccountSwitchIsolation(cdp, sA, sB) {
+  const seeded = await evalScenario(cdp, sA, "seedAccountSwitchReview");
+  assert.equal(seeded.seeded, true);
+  assert.deepEqual(await evalScenario(cdp, sB, "prepareSuspendedAccountTab"), { unlocked: true, epoch: seeded.epoch });
+  const result = await evalScenario(cdp, sA, "executeAccountSwitchReview");
+  const resumed = await evalScenario(cdp, sB, "resumeSuspendedAccountTab");
+  console.log("Account switch review:", JSON.stringify({ seeded, result, resumed }));
+  assert.deepEqual(result, { secondDenied: "outbox_entry_not_accessible", secondEpoch: seeded.epoch + 1, restoredEpoch: seeded.epoch + 2, originalDenied: true, originalCleared: true, secondSessionDenied: true, freshRecovered: true, pendingCount: 1 });
+  assert.deepEqual(resumed, { denied: true, cleared: true });
+}
+
+test("Independent account switch: A to B to A cannot revive stale sessions even if a tab misses notifications", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA, sB } = await openTwoTabs(cdp, url);
+    await verifyAccountSwitchIsolation(cdp, sA, sB);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});

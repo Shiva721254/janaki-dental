@@ -128,7 +128,7 @@ function verifyEpochStrict(storage, ctx, notifyLock, overrideAccountId = undefin
 function buildLockTransitions(ctx) {
   return {
     broadcastLockedInMutex: (evType, acct) => commitLockMetadata(ctx, evType, acct),
-    markUnlocked: (acct) => runWithWebLock(ctx.env.navigator, OFFLINE_MUTEX_NAME, () => syncUnlockedMetadata(ctx.storage, ctx.state, acct)),
+    markUnlocked: (acct) => runWithWebLock(ctx.env.navigator, OFFLINE_MUTEX_NAME, () => syncUnlockedMetadata(ctx, acct)),
     lockNow: () => broadcastTransition(ctx, LOCK_NOW_EVENT, null),
     switchAccount: (nextAcct) => broadcastTransition(ctx, ACCOUNT_SWITCHED_EVENT, nextAcct),
     runExclusive: (fn) => runWithWebLock(ctx.env.navigator, OFFLINE_MUTEX_NAME, fn)
@@ -140,7 +140,7 @@ function buildApi(env, storage, channel, tabId, state, notifyLock, detach) {
   return {
     getObservedEpoch: () => state.observedEpoch,
     verifyEpoch: (acct) => verifyEpochStrict(storage, { epoch: state.observedEpoch, accountId: acct ?? null }, notifyLock, acct),
-    syncUnlockedState: (acct) => syncUnlockedMetadata(storage, state, acct),
+    syncUnlockedState: (acct) => syncUnlockedMetadata(ctx, acct),
     ...buildLockTransitions(ctx),
     dispose: detach
   };
@@ -158,12 +158,25 @@ function commitLockMetadata(ctx, eventType, activeAccountId) {
   return nextEpoch;
 }
 
-function syncUnlockedMetadata(storage, state, accountId) {
-  const snap = readStrictLockSnapshot(storage);
-  const epoch = snap.valid ? Math.max(state.observedEpoch, snap.epoch) : Math.max(state.observedEpoch, 1);
-  writeLockMetadata(storage, epoch, "unlocked", accountId);
-  state.observedEpoch = epoch;
-  state.expectedAccountId = accountId;
+function nextUnlockEpoch(snapshot, state, accountId) {
+  const base = snapshot.valid ? Math.max(state.observedEpoch, snapshot.epoch) : state.observedEpoch;
+  const sameAccount = snapshot.valid && snapshot.state === "unlocked" && snapshot.activeAccountId === accountId;
+  return sameAccount && snapshot.epoch === base ? base : base + 1;
+}
+
+function isImplicitAccountSwitch(snapshot, accountId) {
+  return snapshot.valid && snapshot.state === "unlocked" && snapshot.activeAccountId !== accountId;
+}
+
+function syncUnlockedMetadata(ctx, accountId) {
+  const snap = readStrictLockSnapshot(ctx.storage);
+  const epoch = nextUnlockEpoch(snap, ctx.state, accountId);
+  const switched = isImplicitAccountSwitch(snap, accountId);
+  if (switched) ctx.notifyLock(ACCOUNT_SWITCHED_EVENT, epoch, accountId);
+  writeLockMetadata(ctx.storage, epoch, "unlocked", accountId);
+  ctx.state.observedEpoch = epoch;
+  ctx.state.expectedAccountId = accountId;
+  if (switched) ctx.channel?.postMessage({ eventType: ACCOUNT_SWITCHED_EVENT, lockEpoch: epoch, activeAccountId: accountId, sourceTabId: ctx.tabId });
   return epoch;
 }
 

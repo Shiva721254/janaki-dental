@@ -323,3 +323,50 @@ export async function runOutboxTimestampReview(baseUtc) {
   coord.dispose();
   return { rejected, seeded: seeded.ok, future, invalid, count: (await readAllStore(db, "sealed_outbox")).length };
 }
+
+const SWITCH_FIRST = "account-switch-first";
+const SWITCH_SECOND = "account-switch-second";
+const SWITCH_OPERATION = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+
+export async function seedAccountSwitchReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  window.__switchCoord = lock.createCrossTabLockCoordinator(window, "switch-a", () => {});
+  window.__originalSwitchSession = await store.provisionPartition(db, window, reviewOptions(baseUtc, window.__switchCoord, SWITCH_FIRST));
+  const queued = await queueAt(db, window.__originalSwitchSession, SWITCH_OPERATION, baseUtc, baseUtc);
+  return { seeded: queued.ok, epoch: window.__switchCoord.getObservedEpoch() };
+}
+
+export async function prepareSuspendedAccountTab(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  window.__suspendedCoord = lock.createCrossTabLockCoordinator(window, "switch-b", () => window.__suspendedSession?.clear());
+  const result = await store.unlockPartition(db, window, reviewOptions(baseUtc, window.__suspendedCoord, SWITCH_FIRST));
+  window.__suspendedSession = result.session;
+  window.__suspendedCoord.dispose(); // Model a tab missing storage and broadcast notifications.
+  return { unlocked: result.unlocked, epoch: window.__suspendedCoord.getObservedEpoch() };
+}
+
+async function decryptSwitchOperation(db, session, nowUtcMs) {
+  return store.decryptOutboxEntry(db, window, session, { operationId: SWITCH_OPERATION, nowUtcMs });
+}
+
+async function switchToSecondAccount(db, baseUtc) {
+  const second = await store.provisionPartition(db, window, reviewOptions(baseUtc, window.__switchCoord, SWITCH_SECOND));
+  const denied = await decryptSwitchOperation(db, second, baseUtc);
+  return { second, denied: denied.reason, epoch: window.__switchCoord.getObservedEpoch() };
+}
+
+export async function executeAccountSwitchReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const other = await switchToSecondAccount(db, baseUtc);
+  const restored = await store.unlockPartition(db, window, reviewOptions(baseUtc, window.__switchCoord, SWITCH_FIRST));
+  const stale = await decryptSwitchOperation(db, window.__originalSwitchSession, baseUtc);
+  const cross = await decryptSwitchOperation(db, other.second, baseUtc);
+  const fresh = await decryptSwitchOperation(db, restored.session, baseUtc);
+  return { secondDenied: other.denied, secondEpoch: other.epoch, restoredEpoch: window.__switchCoord.getObservedEpoch(), originalDenied: !stale.ok, originalCleared: window.__originalSwitchSession.dek === null, secondSessionDenied: !cross.ok, freshRecovered: fresh.ok, pendingCount: (await readAllStore(db, "sealed_outbox")).length };
+}
+
+export async function resumeSuspendedAccountTab(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const result = await decryptSwitchOperation(db, window.__suspendedSession, baseUtc);
+  return { denied: !result.ok, cleared: window.__suspendedSession.dek === null };
+}
