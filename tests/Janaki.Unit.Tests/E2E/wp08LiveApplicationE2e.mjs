@@ -1,4 +1,4 @@
-// Live WP08 End-to-End Acceptance Suite: Real PG18 + Real Clinic API + Real Blazor WASM + Two-Tab Chromium (SS-STD-001 v1.0).
+// Live WP08 End-to-End Acceptance Suite: Real PG18 + Real HTTPS Clinic API + Real Blazor WASM + Two-Tab Chromium (SS-STD-001 v1.0).
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -14,6 +14,12 @@ const REPO_ROOT = path.resolve(".");
 const API_DLL = path.resolve("src/Janaki.Clinic.Api/bin/Release/net10.0/Janaki.Clinic.Api.dll");
 const WEB_ROOT = process.env.WP08_CLIENT_WEBROOT || path.resolve("src/Janaki.Clinic.Client/bin/Release/net10.0/wwwroot");
 const CHROME_EXE = findChromeExe();
+
+function assertLivePrerequisites() {
+  if (!CHROME_EXE) throw new Error("Missing prerequisite: Chrome/Edge executable not found.");
+  if (!fs.existsSync(API_DLL)) throw new Error(`Missing prerequisite: build Release API first (${API_DLL}).`);
+  if (!fs.existsSync(path.join(WEB_ROOT, "index.html"))) throw new Error(`Missing prerequisite: publish Blazor WASM webroot (${WEB_ROOT}).`);
+}
 
 async function waitForText(cdp, sid, needle, timeoutMs = 20000) {
   const end = Date.now() + timeoutMs;
@@ -34,6 +40,10 @@ function setInput(cdp, sid, id, value) {
 function clickButton(cdp, sid, label) {
   const t = JSON.stringify(label);
   return cdp.evalAsync(sid, `(() => { const b = [...document.querySelectorAll("button")].find(x => x.textContent.trim().includes(${t})); if (!b) throw new Error("missing btn " + ${t}); b.click(); })()`);
+}
+
+function readRawSealedOutbox(cdp, sid) {
+  return cdp.evalAsync(sid, `new Promise(res => { const r = indexedDB.open('janaki-clinic-offline-v1', 1); r.onsuccess = () => { const q = r.result.transaction('sealed_outbox', 'readonly').objectStore('sealed_outbox').getAll(); q.onsuccess = () => res(q.result); }; })`);
 }
 
 async function submitLoginForm(cdp, sid, { username, password, mfaCode, deviceId, deviceCredential, vaultPass = "" }) {
@@ -101,40 +111,96 @@ async function fillAndSubmitAppointment(cdp, sid, patientId, dentistId, startTim
   await clickButton(cdp, sid, "Save Appointment");
 }
 
+async function verifyNegativeIdentityAndBigVersion(cdp, sid, data, patient, opId) {
+  const payload = { full_name: "Negative Check", phone: null, date_of_birth: null, notes_non_clinical: null, confirm_duplicate: false };
+  const wrongAcct = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.enqueueDurableOperation(${JSON.stringify({ operationId: crypto.randomUUID(), authorAccountId: data.asst.accountId, deviceId: data.device.deviceId, operationType: "patient.update", resourceId: patient.patientId, expectedRowVersion: "1", summaryLabel: "bad", payload, nowUtcMs: Date.now() })}))`);
+  const wrongDev = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.enqueueDurableOperation(${JSON.stringify({ operationId: crypto.randomUUID(), authorAccountId: data.rec.accountId, deviceId: "WRONG-DEV", operationType: "patient.update", resourceId: patient.patientId, expectedRowVersion: "1", summaryLabel: "bad", payload, nowUtcMs: Date.now() })}))`);
+  const dupOp = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.enqueueDurableOperation(${JSON.stringify({ operationId: opId, authorAccountId: data.rec.accountId, deviceId: data.device.deviceId, operationType: "patient.update", resourceId: patient.patientId, expectedRowVersion: "1", summaryLabel: "dup", payload, nowUtcMs: Date.now() })}))`);
+  assert.equal(wrongAcct.reason, "session_account_mismatch");
+  assert.equal(wrongDev.reason, "session_device_mismatch");
+  assert.equal(dupOp.reason, "duplicate_operation_id");
+}
+
 async function scenario04To06OfflineReloadAndSync(cdp, sid, data, patient) {
   const opId = crypto.randomUUID();
   const payload = { full_name: "Synthetic E2E Updated", phone: "+977-9800000099", date_of_birth: null, notes_non_clinical: "Offline sealed note", confirm_duplicate: false };
-  const enq = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.enqueueDurableOperation(${JSON.stringify({ operationId: opId, authorAccountId: data.rec.accountId, deviceId: data.device.deviceId, operationType: "patient.update", resourceId: patient.patientId, expectedRowVersion: patient.rowVersion, summaryLabel: "SYN-E2E-01 offline edit", payload, nowUtcMs: Date.now() })}))`);
+  const enq = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.enqueueDurableOperation(${JSON.stringify({ operationId: opId, authorAccountId: data.rec.accountId, deviceId: data.device.deviceId, operationType: "patient.update", resourceId: patient.patientId, expectedRowVersion: String(patient.rowVersion), summaryLabel: "SYN-E2E-01 offline edit", payload, nowUtcMs: Date.now() })}))`);
   assert.equal(enq.ok, true);
-  const rawLeak = await cdp.evalAsync(sid, `new Promise(res => { const r = indexedDB.open('janaki-clinic-offline-v1', 1); r.onsuccess = () => { const q = r.result.transaction('sealed_outbox', 'readonly').objectStore('sealed_outbox').getAll(); q.onsuccess = () => res(JSON.stringify(q.result).includes('Offline sealed note')); }; })`);
-  assert.equal(rawLeak, false);
+  await verifyNegativeIdentityAndBigVersion(cdp, sid, data, patient, opId);
+  await assertZeroSecondaryDbAndZeroPlaintext(cdp, sid);
   await cdp.send("Page.reload", {}, sid);
   await waitForText(cdp, sid, "Patient Search & Directory");
-  await verifyReloadedSyncAndSignedReceipt(cdp, sid, data, patient);
+  await verifyReloadedSyncAndSealedTransition(cdp, sid, data, patient, opId);
 }
 
-async function verifyReloadedSyncAndSignedReceipt(cdp, sid, data, patient) {
+async function assertZeroSecondaryDbAndZeroPlaintext(cdp, sid) {
+  const dbs = await cdp.evalAsync(sid, `indexedDB.databases().then(l => l.map(d => d.name))`);
+  assert.equal(dbs.includes("janaki-clinic-ui-sync-index-v1"), false);
+  const rawJson = JSON.stringify(await readRawSealedOutbox(cdp, sid));
+  assert.equal(rawJson.includes("Offline sealed note"), false);
+  assert.equal(rawJson.includes("SYN-E2E-01 offline edit"), false);
+  assert.equal(rawJson.includes("patient.update"), false);
+}
+
+async function verifyReloadedSyncAndSealedTransition(cdp, sid, data, patient, opId) {
+  const lockedList = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.listDurableOperations(Date.now()))`);
+  assert.equal(lockedList.length, 0);
   await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.unlockOfflineWorkspace(${JSON.stringify({ accountId: data.rec.accountId, roles: ["Receptionist"], passphrase: "VaultPin#2026!", nowUtcMs: Date.now() })}))`);
   await clickButton(cdp, sid, "Sync & Conflicts");
   await waitForText(cdp, sid, "SYN-E2E-01 offline edit");
   await clickButton(cdp, sid, "Sync Pending Now");
   await waitForText(cdp, sid, "Synced 1/1 operation(s); 0 conflict(s).");
+  await assertSealedAcceptedPersistsAfterReload(cdp, sid, data, patient, opId);
+}
+
+async function assertSealedAcceptedPersistsAfterReload(cdp, sid, data, patient, opId) {
   const updated = await cdp.evalAsync(sid, `fetch('/api/v1/patients/${patient.patientId}').then(r => r.json())`);
   assert.equal(updated.fullName, "Synthetic E2E Updated");
   assert.equal(updated.rowVersion, 2);
+  await cdp.send("Page.reload", {}, sid);
+  await waitForText(cdp, sid, "Patient Search & Directory");
+  const sealed = (await readRawSealedOutbox(cdp, sid)).find((r) => r.operationId === opId);
+  assert.equal(sealed.status, "accepted");
+  assert.equal(sealed.serverRowVersion, "2");
+  assert.equal(typeof sealed.syncReceiptId, "string");
+  await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.unlockOfflineWorkspace(${JSON.stringify({ accountId: data.rec.accountId, roles: ["Receptionist"], passphrase: "VaultPin#2026!", nowUtcMs: Date.now() })}))`);
 }
 
-async function scenario07And08SignedConflictAndInvalidReceipt(cdp, sid, data, patient) {
+async function scenario07ConflictReviewAndInvalidReceipt(cdp, sid, data, patient) {
+  await clickButton(cdp, sid, "Sync & Conflicts");
   const conflictOpId = crypto.randomUUID();
   const payload = { full_name: "Stale Version Write", phone: null, date_of_birth: null, notes_non_clinical: null, confirm_duplicate: false };
-  await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.enqueueDurableOperation(${JSON.stringify({ operationId: conflictOpId, authorAccountId: data.rec.accountId, deviceId: data.device.deviceId, operationType: "patient.update", resourceId: patient.patientId, expectedRowVersion: 1, summaryLabel: "Stale v1 conflict op", payload, nowUtcMs: Date.now() })}))`);
+  await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.enqueueDurableOperation(${JSON.stringify({ operationId: conflictOpId, authorAccountId: data.rec.accountId, deviceId: data.device.deviceId, operationType: "patient.update", resourceId: patient.patientId, expectedRowVersion: "1", summaryLabel: "Stale v1 conflict op", payload, nowUtcMs: Date.now() })}))`);
   await clickButton(cdp, sid, "Sync Pending Now");
-  await waitForText(cdp, sid, "1 conflict(s)");
   await waitForText(cdp, sid, "Verified signed server conflict");
+  await clickButton(cdp, sid, "Mark Reviewed");
+  await waitForText(cdp, sid, "conflict (reviewed)");
+  const sealedConflict = (await readRawSealedOutbox(cdp, sid)).find((r) => r.operationId === conflictOpId);
+  assert.equal(sealedConflict.status === "conflict" && sealedConflict.conflictReviewed === true, true);
+}
+
+async function scenario08InvalidReceiptBigVersionAndLegacyRecovery(cdp, sid, data, patient) {
   const badOpId = crypto.randomUUID();
-  await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.enqueueDurableOperation(${JSON.stringify({ operationId: badOpId, authorAccountId: data.rec.accountId, deviceId: data.device.deviceId, operationType: "patient.update", resourceId: patient.patientId, expectedRowVersion: 2, summaryLabel: "Bad receipt test", payload, nowUtcMs: Date.now() })}))`);
+  const payload = { full_name: "BigInt Test", phone: null, date_of_birth: null, notes_non_clinical: null, confirm_duplicate: false };
+  await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.enqueueDurableOperation(${JSON.stringify({ operationId: badOpId, authorAccountId: data.rec.accountId, deviceId: data.device.deviceId, operationType: "patient.update", resourceId: patient.patientId, expectedRowVersion: "9007199254740993", summaryLabel: "BigInt + invalid receipt", payload, nowUtcMs: Date.now() })}))`);
+  const decBig = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.decryptDurableOperation(${JSON.stringify(badOpId)}, Date.now()))`);
+  assert.equal(decBig.expectedRowVersion, "9007199254740993");
   const badRes = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(async m => { const keys = await fetch('/api/v1/sync/receipt-keys').then(r => r.json()); return m.applyVerifiedReceiptToDurableOperation({ operationId: ${JSON.stringify(badOpId)}, envelope: { payload: 'e30', signature: 'AAAA' }, keyset: keys, nowUtcMs: Date.now() }); })`);
   assert.equal(badRes.isValid, false);
+  const sealedPending = (await readRawSealedOutbox(cdp, sid)).find((r) => r.operationId === badOpId);
+  assert.equal(sealedPending.status, "pending");
+  await verifyLegacyRecoveryVisibility(cdp, sid, data);
+}
+
+async function verifyLegacyRecoveryVisibility(cdp, sid, data) {
+  const legacyOpId = crypto.randomUUID();
+  await cdp.evalAsync(sid, `(async () => { const s = await import('/js/offlineEncryptedStore.js'); const l = await import('/js/offlineLockCoordinator.js'); const db = await s.openOfflineDatabase(indexedDB); const c = l.createCrossTabLockCoordinator(window, 'leg-tab', () => {}); const u = await s.unlockPartition(db, window, { accountId: ${JSON.stringify(data.rec.accountId)}, roles: ['Receptionist'], partition: s.PARTITION_RECEPTION, passphrase: 'VaultPin#2026!', nowUtcMs: Date.now(), lockCoordinator: c }); await s.enqueueEncryptedOutbox(db, window, u.session, { operationId: ${JSON.stringify(legacyOpId)}, expectedRowVersion: '1', createdUtcMs: Date.now(), payload: { legacyOnly: true }, nowUtcMs: Date.now() }); c.dispose(); })()`);
+  await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.unlockOfflineWorkspace(${JSON.stringify({ accountId: data.rec.accountId, roles: ["Receptionist"], passphrase: "VaultPin#2026!", nowUtcMs: Date.now() })}))`);
+  await clickButton(cdp, sid, "Refresh");
+  await waitForText(cdp, sid, "recovery_required");
+  const decLeg = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.decryptDurableOperation(${JSON.stringify(legacyOpId)}, Date.now()))`);
+  assert.equal(decLeg.ok, false);
+  assert.equal(decLeg.reason, "recovery_required");
 }
 
 async function scenario09And10CrossTabLockAndResponsiveA11y(cdp, sidA, baseUrl) {
@@ -188,7 +254,8 @@ async function openPrimaryTabAndRun(stack) {
   await runAllTenLiveWorkflows(stack.cdp, sidA, stack.data, stack.api.baseUrl);
 }
 
-test("WP08 Live E2E: PG18 + Clinic API + Blazor WASM + Two-Tab Chromium (10 acceptance workflows)", { skip: !CHROME_EXE || !fs.existsSync(API_DLL) }, async () => {
+test("WP08 Live E2E: PG18 + HTTPS API + Blazor WASM + Two-Tab Chromium (full R03 acceptance)", async () => {
+  assertLivePrerequisites();
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "janaki-wp08-stack-"));
   const stack = {};
   try {
@@ -202,10 +269,11 @@ test("WP08 Live E2E: PG18 + Clinic API + Blazor WASM + Two-Tab Chromium (10 acce
 
 async function runAllTenLiveWorkflows(cdp, sidA, data, baseUrl) {
   await scenario01AuthAndBootstrap(cdp, sidA, data);
-  const patient = await scenario02PatientCrudAndRoleGating(cdp, sidA, data);
+  const patient = await scenario02PatientCrudAndRoleGating(cdp, sidA);
   await verifyAssistantDeniedPatients(cdp, sidA, data);
   await scenario03AppointmentAndConflict(cdp, sidA, data, patient);
   await scenario04To06OfflineReloadAndSync(cdp, sidA, data, patient);
-  await scenario07And08SignedConflictAndInvalidReceipt(cdp, sidA, data, patient);
+  await scenario07ConflictReviewAndInvalidReceipt(cdp, sidA, data, patient);
+  await scenario08InvalidReceiptBigVersionAndLegacyRecovery(cdp, sidA, data, patient);
   await scenario09And10CrossTabLockAndResponsiveA11y(cdp, sidA, baseUrl);
 }

@@ -158,7 +158,8 @@ public sealed record PendingSyncItemViewModel(
     string SummaryLabel,
     string State,
     string? ConflictDetail,
-    string? ServerRowVersion);
+    string? ServerRowVersion,
+    bool ConflictReviewed = false);
 
 public sealed record OfflineBannerState(
     bool IsOnline,
@@ -227,15 +228,18 @@ public sealed record DurableOutboxEntryMetadata(
     string SummaryLabel,
     string State,
     string? ConflictDetail,
-    string? ServerRowVersion);
+    string? ServerRowVersion,
+    bool ConflictReviewed = false);
 
 public sealed record DecryptedDurableOperationResult(
     bool Ok,
     string? Reason,
-    DurableOutboxEntryMetadata? Meta,
-    object? Payload,
+    Guid AuthorAccountId,
     string? DeviceId,
-    string? ExpectedRowVersion);
+    string? OperationType,
+    Guid ResourceId,
+    string? ExpectedRowVersion,
+    object? Payload);
 
 public sealed record OfflineWorkspaceSecurityState(
     bool HasUnlockedSession,

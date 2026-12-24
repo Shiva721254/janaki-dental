@@ -66,7 +66,9 @@ const PG_MIGRATIONS = [
   ["src/Janaki.Modules.Patients/Migrations/0003_patients.sql", "02-patients.sql"],
   ["src/Janaki.Modules.Catalogue/Migrations/0003_catalogue.sql", "03-catalogue.sql"],
   ["src/Janaki.Modules.Appointments/Migrations/0003_appointments.sql", "04-appointments.sql"],
-  ["src/Janaki.Modules.Access/Migrations/0003_sync_operation_log.sql", "05-sync.sql"]
+  ["src/Janaki.Modules.Access/Migrations/0003_sync_operation_log.sql", "05-sync.sql"],
+  ["src/Janaki.Modules.Access/Migrations/0004_offline_recovery_challenge.sql", "06-recovery-challenge.sql"],
+  ["src/Janaki.Modules.Access/Migrations/0005_offline_recovery_enrollment_intent.sql", "07-recovery-intent.sql"]
 ];
 
 function buildPgDockerArgs(repoRoot, name, port) {

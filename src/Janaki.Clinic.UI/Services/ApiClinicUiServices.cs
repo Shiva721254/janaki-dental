@@ -578,9 +578,10 @@ public sealed class ApiOfflineSyncUiService(
     private async Task<(int Synced, int Conflicts)> SyncSingleDurableItemAsync(DurableOutboxEntryMetadata item, int synced, int conflicts, CancellationToken ct)
     {
         var dec = await durableStore!.DecryptDurableOperationAsync(item.OperationId, ct);
-        if (!dec.Ok || dec.Payload is null || !long.TryParse(dec.ExpectedRowVersion, NumberStyles.None, CultureInfo.InvariantCulture, out var ver))
+        if (!dec.Ok || dec.Payload is null || string.IsNullOrEmpty(dec.OperationType) || string.IsNullOrEmpty(dec.DeviceId)
+            || !long.TryParse(dec.ExpectedRowVersion, NumberStyles.None, CultureInfo.InvariantCulture, out var ver))
             return (synced, conflicts);
-        var input = new SyncOperationEnvelopeInput(item.OperationId, item.AuthorAccountId, dec.DeviceId ?? item.DeviceId, item.OperationType, item.ResourceId, ver, dec.Payload);
+        var input = new SyncOperationEnvelopeInput(item.OperationId, dec.AuthorAccountId, dec.DeviceId, dec.OperationType, dec.ResourceId, ver, dec.Payload);
         var res = await SubmitSyncOperationAsync(input, ct);
         return (synced + (res.Succeeded ? 1 : 0), conflicts + (res.IsConflict ? 1 : 0));
     }
@@ -701,7 +702,7 @@ public sealed class ApiOfflineSyncUiService(
     }
 
     private static PendingSyncItemViewModel MapDurableEntry(DurableOutboxEntryMetadata e) =>
-        new(e.OperationId, e.OperationType, e.SummaryLabel, e.State, e.ConflictDetail, e.ServerRowVersion);
+        new(e.OperationId, e.OperationType, e.SummaryLabel, e.State, e.ConflictDetail, e.ServerRowVersion, e.ConflictReviewed);
 
     private OfflineBannerState BuildState(bool isOnline, string message) =>
         new(isOnline, _isLocked, OfflineWindowExpired: false, NewOfflineWritesBlocked: false,

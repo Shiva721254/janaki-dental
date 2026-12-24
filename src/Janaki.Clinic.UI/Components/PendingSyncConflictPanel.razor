@@ -28,10 +28,10 @@
             <tr>
               <td>@item.OperationType</td>
               <td>@item.SummaryLabel</td>
-              <td><span class="badge @(item.State == "conflict" ? "badge-danger" : "badge-warn")">@item.State</span></td>
+              <td><span class="badge @(item.State is "conflict" or "recovery_required" ? "badge-danger" : "badge-warn")">@(item.State == "conflict" && item.ConflictReviewed ? "conflict (reviewed)" : item.State)</span></td>
               <td>@(item.ConflictDetail ?? "Awaiting verified ES256 receipt") @(item.ServerRowVersion is null ? "" : $"(v{item.ServerRowVersion})")</td>
               <td>
-                @if (item.State == "conflict")
+                @if (item.State == "conflict" && !item.ConflictReviewed)
                 {
                   <button type="button" class="btn btn-secondary" @onclick="() => ReviewConflictAsync(item.OperationId)">Mark Reviewed</button>
                 }

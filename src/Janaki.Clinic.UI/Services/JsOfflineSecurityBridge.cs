@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 
@@ -99,19 +100,20 @@ public sealed class JsOfflineWorkspaceStore(IJSRuntime jsRuntime) : IClinicOffli
         SyncOperationEnvelopeInput input, string summaryLabel, CancellationToken cancellationToken)
     {
         var mod = await GetModuleAsync(cancellationToken);
-        var opts = new JsEnqueueArgs(input.OperationId.ToString("D"), input.AuthorAccountId.ToString("D"), input.DeviceId, input.OperationType, input.ResourceId.ToString("D"), input.ExpectedRowVersion, summaryLabel, input.Payload, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var versionText = input.ExpectedRowVersion.ToString(CultureInfo.InvariantCulture);
+        var opts = new JsEnqueueArgs(input.OperationId.ToString("D"), input.AuthorAccountId.ToString("D"), input.DeviceId, input.OperationType, input.ResourceId.ToString("D"), versionText, summaryLabel, input.Payload, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         var res = await mod.InvokeAsync<JsOpResult>("enqueueDurableOperation", cancellationToken, opts);
         return new UiActionFeedback(res.Ok, res.Ok ? "Encrypted offline operation queued." : $"Offline enqueue rejected ({res.Reason}).");
     }
 
     private sealed record JsBootstrapArgs(string AccountId, string DeviceId, IReadOnlyList<string> Roles, string Passphrase, long ServerLastOnlineAuthUtcMs, long NowUtcMs, object? OfflineCopyPayload);
 
-    private sealed record JsEnqueueArgs(string OperationId, string AuthorAccountId, string DeviceId, string OperationType, string ResourceId, long ExpectedRowVersion, string SummaryLabel, object Payload, long NowUtcMs);
+    private sealed record JsEnqueueArgs(string OperationId, string AuthorAccountId, string DeviceId, string OperationType, string ResourceId, string ExpectedRowVersion, string SummaryLabel, object Payload, long NowUtcMs);
 
     public async Task<IReadOnlyList<DurableOutboxEntryMetadata>> ListDurableOperationsAsync(CancellationToken cancellationToken)
     {
         var mod = await GetModuleAsync(cancellationToken);
-        return await mod.InvokeAsync<DurableOutboxEntryMetadata[]>("listDurableOperations", cancellationToken) ?? [];
+        return await mod.InvokeAsync<DurableOutboxEntryMetadata[]>("listDurableOperations", cancellationToken, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) ?? [];
     }
 
     public async Task<DecryptedDurableOperationResult> DecryptDurableOperationAsync(Guid operationId, CancellationToken cancellationToken)
@@ -139,7 +141,7 @@ public sealed class JsOfflineWorkspaceStore(IJSRuntime jsRuntime) : IClinicOffli
     public async Task<bool> MarkConflictReviewedAsync(Guid operationId, CancellationToken cancellationToken)
     {
         var mod = await GetModuleAsync(cancellationToken);
-        return await mod.InvokeAsync<bool>("markDurableConflictReviewed", cancellationToken, operationId.ToString("D"));
+        return await mod.InvokeAsync<bool>("markDurableConflictReviewed", cancellationToken, operationId.ToString("D"), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
     }
 
     public async Task<OfflineWorkspaceSecurityState> GetSecurityStateAsync(CancellationToken cancellationToken)
