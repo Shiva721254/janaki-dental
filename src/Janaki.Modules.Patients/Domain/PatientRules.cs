@@ -51,7 +51,7 @@ internal static partial class PatientRules
 
     private static string NormalizeNotes(string? raw)
     {
-        var notes = (raw ?? string.Empty).Trim();
+        var notes = (raw ?? string.Empty).Trim().Normalize(NormalizationForm.FormC);
         if (notes.Length > 500 || notes.Any(char.IsControl)) throw new ArgumentException("invalid_non_clinical_notes");
         return notes;
     }

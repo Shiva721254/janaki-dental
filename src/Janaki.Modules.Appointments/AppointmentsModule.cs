@@ -39,7 +39,9 @@ public static class AppointmentsModuleExtensions
     public static IServiceCollection AddAppointmentsModule(this IServiceCollection services)
     {
         services.AddScoped<IPatientAssignmentPort, PatientAssignmentService>();
-        services.AddScoped<IAppointmentManagementPort, AppointmentManagementService>();
+        services.AddScoped<AppointmentManagementService>();
+        services.AddScoped<IAppointmentManagementPort>(sp => sp.GetRequiredService<AppointmentManagementService>());
+        services.AddScoped<ISyncMutationParticipant>(sp => sp.GetRequiredService<AppointmentManagementService>());
         services.AddScoped<IAppointmentsStatusRepository, AppointmentsStatusRepository>();
         services.AddScoped<IAppointmentsStatusService, AppointmentsStatusService>();
         services.AddScoped<IModuleDescriptor>(sp => sp.GetRequiredService<IAppointmentsStatusService>());

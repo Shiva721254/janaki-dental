@@ -19,7 +19,7 @@ internal sealed class PostgresSyncOperationLogStore(PostgresClinicTransactionSco
     public async Task<SyncReplayResult> ReadForReplayAsync(SyncOperationBinding binding, CancellationToken ct)
     {
         Validate(binding);
-        await AcquireLockAsync(binding.OperationId, ct);
+        await AcquireOperationLockAsync(binding.OperationId, ct);
         await using var cmd = scope.CreateRequiredCommand(ReadSql);
         cmd.Parameters.AddWithValue("id", binding.OperationId);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
@@ -29,15 +29,16 @@ internal sealed class PostgresSyncOperationLogStore(PostgresClinicTransactionSco
     public async Task AppendAsync(SyncOperationLogEntry entry, CancellationToken ct)
     {
         Validate(entry.Binding);
-        await AcquireLockAsync(entry.Binding.OperationId, ct);
+        await AcquireOperationLockAsync(entry.Binding.OperationId, ct);
         await using var cmd = scope.CreateRequiredCommand(InsertSql);
         AddParameters(cmd, entry);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    private async Task AcquireLockAsync(Guid id, CancellationToken ct)
+    public async Task AcquireOperationLockAsync(Guid id, CancellationToken ct)
     {
         // The one-bigint lock namespace is disjoint from the appointment two-int lock.
+        if (id == Guid.Empty) throw new ArgumentException("Invalid synchronization operation ID.");
         await using var cmd = scope.CreateRequiredCommand(LockSql);
         cmd.Parameters.AddWithValue("id", id);
         await cmd.ExecuteNonQueryAsync(ct);
@@ -72,6 +73,9 @@ internal sealed class PostgresSyncOperationLogStore(PostgresClinicTransactionSco
 
 internal sealed class UnavailableSyncOperationLogStore : ISyncOperationLogStore
 {
+    public Task AcquireOperationLockAsync(Guid operationId, CancellationToken ct) =>
+        Task.FromException(new InvalidOperationException("Synchronization persistence requires PostgreSQL."));
+
     public Task<SyncReplayResult> ReadForReplayAsync(SyncOperationBinding binding, CancellationToken ct) =>
         Task.FromException<SyncReplayResult>(new InvalidOperationException("Synchronization persistence requires PostgreSQL."));
 

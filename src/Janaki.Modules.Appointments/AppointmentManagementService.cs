@@ -3,14 +3,14 @@ using Janaki.Modules.Appointments.Domain;
 
 namespace Janaki.Modules.Appointments;
 
-internal sealed class AppointmentManagementService(
+internal sealed partial class AppointmentManagementService(
     IAppointmentRepository repository,
     IPatientSummaryPort patients,
     ITreatmentCataloguePort catalogue,
     IStaffAccountManagementPort staff,
     IActivityAuditPort audit,
     IClinicClock clock,
-    IClinicTransactionScope transaction) : IAppointmentManagementPort
+    IClinicTransactionScope transaction) : IAppointmentManagementPort, ISyncMutationParticipant
 {
     public async Task<AppointmentDto?> GetAsync(Guid actorAccountId, Guid appointmentId, CancellationToken ct)
     {

@@ -6,6 +6,7 @@ using Janaki.Infrastructure.Time;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace Janaki.Infrastructure;
@@ -23,6 +24,9 @@ public static class InfrastructureExtensions
         ConfigureDataProtection(services, dataProtectionKeysDirectory);
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
         services.AddSingleton<IClinicClock, SystemClinicClock>();
+        services.AddSingleton<ICanonicalSyncFingerprint, CanonicalSyncFingerprint>();
+        services.TryAddScoped<ISyncReceiptKeyProvider, UnavailableSyncReceiptKeyProvider>();
+        services.AddScoped<ISyncReceiptSigner, SyncReceiptSigner>();
         RegisterStores(services, clinicConnectionString, allowInMemoryFallback);
         return services;
     }

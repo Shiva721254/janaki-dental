@@ -3,13 +3,13 @@ using Janaki.Modules.Patients.Domain;
 
 namespace Janaki.Modules.Patients;
 
-internal sealed class PatientManagementService(
+internal sealed partial class PatientManagementService(
     IPatientRepository repository,
     IPatientAssignmentPort assignments,
     IStaffAccountManagementPort staff,
     IActivityAuditPort audit,
     IClinicClock clock,
-    IClinicTransactionScope transaction) : IPatientManagementPort, IPatientSummaryPort
+    IClinicTransactionScope transaction) : IPatientManagementPort, IPatientSummaryPort, ISyncMutationParticipant
 {
     private const int SearchLimit = 50;
 

@@ -155,7 +155,7 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests : IAsyncLifet
     private static AppointmentRecord Sample() => new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null,
         1, Start, Start.AddMinutes(30), AppointmentStatus.Scheduled, 1);
 
-    private ServiceProvider BuildProvider(bool failAppointmentAudit = false)
+    private ServiceProvider BuildProvider(bool failAppointmentAudit = false, ISyncReceiptKeyProvider? keyProvider = null)
     {
         var services = new ServiceCollection();
         services.AddJanakiInfrastructure(RuntimeConnectionString());
@@ -164,6 +164,7 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests : IAsyncLifet
         services.AddCatalogueModule();
         services.AddAppointmentsModule();
         if (failAppointmentAudit) services.AddScoped<IActivityAuditPort, FailingAppointmentAudit>();
+        if (keyProvider is not null) services.AddSingleton(keyProvider);
         return services.BuildServiceProvider();
     }
 

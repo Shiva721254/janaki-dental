@@ -41,6 +41,7 @@ public static class PatientsModuleExtensions
         services.AddScoped<PatientManagementService>();
         services.AddScoped<IPatientManagementPort>(sp => sp.GetRequiredService<PatientManagementService>());
         services.AddScoped<IPatientSummaryPort>(sp => sp.GetRequiredService<PatientManagementService>());
+        services.AddScoped<ISyncMutationParticipant>(sp => sp.GetRequiredService<PatientManagementService>());
         services.AddScoped<IPatientsStatusRepository, PatientsStatusRepository>();
         services.AddScoped<IPatientsStatusService, PatientsStatusService>();
         services.AddScoped<IModuleDescriptor>(sp => sp.GetRequiredService<IPatientsStatusService>());

@@ -20,6 +20,8 @@ public sealed record SyncReplayResult(SyncReplayStatus Status, SignedSyncReceipt
 // Server-internal persistence boundary. Call only after live authorization, inside one clinic transaction.
 public interface ISyncOperationLogStore
 {
+    Task AcquireOperationLockAsync(Guid operationId, CancellationToken cancellationToken);
+
     // Acquires a transaction-duration lock for the operation ID, including when no row exists.
     Task<SyncReplayResult> ReadForReplayAsync(SyncOperationBinding binding, CancellationToken cancellationToken);
 

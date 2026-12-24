@@ -60,5 +60,6 @@ public static class AccessModuleExtensions
         services.AddScoped<IAccessAuthenticationPort, AccessAuthenticationService>();
         services.AddScoped<IStaffAccountManagementPort, StaffAccountManagementService>();
         services.AddScoped<IDeviceRegistryPort, DeviceRegistryService>();
+        services.AddScoped<ISyncOperationService, SyncOperationService>();
     }
 }
