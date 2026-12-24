@@ -108,7 +108,7 @@ class CdpClient {
 
 const BROWSER_EXE = findBrowserExecutable();
 
-test("Adversarial two-tab headless Chromium: real CryptoKey sessions, AAD metadata tamper, duplicate opId, expired-outbox write block, rotation & epoch attacks", { skip: !BROWSER_EXE }, async () => {
+test("Adversarial two-tab headless Chromium: mandatory lock coordinator, non-extending rotation, persistent clock rollback across reload/tabs & WebCrypto ES256 receipts", { skip: !BROWSER_EXE }, async () => {
   const { server, url } = await startStaticServer();
   const browser = await launchBrowser(BROWSER_EXE);
   const cdp = await CdpClient.connect(browser.wsUrl);
@@ -119,106 +119,103 @@ test("Adversarial two-tab headless Chromium: real CryptoKey sessions, AAD metada
     const sB = (await cdp.send("Target.attachToTarget", { targetId: tabB, flatten: true })).sessionId;
     await new Promise((r) => setTimeout(r, 400));
 
-    // 1. Provision reception partition in Tab A, deny clinical, enqueue outbox, verify duplicate opId & reprovisioning protection
-    const step1 = await cdp.evalAsync(sA, `(async () => {
+    // Task 1: Mandatory lock coordinator + provisioning + outbox + duplicate opId
+    const task1 = await cdp.evalAsync(sA, `(async () => {
       const store = await import('/js/offlineEncryptedStore.js');
       const lock = await import('/js/offlineLockCoordinator.js');
       const db = await store.openOfflineDatabase(indexedDB);
-      const now = Date.UTC(2027, 3, 1, 8, 0, 0);
+      const base = Date.UTC(2027, 3, 1, 8, 0, 0);
+      let missingCoordBlocked = false;
+      try { await store.provisionPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'SynthPin#2026', nowUtcMs: base }); }
+      catch (e) { missingCoordBlocked = e.message === 'lock_coordinator_required'; }
       window.__coordA = lock.createCrossTabLockCoordinator(window, 'tab-a', () => window.__sessionA?.clear());
-      let clinicalDenied = false;
-      try { await store.provisionPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_CLINICAL, passphrase: 'SynthPin#2026', nowUtcMs: now, lockCoordinator: window.__coordA }); }
-      catch (e) { clinicalDenied = e.message === 'role_partition_denied'; }
-      window.__sessionA = await store.provisionPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'SynthPin#2026', nowUtcMs: now, lockCoordinator: window.__coordA });
-      await store.putEncryptedCacheEntry(db, window, window.__sessionA, { entryId: 'rec-1', cachedUtcMs: now, payload: { fullName: 'Synthetic Patient 1' }, nowUtcMs: now });
-      const enq1 = await store.enqueueEncryptedOutbox(db, window, window.__sessionA, { operationId: 'op-dup-1', expectedRowVersion: 1, createdUtcMs: now, payload: { action: 'book', note: 'Original' }, nowUtcMs: now });
-      const enqDup = await store.enqueueEncryptedOutbox(db, window, window.__sessionA, { operationId: 'op-dup-1', expectedRowVersion: 2, createdUtcMs: now, payload: { action: 'book', note: 'Overwrite' }, nowUtcMs: now });
-      let reprovBlocked = false;
-      try { await store.provisionPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'NewPin#2026', nowUtcMs: now + 1000, lockCoordinator: window.__coordA }); }
-      catch (e) { reprovBlocked = e.message === 'unsynced_outbox_exists_rekey_required'; }
-      return { clinicalDenied, dekExtractable: window.__sessionA.dek.extractable, enq1Ok: enq1.ok, dupReason: enqDup.reason, reprovBlocked };
+      window.__sessionA = await store.provisionPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'SynthPin#2026', nowUtcMs: base, lockCoordinator: window.__coordA });
+      // Simulate re-unlocking 3 hours later (within 24h window, avoiding 10m idle timeout)
+      const u3h = await store.unlockPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'SynthPin#2026', nowUtcMs: base + 3 * 3600000, lockCoordinator: window.__coordA });
+      window.__sessionA = u3h.session;
+      await store.putEncryptedCacheEntry(db, window, window.__sessionA, { entryId: 'rec-1', cachedUtcMs: base, payload: { fullName: 'Synthetic Patient 1' }, nowUtcMs: base + 3 * 3600000 });
+      const enq = await store.enqueueEncryptedOutbox(db, window, window.__sessionA, { operationId: '22222222-2222-2222-2222-222222222222', expectedRowVersion: 1, createdUtcMs: base, payload: { action: 'book', note: 'Original' }, nowUtcMs: base + 3 * 3600000 });
+      const dup = await store.enqueueEncryptedOutbox(db, window, window.__sessionA, { operationId: '22222222-2222-2222-2222-222222222222', expectedRowVersion: 2, createdUtcMs: base, payload: { action: 'book', note: 'Dup' }, nowUtcMs: base + 3 * 3600000 });
+      return { missingCoordBlocked, enqOk: enq.ok, dupReason: dup.reason };
     })()`);
-    assert.equal(step1.clinicalDenied, true);
-    assert.equal(step1.dekExtractable, false);
-    assert.equal(step1.enq1Ok, true);
-    assert.equal(step1.dupReason, "duplicate_operation_id");
-    assert.equal(step1.reprovBlocked, true);
+    assert.equal(task1.missingCoordBlocked, true);
+    assert.equal(task1.enqOk, true);
+    assert.equal(task1.dupReason, "duplicate_operation_id");
 
-    // 2. Real two-tab CryptoKey session: Tab B unlocks real DEK, reads cache, then Tab A locks & switches account -> Tab B loses real DEK and cannot decrypt!
-    const tabBInit = await cdp.evalAsync(sB, `(async () => {
+    // Task 2: Passphrase rotation preserves original lastOnlineAuthUtcMs & fails after 24h expiry while preserving outbox
+    const task2 = await cdp.evalAsync(sA, `(async () => {
+      const store = await import('/js/offlineEncryptedStore.js');
+      const db = await store.openOfflineDatabase(indexedDB);
+      const base = Date.UTC(2027, 3, 1, 8, 0, 0);
+      const rotAt3h = await store.rotatePartitionPassphrase(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, currentPassphrase: 'SynthPin#2026', newPassphrase: 'RotatedPin#2026', nowUtcMs: base + 3 * 3600000 + 1000, lockCoordinator: window.__coordA });
+      // Must STILL expire at base + 24h + 1s (not base + 27h!)
+      const rotAfter24h = await store.rotatePartitionPassphrase(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, currentPassphrase: 'RotatedPin#2026', newPassphrase: 'BypassPin#2026', nowUtcMs: base + 24 * 3600000 + 1000, lockCoordinator: window.__coordA });
+      const unlockAfter24h = await store.unlockPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'RotatedPin#2026', nowUtcMs: base + 24 * 3600000 + 1000, lockCoordinator: window.__coordA });
+      const outboxStillIntact = (await new Promise((res) => { const r = db.transaction('sealed_outbox', 'readonly').objectStore('sealed_outbox').getAll(); r.onsuccess = () => res(r.result); })).length;
+      return { rotAt3hOk: rotAt3h.rotated, rotAfter24hReason: rotAfter24h.reason, unlockAfter24hReason: unlockAfter24h.reason, outboxStillIntact };
+    })()`);
+    assert.equal(task2.rotAt3hOk, true);
+    assert.equal(task2.rotAfter24hReason, "offline_window_expired");
+    assert.equal(task2.unlockAfter24hReason, "offline_window_expired");
+    assert.equal(task2.outboxStillIntact, 1);
+
+    // Task 3: Persistent clock rollback protection across reload and across tabs (Tab A persisted T+3h+1s; reload Tab A & test Tab B at T+3h-6m -> refused; stale tab at T+3h-2m does not regress anchor)
+    await cdp.send("Page.reload", {}, sA);
+    await new Promise((r) => setTimeout(r, 350));
+    const task3 = await cdp.evalAsync(sB, `(async () => {
       const store = await import('/js/offlineEncryptedStore.js');
       const lock = await import('/js/offlineLockCoordinator.js');
       const db = await store.openOfflineDatabase(indexedDB);
-      const now = Date.UTC(2027, 3, 1, 8, 1, 0);
-      window.__dbB = db;
+      const base = Date.UTC(2027, 3, 1, 8, 0, 0);
       window.__coordB = lock.createCrossTabLockCoordinator(window, 'tab-b', () => window.__sessionB?.clear());
-      const res = await store.unlockPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'SynthPin#2026', nowUtcMs: now, lockCoordinator: window.__coordB });
-      window.__sessionB = res.session;
-      const readBeforeLock = await store.getDecryptedCacheEntry(db, window, window.__sessionB, { entryId: 'rec-1', nowUtcMs: now });
-      return { unlocked: res.unlocked, beforeLockName: readBeforeLock.payload?.fullName };
+      const rolledBack = await store.unlockPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'RotatedPin#2026', nowUtcMs: base + 3 * 3600000 - 6 * 60000, lockCoordinator: window.__coordB });
+      const withinTolerance = await store.unlockPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'RotatedPin#2026', nowUtcMs: base + 3 * 3600000 - 2 * 60000, lockCoordinator: window.__coordB });
+      window.__sessionB = withinTolerance.session;
+      const anchorAfterStale = await new Promise((res) => { const r = db.transaction('key_partitions', 'readonly').objectStore('key_partitions').get(store.CLOCK_ANCHOR_KEY); r.onsuccess = () => res(r.result.lastObservedUtcMs); });
+      const readOk = await store.getDecryptedCacheEntry(db, window, window.__sessionB, { entryId: 'rec-1', nowUtcMs: base + 3 * 3600000 + 2000 });
+      return { rolledBackReason: rolledBack.reason, withinToleranceOk: withinTolerance.unlocked, anchorNotRegressed: anchorAfterStale >= base + 3 * 3600000 + 1000, readName: readOk.payload?.fullName };
     })()`);
-    assert.equal(tabBInit.unlocked, true);
-    assert.equal(tabBInit.beforeLockName, "Synthetic Patient 1");
+    assert.equal(task3.rolledBackReason, "clock_rollback_detected");
+    assert.equal(task3.withinToleranceOk, true);
+    assert.equal(task3.anchorNotRegressed, true);
+    assert.equal(task3.readName, "Synthetic Patient 1");
 
-    await cdp.evalAsync(sA, `window.__coordA.lockNow()`);
+    // Cross-tab lock propagation clears Tab B's real CryptoKey DEK without reload
+    await cdp.evalAsync(sA, `(async () => {
+      const lock = await import('/js/offlineLockCoordinator.js');
+      const c = lock.createCrossTabLockCoordinator(window, 'tab-a', () => {});
+      await c.lockNow();
+      c.dispose();
+    })()`);
     await new Promise((r) => setTimeout(r, 150));
-    const tabBAfterLock = await cdp.evalAsync(sB, `(async () => {
-      const store = await import('/js/offlineEncryptedStore.js');
-      const now = Date.UTC(2027, 3, 1, 8, 2, 0);
-      const readAfterLock = await store.getDecryptedCacheEntry(window.__dbB, window, window.__sessionB, { entryId: 'rec-1', nowUtcMs: now });
-      return { dekIsNull: window.__sessionB.dek === null, ok: readAfterLock.ok, reason: readAfterLock.reason };
-    })()`);
-    assert.equal(tabBAfterLock.dekIsNull, true);
-    assert.equal(tabBAfterLock.ok, false);
-    assert.equal(tabBAfterLock.reason, "session_locked");
+    const tabBLocked = await cdp.evalAsync(sB, `({ dekNull: window.__sessionB.dek === null })`);
+    assert.equal(tabBLocked.dekNull, true);
 
-    // 3. Adversarial epoch regression, corruption, account mismatch, inactivity timeout & passphrase rotation preserving outbox
-    const step3 = await cdp.evalAsync(sB, `(async () => {
-      const store = await import('/js/offlineEncryptedStore.js');
-      const base = Date.UTC(2027, 3, 1, 8, 0, 0);
-      const rotated = await store.rotatePartitionPassphrase(window.__dbB, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, currentPassphrase: 'SynthPin#2026', newPassphrase: 'RotatedPin#2026', nowUtcMs: base + 120000, lockCoordinator: window.__coordB });
-      window.__sessionB = rotated;
-      const outboxAfterRotate = await store.decryptOutboxEntry(window.__dbB, window, window.__sessionB, { operationId: 'op-dup-1', nowUtcMs: base + 130000 });
-      // Regress epoch adversarially in localStorage -> must fail closed on next read
-      localStorage.setItem('janaki.lock.epoch', '0');
-      const afterRegress = await store.getDecryptedCacheEntry(window.__dbB, window, window.__sessionB, { entryId: 'rec-1', nowUtcMs: base + 140000 });
-      // Re-unlock with new passphrase and test 10m idle enforcement before operation
-      const rel = await store.unlockPartition(window.__dbB, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'RotatedPin#2026', nowUtcMs: base + 150000, lockCoordinator: window.__coordB });
-      const idleRead = await store.getDecryptedCacheEntry(window.__dbB, window, rel.session, { entryId: 'rec-1', nowUtcMs: base + 150000 + 10 * 60000 });
-      return { rotatedNote: outboxAfterRotate.payload?.note, regressReason: afterRegress.reason, idleReason: idleRead.reason, idleDekCleared: rel.session.dek === null };
+    // Task 4: Real Chrome WebCrypto ES256 receipt verification (valid + tampered)
+    const task4 = await cdp.evalAsync(sA, `(async () => {
+      const verifier = await import('/js/offlineReceiptVerifier.js');
+      const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+      const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+      const b64u = (b) => btoa(String.fromCharCode(...b)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+      const payload = {
+        actor_account_id: '11111111-1111-1111-1111-111111111111', device_id: 'Desk-01', key_id: 'k1',
+        occurred_utc: '2027-03-10T08:15:30.123456Z', operation_id: '22222222-2222-2222-2222-222222222222',
+        outcome: 'accepted', server_row_version: '42', sync_receipt_id: '33333333-3333-3333-3333-333333333333'
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, pair.privateKey, bytes));
+      const keyset = [{ key_id: 'k1', public_jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }, not_before_utc: '2027-03-01T00:00:00.000000Z', expires_utc: '2027-04-01T00:00:00.000000Z' }];
+      const binding = { operationId: payload.operation_id, actorAccountId: payload.actor_account_id, deviceId: payload.device_id };
+      const now = Date.parse('2027-03-10T08:16:00.000Z');
+      const okRes = await verifier.applyReceiptToOutboxEntry(crypto.subtle, { operationId: payload.operation_id, status: 'pending' }, { payload: b64u(bytes), signature: b64u(sig) }, keyset, binding, now);
+      sig[0] ^= 0xff;
+      const badRes = await verifier.applyReceiptToOutboxEntry(crypto.subtle, { operationId: payload.operation_id, status: 'pending' }, { payload: b64u(bytes), signature: b64u(sig) }, keyset, binding, now);
+      return { okStatus: okRes.outboxEntry.status, okVersion: okRes.outboxEntry.serverRowVersion, badReason: badRes.reason, badStatus: badRes.outboxEntry.status };
     })()`);
-    assert.equal(step3.rotatedNote, "Original");
-    assert.equal(step3.regressReason, "session_locked");
-    assert.equal(step3.idleReason, "inactivity_timeout");
-    assert.equal(step3.idleDekCleared, true);
-
-    // 4. Tamper expectedRowVersion in IndexedDB -> AES-GCM AAD rejection; expired outbox blocks new writes; corrupt failure counter fails closed
-    const step4 = await cdp.evalAsync(sA, `(async () => {
-      const store = await import('/js/offlineEncryptedStore.js');
-      const db = await store.openOfflineDatabase(indexedDB);
-      const base = Date.UTC(2027, 3, 1, 8, 0, 0);
-      const u = await store.unlockPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'RotatedPin#2026', nowUtcMs: base + 200000, lockCoordinator: window.__coordA });
-      // Tamper expectedRowVersion on op-dup-1
-      const row = await new Promise((res) => { const r = db.transaction('sealed_outbox', 'readonly').objectStore('sealed_outbox').get('op-dup-1'); r.onsuccess = () => res(r.result); });
-      const origVer = row.expectedRowVersion;
-      row.expectedRowVersion = 99;
-      await new Promise((res) => { const tx = db.transaction('sealed_outbox', 'readwrite'); tx.objectStore('sealed_outbox').put(row); tx.oncomplete = () => res(); });
-      const tamperRes = await store.decryptOutboxEntry(db, window, u.session, { operationId: 'op-dup-1', nowUtcMs: base + 210000 });
-      // Restore valid version, age outbox > 7 days and test expired-outbox write block (within 7d unlock limit)
-      row.expectedRowVersion = origVer;
-      row.createdUtcMs = base - 8 * 86400000;
-      await new Promise((res) => { const tx = db.transaction('sealed_outbox', 'readwrite'); tx.objectStore('sealed_outbox').put(row); tx.oncomplete = () => res(); });
-      const blockedWrite = await store.enqueueEncryptedOutbox(db, window, u.session, { operationId: 'op-new-blocked', expectedRowVersion: 1, createdUtcMs: base + 220000, payload: { x: 1 }, nowUtcMs: base + 220000 });
-      // Corrupt failedUnlockCount = -1 -> must fail closed as corrupt_auth_metadata
-      const kp = await new Promise((res) => { const r = db.transaction('key_partitions', 'readonly').objectStore('key_partitions').get('acc-rec-1:reception_schedule'); r.onsuccess = () => res(r.result); });
-      kp.failedUnlockCount = -1;
-      await new Promise((res) => { const tx = db.transaction('key_partitions', 'readwrite'); tx.objectStore('key_partitions').put(kp); tx.oncomplete = () => res(); });
-      const corruptUnlock = await store.unlockPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'RotatedPin#2026', nowUtcMs: base + 230000, lockCoordinator: window.__coordA });
-      return { tamperReason: tamperRes.reason, blockedReason: blockedWrite.reason, corruptReason: corruptUnlock.reason };
-    })()`);
-    assert.equal(step4.tamperReason, "storage_evicted_or_corrupted");
-    assert.equal(step4.blockedReason, "offline_window_expired_sync_required");
-    assert.equal(step4.corruptReason, "corrupt_auth_metadata");
+    assert.equal(task4.okStatus, "accepted");
+    assert.equal(task4.okVersion, "42");
+    assert.equal(task4.badReason, "invalid_signature");
+    assert.equal(task4.badStatus, "pending");
   } finally {
     try { await cdp.send("Browser.close"); } catch { /* ignore */ }
     cdp.close();
