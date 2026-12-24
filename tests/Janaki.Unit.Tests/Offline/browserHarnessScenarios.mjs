@@ -158,3 +158,53 @@ export async function runIndependentAnchorReview(baseUtc) {
   coord.dispose();
   return { exactExpiry: expiry.reason, missingMfa, missingDevice };
 }
+
+const DAY_MS = 86400000;
+const RETENTION_OPERATION_ID = "55555555-5555-5555-5555-555555555555";
+const RETENTION_SENTINEL = "Synthetic retention patient sentinel";
+
+async function seedRetentionData(db, opts, baseUtc) {
+  const session = await store.provisionPartition(db, window, opts);
+  const cached = await store.putEncryptedCacheEntry(db, window, session, { entryId: "retention-old", cachedUtcMs: baseUtc, nowUtcMs: baseUtc, payload: { name: RETENTION_SENTINEL } });
+  const queued = await store.enqueueEncryptedOutbox(db, window, session, { operationId: RETENTION_OPERATION_ID, expectedRowVersion: 1, createdUtcMs: baseUtc, nowUtcMs: baseUtc, payload: { name: RETENTION_SENTINEL } });
+  const freshUtc = baseUtc + 3600000;
+  const fresh = await store.unlockPartition(db, window, { ...opts, nowUtcMs: freshUtc });
+  const recent = await store.putEncryptedCacheEntry(db, window, fresh.session, { entryId: "retention-fresh", cachedUtcMs: freshUtc, nowUtcMs: freshUtc, payload: { name: RETENTION_SENTINEL } });
+  return cached.ok && queued.ok && recent.ok;
+}
+
+async function inspectRetentionStorage(db) {
+  const cache = await readAllStore(db, "read_cache");
+  const outbox = await readAllStore(db, "sealed_outbox");
+  return { plaintextAbsent: !JSON.stringify({ cache, outbox }).includes(RETENTION_SENTINEL), encrypted: [...cache, ...outbox].every((r) => Boolean(r.ciphertextB64 && r.ivB64)), cacheCount: cache.length, outboxCount: outbox.length };
+}
+
+async function probeInvalidCacheWrites(db, session, nowUtcMs) {
+  const old = await store.putEncryptedCacheEntry(db, window, session, { entryId: "retention-reinsert", cachedUtcMs: nowUtcMs - 7 * DAY_MS - 1, nowUtcMs, payload: {} });
+  const future = await store.putEncryptedCacheEntry(db, window, session, { entryId: "retention-future", cachedUtcMs: nowUtcMs + 6 * 60000, nowUtcMs, payload: {} });
+  const invalid = await store.putEncryptedCacheEntry(db, window, session, { entryId: "retention-invalid", cachedUtcMs: NaN, nowUtcMs, payload: {} });
+  return [old.reason, future.reason, invalid.reason];
+}
+
+async function checkRetentionAfterReauth(db, opts, nowUtcMs) {
+  const reauth = await store.rehydrateOnlineAuth(db, window, { ...opts, serverLastOnlineAuthUtcMs: nowUtcMs, nowUtcMs });
+  const expiredRead = await store.getDecryptedCacheEntry(db, window, reauth.session, { entryId: "retention-old", nowUtcMs });
+  const sweep = await store.runRetentionSweep(db, window, nowUtcMs);
+  const recentRead = await store.getDecryptedCacheEntry(db, window, reauth.session, { entryId: "retention-fresh", nowUtcMs });
+  const pending = await store.decryptOutboxEntry(db, window, reauth.session, { operationId: RETENTION_OPERATION_ID, nowUtcMs });
+  const next = await store.enqueueEncryptedOutbox(db, window, reauth.session, { operationId: "66666666-6666-6666-6666-666666666666", expectedRowVersion: 1, createdUtcMs: nowUtcMs, nowUtcMs, payload: {} });
+  const invalidWrites = await probeInvalidCacheWrites(db, reauth.session, nowUtcMs);
+  return { expiredReadBlocked: !expiredRead.ok, expiredReadReason: expiredRead.reason ?? "plaintext_returned", sweep, recentReadOk: recentRead.ok, pendingRecovered: pending.ok && pending.status === "pending" && pending.payload?.name === RETENTION_SENTINEL && pending.deviceId === opts.deviceId, newWriteReason: next.reason, invalidWrites };
+}
+
+export async function runIndependentRetentionReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const coord = lock.createCrossTabLockCoordinator(window, "independent-retention-review", () => {});
+  const opts = reviewOptions(baseUtc, coord, "review-retention");
+  const seeded = await seedRetentionData(db, opts, baseUtc);
+  const before = await inspectRetentionStorage(db);
+  const result = await checkRetentionAfterReauth(db, opts, baseUtc + 7 * DAY_MS + 1);
+  const after = await inspectRetentionStorage(db);
+  coord.dispose();
+  return { seeded, before, result, after };
+}

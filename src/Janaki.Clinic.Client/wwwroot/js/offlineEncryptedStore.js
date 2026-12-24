@@ -355,15 +355,28 @@ async function verifyPartitionAndAdvanceClock(db, session, nowUtcMs, unlockWindo
   return null;
 }
 
+function validateReadCacheTimestamp(cachedUtcMs, nowUtcMs) {
+  if (!Number.isSafeInteger(cachedUtcMs) || cachedUtcMs <= 0 || cachedUtcMs > nowUtcMs + ROLLBACK_TOLERANCE_MS) {
+    return "invalid_cache_timestamp";
+  }
+  return nowUtcMs - cachedUtcMs > RETENTION_MS ? "cached_record_expired" : null;
+}
+
+async function persistEncryptedCacheEntry(db, env, session, { entryId, cachedUtcMs, payload }) {
+  const aad = `cache|${session.partition}|${session.accountId}|${entryId}|t${cachedUtcMs}`;
+  const enc = await encryptJsonPayload(env.crypto, session.dek, payload, aad);
+  const rec = { entryId, partition: session.partition, ownerAccountId: session.accountId, cachedUtcMs, ...enc };
+  await runIdbTx(db, ["read_cache"], "readwrite", (tx) => idbReq(tx.objectStore("read_cache").put(rec)));
+  return { ok: true };
+}
+
 export async function putEncryptedCacheEntry(db, env, session, { entryId, cachedUtcMs, payload, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
   return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
     const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs);
     if (err) return { ok: false, reason: err };
-    const aad = `cache|${session.partition}|${session.accountId}|${entryId}|t${cachedUtcMs}`;
-    const enc = await encryptJsonPayload(env.crypto, session.dek, payload, aad);
-    const rec = { entryId, partition: session.partition, ownerAccountId: session.accountId, cachedUtcMs, ...enc };
-    await runIdbTx(db, ["read_cache"], "readwrite", (tx) => idbReq(tx.objectStore("read_cache").put(rec)));
-    return { ok: true };
+    const cacheError = validateReadCacheTimestamp(cachedUtcMs, nowUtcMs);
+    if (cacheError) return { ok: false, reason: cacheError };
+    return await persistEncryptedCacheEntry(db, env, session, { entryId, cachedUtcMs, payload });
   });
 }
 
@@ -373,6 +386,8 @@ export async function getDecryptedCacheEntry(db, env, session, { entryId, nowUtc
     if (err) return { ok: false, reason: err };
     const rec = await runIdbTx(db, ["read_cache"], "readonly", (tx) => readOne(tx, "read_cache", entryId));
     if (!rec || rec.partition !== session.partition || rec.ownerAccountId !== session.accountId) return { ok: false, reason: "storage_evicted_or_missing" };
+    const cacheError = validateReadCacheTimestamp(rec.cachedUtcMs, nowUtcMs);
+    if (cacheError) return { ok: false, reason: cacheError };
     return await tryDecryptRecord(env.crypto.subtle, session.dek, rec, `cache|${rec.partition}|${rec.ownerAccountId}|${rec.entryId}|t${rec.cachedUtcMs}`);
   });
 }

@@ -260,3 +260,27 @@ test("Independent review: exact expiry, missing server MFA and missing device fa
   }
 });
 
+async function verifyIndependentRetention(cdp, sessionId) {
+  const { seeded, before, result, after } = await evalScenario(cdp, sessionId, "runIndependentRetentionReview");
+  console.log("Independent retention review:", JSON.stringify({ seeded, before, result, after }));
+  assert.equal(seeded, true);
+  assert.deepEqual(before, { plaintextAbsent: true, encrypted: true, cacheCount: 2, outboxCount: 1 });
+  assert.equal(result.expiredReadBlocked && result.expiredReadReason === "cached_record_expired", true);
+  assert.deepEqual(result.sweep, { purgedReadCacheCount: 1, preservedUnsyncedOutboxCount: 1, hasExpiredUnsyncedOutbox: true, newOfflineWritesBlocked: true, bannerMessage: "Sync Required - Offline Window Expired" });
+  assert.equal(result.recentReadOk && result.pendingRecovered, true);
+  assert.equal(result.newWriteReason, "offline_window_expired_sync_required");
+  assert.deepEqual(result.invalidWrites, ["cached_record_expired", "invalid_cache_timestamp", "invalid_cache_timestamp"]);
+  assert.deepEqual(after, { plaintextAbsent: true, encrypted: true, cacheCount: 1, outboxCount: 1 });
+}
+
+test("Independent retention: expired cache cannot be read even before sweep; sealed pending data survives and blocks new writes", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyIndependentRetention(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
