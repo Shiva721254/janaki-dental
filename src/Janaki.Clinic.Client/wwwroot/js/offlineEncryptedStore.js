@@ -19,7 +19,7 @@ export const DB_VERSION = 1;
 export const PARTITION_RECEPTION = "reception_schedule";
 export const PARTITION_CLINICAL = "clinical";
 export const CLOCK_ANCHOR_KEY = "__device_clock_anchor__";
-export const EXPIRED_OUTBOX_BANNER = "Sync Required — Offline Window Expired";
+export const EXPIRED_OUTBOX_BANNER = "Sync Required - Offline Window Expired";
 
 const HOUR_MS = 3600 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -121,17 +121,19 @@ function clearSessionMemory(session) {
 }
 
 function resolveServerAuthTimestamp(serverLastOnlineAuthUtcMs, nowUtcMs) {
-  const authUtcMs = serverLastOnlineAuthUtcMs ?? nowUtcMs;
-  if (!Number.isSafeInteger(authUtcMs) || authUtcMs <= 0 || authUtcMs > nowUtcMs + ROLLBACK_TOLERANCE_MS) {
+  const authUtcMs = serverLastOnlineAuthUtcMs;
+  if (!Number.isSafeInteger(nowUtcMs) || nowUtcMs <= 0 || !Number.isSafeInteger(authUtcMs) || authUtcMs <= 0 || authUtcMs > nowUtcMs + ROLLBACK_TOLERANCE_MS) {
     throw new Error("invalid_server_auth_timestamp");
   }
+  if (nowUtcMs - authUtcMs >= DEFAULT_UNLOCK_MS) throw new Error("offline_window_expired");
   return authUtcMs;
 }
 
 export async function provisionPartition(db, env, opts) {
-  const { accountId, deviceId = "registered-device", roles, partition, passphrase, serverLastOnlineAuthUtcMs, nowUtcMs, lockCoordinator, iterations = MIN_PBKDF2_ITERATIONS } = opts;
+  const { accountId, deviceId, roles, partition, passphrase, serverLastOnlineAuthUtcMs, nowUtcMs, lockCoordinator, iterations = MIN_PBKDF2_ITERATIONS } = opts;
   assertRoleAllowsPartition(roles, partition);
   assertValidLockCoordinator(lockCoordinator);
+  if (typeof deviceId !== "string" || deviceId.length === 0) throw new Error("device_id_required");
   const authUtcMs = resolveServerAuthTimestamp(serverLastOnlineAuthUtcMs, nowUtcMs);
   return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, () =>
     executeProvision(db, env, { accountId, deviceId, roles, partition, passphrase, authUtcMs, nowUtcMs, lockCoordinator, iterations })
@@ -298,7 +300,7 @@ function evaluatePartitionPolicy(record, globalAnchor, nowUtcMs, limitMs) {
   if (!record.hasWrappedCredential || record.failedUnlockCount >= MAX_FAILED_UNLOCKS) return "local_unlock_locked_out";
   const anchorMs = Math.max(record.lastOnlineAuthUtcMs, record.lastObservedUtcMs, globalAnchor.lastObservedUtcMs);
   if (anchorMs - nowUtcMs > ROLLBACK_TOLERANCE_MS) return "clock_rollback_detected";
-  if (nowUtcMs - record.lastOnlineAuthUtcMs > limitMs) return "offline_window_expired";
+  if (nowUtcMs - record.lastOnlineAuthUtcMs >= limitMs) return "offline_window_expired";
   return null;
 }
 

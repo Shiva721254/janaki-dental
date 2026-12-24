@@ -132,3 +132,25 @@ export async function runReceiptsAndCorruptAnchorScenario(baseUtc) {
   coord.dispose();
   return { ...receiptRes, missingAnchorReason: missingAnchor.reason };
 }
+
+function reviewOptions(baseUtc, coordinator, accountId) {
+  return { accountId, deviceId: "Review-Device", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION,
+    passphrase: "SyntheticReview#1", serverLastOnlineAuthUtcMs: baseUtc, nowUtcMs: baseUtc, lockCoordinator: coordinator };
+}
+
+async function callReviewOperation(operation) {
+  try { const result = await operation(); return result.reason ?? "accepted"; }
+  catch (error) { return error.message; }
+}
+
+export async function runIndependentAnchorReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const coord = lock.createCrossTabLockCoordinator(window, "independent-review", () => {});
+  const opts = reviewOptions(baseUtc, coord, "review-anchor");
+  await store.provisionPartition(db, window, opts);
+  const expiry = await store.unlockPartition(db, window, { ...opts, nowUtcMs: baseUtc + 86400000 });
+  const missingMfa = await callReviewOperation(() => store.rehydrateOnlineAuth(db, window, { ...opts, serverLastOnlineAuthUtcMs: undefined, nowUtcMs: baseUtc + 90000000 }));
+  const missingDevice = await callReviewOperation(() => store.provisionPartition(db, window, { ...opts, accountId: "review-device", deviceId: undefined, nowUtcMs: baseUtc + 90000000, serverLastOnlineAuthUtcMs: baseUtc + 90000000 }));
+  coord.dispose();
+  return { exactExpiry: expiry.reason, missingMfa, missingDevice };
+}

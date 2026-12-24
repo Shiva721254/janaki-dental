@@ -182,3 +182,21 @@ test("Adversarial two-tab headless Chromium: lock coordinator, non-extending rot
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function verifyIndependentAnchorBoundary(cdp, sessionId) {
+  const result = await evalScenario(cdp, sessionId, "runIndependentAnchorReview");
+  console.log("Independent anchor review:", JSON.stringify(result));
+  assert.deepEqual(result, { exactExpiry: "offline_window_expired", missingMfa: "invalid_server_auth_timestamp", missingDevice: "device_id_required" });
+}
+
+test("Independent review: exact expiry, missing server MFA and missing device fail closed", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer();
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyIndependentAnchorBoundary(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
