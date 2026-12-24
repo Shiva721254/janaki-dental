@@ -50,7 +50,7 @@ const NOW_MS = Date.parse("2027-03-10T08:16:00.000Z");
 
 test("Valid ES256 accepted (max PG BIGINT decimal string) and conflict (null version) receipts verify and update outbox", async () => {
   const { privateKey, keyEntry } = await generateSyntheticSigningKey();
-  const outbox = { operationId: BASE_PAYLOAD.operation_id, status: "pending" };
+  const outbox = { operationId: BASE_PAYLOAD.operation_id, authorAccountId: BASE_PAYLOAD.actor_account_id, deviceId: BASE_PAYLOAD.device_id, status: "pending" };
   const acceptedEnv = await signReceiptPayload(privateKey, BASE_PAYLOAD);
   const accRes = await applyReceiptToOutboxEntry(webcrypto.subtle, outbox, acceptedEnv, [keyEntry], BASE_BINDING, NOW_MS);
   assert.equal(accRes.ok, true);
@@ -67,7 +67,7 @@ test("Valid ES256 accepted (max PG BIGINT decimal string) and conflict (null ver
 
 test("Tampered payload, tampered signature, DER/non-64-byte signature, and padded base64url fail closed without changing outbox", async () => {
   const { privateKey, keyEntry } = await generateSyntheticSigningKey();
-  const outbox = { operationId: BASE_PAYLOAD.operation_id, status: "pending" };
+  const outbox = { operationId: BASE_PAYLOAD.operation_id, authorAccountId: BASE_PAYLOAD.actor_account_id, deviceId: BASE_PAYLOAD.device_id, status: "pending" };
   const env = await signReceiptPayload(privateKey, BASE_PAYLOAD);
 
   const tamperedSig = { ...env, signature: env.signature.slice(0, -1) + (env.signature.endsWith("A") ? "B" : "A") };
@@ -121,4 +121,25 @@ test("Identity binding mismatches, non-string/overflow row versions, bad timesta
 
   const extraKeyEnv = await signReceiptPayload(privateKey, { ...BASE_PAYLOAD, patient_name: "forbidden" });
   assert.equal((await verifySyncReceipt(webcrypto.subtle, extraKeyEnv, [keyEntry], BASE_BINDING, NOW_MS)).reason, "invalid_receipt_schema");
+});
+
+test("Outbox binding mismatch, future receipt timestamps, impossible calendar dates and missing nowUtcMs fail closed", async () => {
+  const { privateKey, keyEntry } = await generateSyntheticSigningKey();
+  const validEnv = await signReceiptPayload(privateKey, BASE_PAYLOAD);
+  const wrongActorOutbox = { operationId: BASE_PAYLOAD.operation_id, authorAccountId: "99999999-9999-9999-9999-999999999999", deviceId: BASE_PAYLOAD.device_id, status: "pending" };
+  const rActor = await applyReceiptToOutboxEntry(webcrypto.subtle, wrongActorOutbox, validEnv, [keyEntry], BASE_BINDING, NOW_MS);
+  assert.equal(rActor.ok, false);
+  assert.equal(rActor.reason, "outbox_actor_mismatch");
+  assert.equal(rActor.outboxEntry.status, "pending");
+
+  const alreadyAccepted = { operationId: BASE_PAYLOAD.operation_id, authorAccountId: BASE_PAYLOAD.actor_account_id, deviceId: BASE_PAYLOAD.device_id, status: "accepted" };
+  assert.equal((await applyReceiptToOutboxEntry(webcrypto.subtle, alreadyAccepted, validEnv, [keyEntry], BASE_BINDING, NOW_MS)).reason, "outbox_not_pending");
+
+  const futureEnv = await signReceiptPayload(privateKey, { ...BASE_PAYLOAD, occurred_utc: "2027-03-10T08:25:00.000000Z" });
+  assert.equal((await verifySyncReceipt(webcrypto.subtle, futureEnv, [keyEntry], BASE_BINDING, NOW_MS)).reason, "future_receipt_timestamp");
+
+  const impossibleCalEnv = await signReceiptPayload(privateKey, { ...BASE_PAYLOAD, occurred_utc: "2027-02-30T08:15:30.000000Z" });
+  assert.equal((await verifySyncReceipt(webcrypto.subtle, impossibleCalEnv, [keyEntry], BASE_BINDING, NOW_MS)).reason, "invalid_occurred_utc");
+
+  assert.equal((await verifySyncReceipt(webcrypto.subtle, validEnv, [keyEntry], BASE_BINDING, Number.NaN)).reason, "invalid_now_timestamp");
 });

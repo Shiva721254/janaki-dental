@@ -12,7 +12,7 @@ import {
   encryptJsonPayload,
   decryptJsonPayload
 } from "./offlineCrypto.js";
-import { OFFLINE_MUTEX_NAME, runWithWebLock } from "./offlineLockCoordinator.js";
+import { LOCK_NOW_EVENT, OFFLINE_MUTEX_NAME, runWithWebLock } from "./offlineLockCoordinator.js";
 
 export const DB_NAME = "janaki-clinic-offline-v1";
 export const DB_VERSION = 1;
@@ -194,8 +194,8 @@ async function persistPartitionAndClock(db, record, nowUtcMs) {
   });
 }
 
-function validateGlobalClockAnchor(anchor, nowUtcMs) {
-  if (!anchor) return null;
+function validateGlobalClockAnchor(anchor, nowUtcMs, requirePresent = false) {
+  if (!anchor) return requirePresent ? "corrupt_auth_metadata" : null;
   if (!Number.isSafeInteger(anchor.lastObservedUtcMs) || anchor.lastObservedUtcMs <= 0) return "corrupt_auth_metadata";
   if (anchor.lastObservedUtcMs - nowUtcMs > ROLLBACK_TOLERANCE_MS) return "clock_rollback_detected";
   return null;
@@ -204,7 +204,7 @@ function validateGlobalClockAnchor(anchor, nowUtcMs) {
 function validatePartitionMetadata(record) {
   if (!record || typeof record !== "object") return "corrupt_auth_metadata";
   const validNums = Number.isSafeInteger(record.lastOnlineAuthUtcMs) && record.lastOnlineAuthUtcMs > 0
-    && Number.isSafeInteger(record.lastObservedUtcMs) && record.lastObservedUtcMs > 0
+    && Number.isSafeInteger(record.lastObservedUtcMs) && record.lastObservedUtcMs >= record.lastOnlineAuthUtcMs
     && Number.isSafeInteger(record.failedUnlockCount) && record.failedUnlockCount >= 0
     && Number.isSafeInteger(record.iterations) && record.iterations >= MIN_PBKDF2_ITERATIONS;
   if (!validNums || typeof record.hasWrappedCredential !== "boolean") return "corrupt_auth_metadata";
@@ -214,10 +214,10 @@ function validatePartitionMetadata(record) {
 
 function evaluatePartitionPolicy(record, globalAnchor, nowUtcMs, limitMs) {
   if (!Number.isSafeInteger(nowUtcMs) || nowUtcMs <= 0) return "invalid_timestamp";
-  const metaErr = validatePartitionMetadata(record) ?? validateGlobalClockAnchor(globalAnchor, nowUtcMs);
+  const metaErr = validatePartitionMetadata(record) ?? validateGlobalClockAnchor(globalAnchor, nowUtcMs, true);
   if (metaErr) return metaErr;
   if (!record.hasWrappedCredential || record.failedUnlockCount >= MAX_FAILED_UNLOCKS) return "local_unlock_locked_out";
-  const anchorMs = Math.max(record.lastOnlineAuthUtcMs, record.lastObservedUtcMs, globalAnchor?.lastObservedUtcMs ?? 0);
+  const anchorMs = Math.max(record.lastOnlineAuthUtcMs, record.lastObservedUtcMs, globalAnchor.lastObservedUtcMs);
   if (anchorMs - nowUtcMs > ROLLBACK_TOLERANCE_MS) return "clock_rollback_detected";
   if (nowUtcMs - record.lastOnlineAuthUtcMs > limitMs) return "offline_window_expired";
   return null;
@@ -231,10 +231,10 @@ async function attemptUnwrap(db, env, record, roles, passphrase, nowUtcMs, lockC
     lockCoordinator.syncUnlockedState(record.accountId);
     const session = createOfflineSession({ accountId: record.accountId, roles, partition: record.partition, dek, lockCoordinator, nowUtcMs });
     return { unlocked: true, reason: "ok", session };
-  } catch { return await recordFailedUnlock(db, record, nowUtcMs); }
+  } catch { return await recordFailedUnlock(db, record, nowUtcMs, lockCoordinator); }
 }
 
-async function recordFailedUnlock(db, record, nowUtcMs) {
+async function recordFailedUnlock(db, record, nowUtcMs, lockCoordinator) {
   const nextCount = record.failedUnlockCount + 1;
   const lockedOut = nextCount >= MAX_FAILED_UNLOCKS;
   const updated = {
@@ -242,6 +242,7 @@ async function recordFailedUnlock(db, record, nowUtcMs) {
     hasWrappedCredential: !lockedOut && record.hasWrappedCredential, wrappedKeyB64: lockedOut ? null : record.wrappedKeyB64
   };
   await persistPartitionAndClock(db, updated, nowUtcMs);
+  if (lockedOut) lockCoordinator.broadcastLockedInMutex?.(LOCK_NOW_EVENT, null);
   return { unlocked: false, reason: lockedOut ? "local_unlock_locked_out" : "invalid_local_credential" };
 }
 

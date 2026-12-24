@@ -207,15 +207,24 @@ test("Adversarial two-tab headless Chromium: mandatory lock coordinator, non-ext
       const keyset = [{ key_id: 'k1', public_jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }, not_before_utc: '2027-03-01T00:00:00.000000Z', expires_utc: '2027-04-01T00:00:00.000000Z' }];
       const binding = { operationId: payload.operation_id, actorAccountId: payload.actor_account_id, deviceId: payload.device_id };
       const now = Date.parse('2027-03-10T08:16:00.000Z');
-      const okRes = await verifier.applyReceiptToOutboxEntry(crypto.subtle, { operationId: payload.operation_id, status: 'pending' }, { payload: b64u(bytes), signature: b64u(sig) }, keyset, binding, now);
+      const okRes = await verifier.applyReceiptToOutboxEntry(crypto.subtle, { operationId: payload.operation_id, authorAccountId: payload.actor_account_id, deviceId: payload.device_id, status: 'pending' }, { payload: b64u(bytes), signature: b64u(sig) }, keyset, binding, now);
       sig[0] ^= 0xff;
-      const badRes = await verifier.applyReceiptToOutboxEntry(crypto.subtle, { operationId: payload.operation_id, status: 'pending' }, { payload: b64u(bytes), signature: b64u(sig) }, keyset, binding, now);
-      return { okStatus: okRes.outboxEntry.status, okVersion: okRes.outboxEntry.serverRowVersion, badReason: badRes.reason, badStatus: badRes.outboxEntry.status };
+      const badRes = await verifier.applyReceiptToOutboxEntry(crypto.subtle, { operationId: payload.operation_id, authorAccountId: payload.actor_account_id, deviceId: payload.device_id, status: 'pending' }, { payload: b64u(bytes), signature: b64u(sig) }, keyset, binding, now);
+      // Verify deleting __device_clock_anchor__ fails closed as corrupt_auth_metadata
+      const store = await import('/js/offlineEncryptedStore.js');
+      const lock = await import('/js/offlineLockCoordinator.js');
+      const db = await store.openOfflineDatabase(indexedDB);
+      await new Promise((res) => { const tx = db.transaction('key_partitions', 'readwrite'); tx.objectStore('key_partitions').delete(store.CLOCK_ANCHOR_KEY); tx.oncomplete = () => res(); });
+      const coord = lock.createCrossTabLockCoordinator(window, 'tab-a-anchor', () => {});
+      const missingAnchorRes = await store.unlockPartition(db, window, { accountId: 'acc-rec-1', roles: ['Receptionist'], partition: store.PARTITION_RECEPTION, passphrase: 'RotatedPin#2026', nowUtcMs: Date.UTC(2027, 3, 1, 12, 0, 0), lockCoordinator: coord });
+      coord.dispose();
+      return { okStatus: okRes.outboxEntry.status, okVersion: okRes.outboxEntry.serverRowVersion, badReason: badRes.reason, badStatus: badRes.outboxEntry.status, missingAnchorReason: missingAnchorRes.reason };
     })()`);
     assert.equal(task4.okStatus, "accepted");
     assert.equal(task4.okVersion, "42");
     assert.equal(task4.badReason, "invalid_signature");
     assert.equal(task4.badStatus, "pending");
+    assert.equal(task4.missingAnchorReason, "corrupt_auth_metadata");
   } finally {
     try { await cdp.send("Browser.close"); } catch { /* ignore */ }
     cdp.close();

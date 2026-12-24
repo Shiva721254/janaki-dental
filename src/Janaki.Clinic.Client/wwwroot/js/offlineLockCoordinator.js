@@ -107,12 +107,24 @@ function buildApi(env, storage, channel, tabId, getEpoch, setCtx, notifyLock, de
     getObservedEpoch: getEpoch,
     verifyEpoch: (acct) => verifyEpochStrict(storage, { epoch: getEpoch(), accountId: acct ?? null }, notifyLock, acct),
     syncUnlockedState: (acct) => syncUnlockedMetadata(storage, getEpoch, setCtx, acct),
+    broadcastLockedInMutex: (eventType, activeAcct) => commitLockMetadata(storage, channel, tabId, eventType, activeAcct, getEpoch, setCtx, notifyLock),
     markUnlocked: (acct) => markUnlockedLocked(env, storage, getEpoch, setCtx, acct),
     lockNow: () => broadcastTransition(env, storage, channel, tabId, LOCK_NOW_EVENT, null, getEpoch, setCtx, notifyLock),
     switchAccount: (nextAcct) => broadcastTransition(env, storage, channel, tabId, ACCOUNT_SWITCHED_EVENT, nextAcct, getEpoch, setCtx, notifyLock),
     runExclusive: (fn) => runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, fn),
     dispose: detach
   };
+}
+
+function commitLockMetadata(storage, channel, tabId, eventType, activeAccountId, getEpoch, setCtx, notifyLock) {
+  notifyLock(eventType, getEpoch(), activeAccountId);
+  const snap = readStrictLockSnapshot(storage);
+  const baseEpoch = snap.valid ? Math.max(getEpoch(), snap.epoch) : getEpoch();
+  const nextEpoch = baseEpoch + 1;
+  writeLockMetadata(storage, nextEpoch, "locked", activeAccountId);
+  setCtx(nextEpoch, null);
+  channel?.postMessage({ eventType, lockEpoch: nextEpoch, activeAccountId, sourceTabId: tabId });
+  return nextEpoch;
 }
 
 function syncUnlockedMetadata(storage, getEpoch, setCtx, accountId) {
@@ -129,13 +141,7 @@ async function markUnlockedLocked(env, storage, getEpoch, setCtx, accountId) {
 
 async function broadcastTransition(env, storage, channel, tabId, eventType, activeAccountId, getEpoch, setCtx, notifyLock) {
   notifyLock(eventType, getEpoch(), activeAccountId);
-  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, () => {
-    const snap = readStrictLockSnapshot(storage);
-    const baseEpoch = snap.valid ? Math.max(getEpoch(), snap.epoch) : getEpoch();
-    const nextEpoch = baseEpoch + 1;
-    writeLockMetadata(storage, nextEpoch, "locked", activeAccountId);
-    setCtx(nextEpoch, null);
-    channel?.postMessage({ eventType, lockEpoch: nextEpoch, activeAccountId, sourceTabId: tabId });
-    return nextEpoch;
-  });
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, () =>
+    commitLockMetadata(storage, channel, tabId, eventType, activeAccountId, getEpoch, setCtx, notifyLock)
+  );
 }
