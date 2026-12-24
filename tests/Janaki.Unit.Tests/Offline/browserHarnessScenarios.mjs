@@ -241,13 +241,17 @@ async function failFiveUnlocks(db, opts) {
   return reasons;
 }
 
+function isLocalUnlockErased(record) {
+  return record.wrappedKeyB64 === null && !record.hasWrappedCredential;
+}
+
 export async function runFiveFailureReview(baseUtc) {
   const db = await store.openOfflineDatabase(indexedDB);
   const opts = reviewOptions(baseUtc, window.__coordA, LOCKOUT_ACCOUNT);
   const attempts = await failFiveUnlocks(db, opts);
   const sixth = await store.unlockPartition(db, window, { ...opts, nowUtcMs: baseUtc + 6 });
   const key = await readKeyStore(db, `${LOCKOUT_ACCOUNT}:${store.PARTITION_RECEPTION}`);
-  return { attempts, sixth: sixth.reason, keyWiped: key.wrappedKeyB64 === null && !key.hasWrappedCredential, failures: key.failedUnlockCount, tabACleared: window.__sessionA.dek === null };
+  return { attempts, sixth: sixth.reason, localUnlockErased: isLocalUnlockErased(key), failures: key.failedUnlockCount, tabACleared: window.__sessionA.dek === null };
 }
 
 export async function reviewLockedOutRecovery(baseUtc) {
@@ -260,5 +264,62 @@ export async function reviewLockedOutRecovery(baseUtc) {
   const key = await readKeyStore(db, `${LOCKOUT_ACCOUNT}:${store.PARTITION_RECEPTION}`);
   const outbox = await readAllStore(db, "sealed_outbox");
   coord.dispose();
-  return { rehydrated: rehydrated.reason, reprovision, failures: key.failedUnlockCount, keyWiped: key.wrappedKeyB64 === null && !key.hasWrappedCredential, outboxCount: outbox.length, ciphertext: outbox[0]?.ciphertextB64, plaintextAbsent: !JSON.stringify(outbox).includes(LOCKOUT_SENTINEL) };
+  return { rehydrated: rehydrated.reason, reprovision, failures: key.failedUnlockCount, localUnlockErased: isLocalUnlockErased(key), outboxCount: outbox.length, ciphertext: outbox[0]?.ciphertextB64, plaintextAbsent: !JSON.stringify(outbox).includes(LOCKOUT_SENTINEL) };
+}
+
+const TIMESTAMP_OPERATION = "88888888-8888-8888-8888-888888888888";
+const TIMESTAMP_NEXT = "99999999-9999-9999-9999-999999999999";
+
+function queueAt(db, session, operationId, createdUtcMs, nowUtcMs) {
+  return store.enqueueEncryptedOutbox(db, window, session, { operationId, expectedRowVersion: "1", createdUtcMs, nowUtcMs, payload: { name: "Synthetic timestamp review" } });
+}
+
+function removeSyntheticOutboxProbe(db) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("sealed_outbox", "readwrite");
+    tx.objectStore("sealed_outbox").delete(TIMESTAMP_NEXT);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function checkNewTimestampBoundaries(db, session, nowUtcMs) {
+  const reasons = [];
+  for (const createdUtcMs of [NaN, -1, nowUtcMs + 6 * 60000, nowUtcMs - 7 * DAY_MS - 1, nowUtcMs - 7 * DAY_MS, nowUtcMs + 2 * 60000]) {
+    const result = await queueAt(db, session, TIMESTAMP_NEXT, createdUtcMs, nowUtcMs);
+    reasons.push(result.reason ?? "accepted");
+    if (result.ok) await removeSyntheticOutboxProbe(db);
+  }
+  return reasons;
+}
+
+function replaceOutboxTimestamp(db, record, createdUtcMs) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("sealed_outbox", "readwrite");
+    tx.objectStore("sealed_outbox").put({ ...record, createdUtcMs });
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function probeCorruptTimestamp(db, session, original, createdUtcMs, nowUtcMs) {
+  await replaceOutboxTimestamp(db, original, createdUtcMs);
+  const dec = await store.decryptOutboxEntry(db, window, session, { operationId: original.operationId, nowUtcMs });
+  const summary = await store.runRetentionSweep(db, window, nowUtcMs);
+  const write = await queueAt(db, session, TIMESTAMP_NEXT, nowUtcMs, nowUtcMs);
+  if (write.ok) await removeSyntheticOutboxProbe(db);
+  const pending = (await readAllStore(db, "sealed_outbox")).find((r) => r.operationId === original.operationId);
+  return { decryptDenied: !dec.ok, blocked: summary.newOfflineWritesBlocked, banner: summary.bannerMessage, writeReason: write.reason ?? "accepted", originalPreserved: pending?.ciphertextB64 === original.ciphertextB64 && pending?.status === "pending" };
+}
+
+export async function runOutboxTimestampReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const coord = lock.createCrossTabLockCoordinator(window, "timestamp-review", () => {});
+  const session = await store.provisionPartition(db, window, reviewOptions(baseUtc, coord, "timestamp-review"));
+  const rejected = await checkNewTimestampBoundaries(db, session, baseUtc);
+  const seeded = await queueAt(db, session, TIMESTAMP_OPERATION, baseUtc, baseUtc);
+  const future = await probeCorruptTimestamp(db, session, seeded.record, baseUtc + 6 * 60000, baseUtc);
+  const invalid = await probeCorruptTimestamp(db, session, seeded.record, NaN, baseUtc);
+  coord.dispose();
+  return { rejected, seeded: seeded.ok, future, invalid, count: (await readAllStore(db, "sealed_outbox")).length };
 }

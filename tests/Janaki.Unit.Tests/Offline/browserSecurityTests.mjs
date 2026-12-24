@@ -291,7 +291,7 @@ async function verifyFiveFailureLockout(cdp, sA, sB) {
   await reloadHarnessTab(cdp, sB);
   assert.deepEqual(await evalScenario(cdp, sB, "unlockLockoutTabB"), { recovered: true, version: "9007199254740993", device: "Review-Device" });
   const result = await evalScenario(cdp, sA, "runFiveFailureReview");
-  assert.deepEqual(result, { attempts: [...Array(4).fill("invalid_local_credential"), "local_unlock_locked_out"], sixth: "local_unlock_locked_out", keyWiped: true, failures: 5, tabACleared: true });
+  assert.deepEqual(result, { attempts: [...Array(4).fill("invalid_local_credential"), "local_unlock_locked_out"], sixth: "local_unlock_locked_out", localUnlockErased: true, failures: 5, tabACleared: true });
   assert.equal(await waitForClearedSession(cdp, sB), true);
   await reloadHarnessTab(cdp, sA);
   await verifyLockedOutRecovery(cdp, sA, seeded.ciphertext);
@@ -302,7 +302,7 @@ async function verifyLockedOutRecovery(cdp, sessionId, ciphertext) {
   const { ciphertext: storedCiphertext, ...metadata } = result;
   console.log("Five-failure recovery review:", JSON.stringify(metadata));
   assert.equal(storedCiphertext, ciphertext);
-  assert.deepEqual(metadata, { rehydrated: "recovery_key_required", reprovision: "unsynced_outbox_exists_rekey_required", failures: 5, keyWiped: true, outboxCount: 1, plaintextAbsent: true });
+  assert.deepEqual(metadata, { rehydrated: "recovery_key_required", reprovision: "unsynced_outbox_exists_rekey_required", failures: 5, localUnlockErased: true, outboxCount: 1, plaintextAbsent: true });
 }
 
 test("Independent lockout: five failures clear both tabs, preserve ciphertext across reload and require controlled recovery", { skip: !BROWSER_EXE }, async () => {
@@ -312,6 +312,29 @@ test("Independent lockout: five failures clear both tabs, preserve ciphertext ac
   try {
     const { sA, sB } = await openTwoTabs(cdp, url);
     await verifyFiveFailureLockout(cdp, sA, sB);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
+
+async function verifyOutboxTimestampReview(cdp, sessionId) {
+  const result = await evalScenario(cdp, sessionId, "runOutboxTimestampReview");
+  console.log("Outbox timestamp review:", JSON.stringify(result));
+  assert.deepEqual(result.rejected, ["invalid_outbox_timestamp", "invalid_outbox_timestamp", "invalid_outbox_timestamp", "offline_window_expired_sync_required", "accepted", "accepted"]);
+  assert.equal(result.seeded, true);
+  const expected = { decryptDenied: true, blocked: true, banner: "Sync Required - Offline Data Integrity Check", writeReason: "outbox_integrity_check_required", originalPreserved: true };
+  assert.deepEqual(result.future, expected);
+  assert.deepEqual(result.invalid, expected);
+  assert.equal(result.count, 1);
+}
+
+test("Independent outbox timestamp integrity: malformed creation times cannot evade write blocking or discard pending data", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyOutboxTimestampReview(cdp, sA);
   } finally {
     await cleanupBrowserSession(cdp, browser, server);
   }

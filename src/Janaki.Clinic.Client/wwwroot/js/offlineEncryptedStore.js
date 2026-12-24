@@ -20,6 +20,7 @@ export const PARTITION_RECEPTION = "reception_schedule";
 export const PARTITION_CLINICAL = "clinical";
 export const CLOCK_ANCHOR_KEY = "__device_clock_anchor__";
 export const EXPIRED_OUTBOX_BANNER = "Sync Required - Offline Window Expired";
+const OUTBOX_INTEGRITY_BANNER = "Sync Required - Offline Data Integrity Check";
 
 const HOUR_MS = 3600 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -393,10 +394,22 @@ export async function getDecryptedCacheEntry(db, env, session, { entryId, nowUtc
   });
 }
 
+function isInvalidOutboxTimestamp(createdUtcMs, nowUtcMs) {
+  return !Number.isSafeInteger(createdUtcMs) || createdUtcMs <= 0 || createdUtcMs > nowUtcMs + ROLLBACK_TOLERANCE_MS;
+}
+
+function checkNewOutboxTimestamp(createdUtcMs, nowUtcMs) {
+  if (isInvalidOutboxTimestamp(createdUtcMs, nowUtcMs)) return { ok: false, reason: "invalid_outbox_timestamp" };
+  if (nowUtcMs - createdUtcMs > RETENTION_MS) return { ok: false, reason: "offline_window_expired_sync_required", bannerMessage: EXPIRED_OUTBOX_BANNER };
+  return null;
+}
+
 export async function enqueueEncryptedOutbox(db, env, session, { operationId, expectedRowVersion, createdUtcMs, payload, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
   return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
     const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs);
     if (err) return { ok: false, reason: err };
+    const timestampError = checkNewOutboxTimestamp(createdUtcMs, nowUtcMs);
+    if (timestampError) return timestampError;
     const aad = `outbox|${operationId}|${session.accountId}|${session.deviceId}|${session.partition}|v${expectedRowVersion}|t${createdUtcMs}`;
     const enc = await encryptJsonPayload(env.crypto, session.dek, payload, aad);
     const record = { operationId, authorAccountId: session.accountId, deviceId: session.deviceId, partition: session.partition, expectedRowVersion, createdUtcMs, retryCount: 0, status: "pending", ...enc };
@@ -412,11 +425,21 @@ async function persistOutboxEntryAtomic(db, record, nowUtcMs) {
   }
 }
 
-async function addOutboxInTx(tx, record, nowUtcMs) {
-  const existing = await readAll(tx, "sealed_outbox");
-  if (existing.some((e) => e.status !== "accepted" && nowUtcMs - e.createdUtcMs > RETENTION_MS)) {
+function checkPendingOutboxTimestamps(entries, nowUtcMs) {
+  const pending = entries.filter((entry) => entry.status !== "accepted");
+  if (pending.some((entry) => isInvalidOutboxTimestamp(entry.createdUtcMs, nowUtcMs))) {
+    return { ok: false, reason: "outbox_integrity_check_required", bannerMessage: OUTBOX_INTEGRITY_BANNER };
+  }
+  if (pending.some((entry) => nowUtcMs - entry.createdUtcMs > RETENTION_MS)) {
     return { ok: false, reason: "offline_window_expired_sync_required", bannerMessage: EXPIRED_OUTBOX_BANNER };
   }
+  return null;
+}
+
+async function addOutboxInTx(tx, record, nowUtcMs) {
+  const existing = await readAll(tx, "sealed_outbox");
+  const pendingError = checkPendingOutboxTimestamps(existing, nowUtcMs);
+  if (pendingError) return pendingError;
   if (existing.some((e) => e.operationId === record.operationId)) return { ok: false, reason: "duplicate_operation_id" };
   await idbReq(tx.objectStore("sealed_outbox").add(record));
   return { ok: true, record };
@@ -468,9 +491,10 @@ async function summarizeOutboxInTx(tx, nowUtcMs, purgedReadCacheCount) {
   const outbox = await readAll(tx, "sealed_outbox");
   const unsynced = outbox.filter((e) => e.status !== "accepted");
   const hasExpired = unsynced.some((e) => nowUtcMs - e.createdUtcMs > RETENTION_MS);
+  const pendingError = checkPendingOutboxTimestamps(outbox, nowUtcMs);
   return {
     purgedReadCacheCount, preservedUnsyncedOutboxCount: unsynced.length,
-    hasExpiredUnsyncedOutbox: hasExpired, newOfflineWritesBlocked: hasExpired,
-    bannerMessage: hasExpired ? EXPIRED_OUTBOX_BANNER : null
+    hasExpiredUnsyncedOutbox: hasExpired, newOfflineWritesBlocked: Boolean(pendingError),
+    bannerMessage: pendingError?.bannerMessage ?? null
   };
 }
