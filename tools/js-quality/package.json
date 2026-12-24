@@ -1,0 +1,8 @@
+{
+  "name": "janaki-js-quality",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test check-method-length.test.mjs", "check": "node check-method-length.mjs" },
+  "dependencies": { "acorn": "8.15.0" }
+}

@@ -23,6 +23,11 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Verify JS method-length checker self-tests (enforcement staged)
+        run: |
+          npm ci --prefix tools/js-quality --ignore-scripts --no-audit --no-fund
+          npm --prefix tools/js-quality test
+
       - name: Restore dependencies
         run: dotnet restore JanakiDental.sln
 
