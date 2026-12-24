@@ -208,3 +208,57 @@ export async function runIndependentRetentionReview(baseUtc) {
   coord.dispose();
   return { seeded, before, result, after };
 }
+
+const LOCKOUT_OPERATION_ID = "77777777-7777-7777-7777-777777777777";
+const LOCKOUT_ACCOUNT = "review-lockout";
+const LOCKOUT_SENTINEL = "Synthetic lockout appointment sentinel";
+
+export async function seedLockoutReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  window.__coordA = lock.createCrossTabLockCoordinator(window, "lockout-a", () => window.__sessionA?.clear());
+  const opts = reviewOptions(baseUtc, window.__coordA, LOCKOUT_ACCOUNT);
+  window.__sessionA = await store.provisionPartition(db, window, opts);
+  const queued = await store.enqueueEncryptedOutbox(db, window, window.__sessionA, { operationId: LOCKOUT_OPERATION_ID, expectedRowVersion: "9007199254740993", createdUtcMs: baseUtc, nowUtcMs: baseUtc, payload: { name: LOCKOUT_SENTINEL } });
+  return { queued: queued.ok, ciphertext: queued.record?.ciphertextB64 };
+}
+
+export async function unlockLockoutTabB(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  window.__coordB = lock.createCrossTabLockCoordinator(window, "lockout-b", () => window.__sessionB?.clear());
+  const opts = reviewOptions(baseUtc, window.__coordB, LOCKOUT_ACCOUNT);
+  const result = await store.unlockPartition(db, window, opts);
+  window.__sessionB = result.session;
+  const pending = await store.decryptOutboxEntry(db, window, result.session, { operationId: LOCKOUT_OPERATION_ID, nowUtcMs: baseUtc });
+  return { recovered: pending.ok && pending.payload?.name === LOCKOUT_SENTINEL, version: pending.expectedRowVersion, device: pending.deviceId };
+}
+
+async function failFiveUnlocks(db, opts) {
+  const reasons = [];
+  for (let i = 1; i <= 5; i++) {
+    const result = await store.unlockPartition(db, window, { ...opts, nowUtcMs: opts.nowUtcMs + i, passphrase: "SyntheticWrongPin" });
+    reasons.push(result.reason);
+  }
+  return reasons;
+}
+
+export async function runFiveFailureReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const opts = reviewOptions(baseUtc, window.__coordA, LOCKOUT_ACCOUNT);
+  const attempts = await failFiveUnlocks(db, opts);
+  const sixth = await store.unlockPartition(db, window, { ...opts, nowUtcMs: baseUtc + 6 });
+  const key = await readKeyStore(db, `${LOCKOUT_ACCOUNT}:${store.PARTITION_RECEPTION}`);
+  return { attempts, sixth: sixth.reason, keyWiped: key.wrappedKeyB64 === null && !key.hasWrappedCredential, failures: key.failedUnlockCount, tabACleared: window.__sessionA.dek === null };
+}
+
+export async function reviewLockedOutRecovery(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const nowUtcMs = baseUtc + 1000;
+  const coord = lock.createCrossTabLockCoordinator(window, "lockout-recovery", () => {});
+  const opts = reviewOptions(nowUtcMs, coord, LOCKOUT_ACCOUNT);
+  const rehydrated = await store.rehydrateOnlineAuth(db, window, opts);
+  const reprovision = await callReviewOperation(() => store.provisionPartition(db, window, opts));
+  const key = await readKeyStore(db, `${LOCKOUT_ACCOUNT}:${store.PARTITION_RECEPTION}`);
+  const outbox = await readAllStore(db, "sealed_outbox");
+  coord.dispose();
+  return { rehydrated: rehydrated.reason, reprovision, failures: key.failedUnlockCount, keyWiped: key.wrappedKeyB64 === null && !key.hasWrappedCredential, outboxCount: outbox.length, ciphertext: outbox[0]?.ciphertextB64, plaintextAbsent: !JSON.stringify(outbox).includes(LOCKOUT_SENTINEL) };
+}

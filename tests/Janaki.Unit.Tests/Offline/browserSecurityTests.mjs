@@ -284,3 +284,35 @@ test("Independent retention: expired cache cannot be read even before sweep; sea
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function verifyFiveFailureLockout(cdp, sA, sB) {
+  const seeded = await evalScenario(cdp, sA, "seedLockoutReview");
+  assert.equal(seeded.queued, true);
+  await reloadHarnessTab(cdp, sB);
+  assert.deepEqual(await evalScenario(cdp, sB, "unlockLockoutTabB"), { recovered: true, version: "9007199254740993", device: "Review-Device" });
+  const result = await evalScenario(cdp, sA, "runFiveFailureReview");
+  assert.deepEqual(result, { attempts: [...Array(4).fill("invalid_local_credential"), "local_unlock_locked_out"], sixth: "local_unlock_locked_out", keyWiped: true, failures: 5, tabACleared: true });
+  assert.equal(await waitForClearedSession(cdp, sB), true);
+  await reloadHarnessTab(cdp, sA);
+  await verifyLockedOutRecovery(cdp, sA, seeded.ciphertext);
+}
+
+async function verifyLockedOutRecovery(cdp, sessionId, ciphertext) {
+  const result = await evalScenario(cdp, sessionId, "reviewLockedOutRecovery");
+  const { ciphertext: storedCiphertext, ...metadata } = result;
+  console.log("Five-failure recovery review:", JSON.stringify(metadata));
+  assert.equal(storedCiphertext, ciphertext);
+  assert.deepEqual(metadata, { rehydrated: "recovery_key_required", reprovision: "unsynced_outbox_exists_rekey_required", failures: 5, keyWiped: true, outboxCount: 1, plaintextAbsent: true });
+}
+
+test("Independent lockout: five failures clear both tabs, preserve ciphertext across reload and require controlled recovery", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA, sB } = await openTwoTabs(cdp, url);
+    await verifyFiveFailureLockout(cdp, sA, sB);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});

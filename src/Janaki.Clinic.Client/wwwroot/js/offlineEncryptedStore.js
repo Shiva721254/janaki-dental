@@ -185,6 +185,7 @@ async function executeRehydrateOnlineAuth(db, env, p) {
   const metaErr = record ? (validatePartitionMetadata(record) ?? validateGlobalClockAnchor(anchor, p.nowUtcMs, true)) : "storage_evicted_or_missing";
   if (metaErr) return { unlocked: false, reason: metaErr };
   if (p.authUtcMs < record.lastOnlineAuthUtcMs) return { unlocked: false, reason: "stale_server_auth_timestamp" };
+  if (!record.hasWrappedCredential || record.failedUnlockCount >= MAX_FAILED_UNLOCKS) return { unlocked: false, reason: "recovery_key_required" };
   const refreshed = { ...record, lastOnlineAuthUtcMs: p.authUtcMs, lastObservedUtcMs: Math.max(record.lastObservedUtcMs, p.authUtcMs, p.nowUtcMs), failedUnlockCount: 0 };
   return await attemptUnwrap(db, env, refreshed, p.roles, p.passphrase, p.nowUtcMs, p.lockCoordinator);
 }
