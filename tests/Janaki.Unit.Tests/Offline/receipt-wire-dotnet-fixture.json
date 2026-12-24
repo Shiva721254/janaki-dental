@@ -1,0 +1,57 @@
+{
+  "nowUtcMs": 1798142460000,
+  "keyset": [
+    {
+      "key_id": "synthetic-wire-key",
+      "public_jwk": {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "4TLI0v6oNnG0CnbLkMHOMxcuImZdjf37CtdoYJFdJIM",
+        "y": "0hNt3QWegIOkQMVPar97HCPgApzW4AmPWUh0BmuMMgU"
+      },
+      "not_before_utc": "2026-12-23T20:01:00+00:00",
+      "expires_utc": "2026-12-25T20:01:00+00:00"
+    }
+  ],
+  "cases": [
+    {
+      "binding": {
+        "operationId": "22222222-2222-2222-2222-222222222222",
+        "actorAccountId": "33333333-3333-3333-3333-333333333333",
+        "deviceId": "synthetic-device"
+      },
+      "outcome": "accepted",
+      "version": "9223372036854775807",
+      "envelope": {
+        "payload": "eyJhY3Rvcl9hY2NvdW50X2lkIjoiMzMzMzMzMzMtMzMzMy0zMzMzLTMzMzMtMzMzMzMzMzMzMzMzIiwiZGV2aWNlX2lkIjoic3ludGhldGljLWRldmljZSIsImtleV9pZCI6InN5bnRoZXRpYy13aXJlLWtleSIsIm9jY3VycmVkX3V0YyI6IjIwMjYtMTItMjRUMjA6MDA6NTkuMDAwMDAwWiIsIm9wZXJhdGlvbl9pZCI6IjIyMjIyMjIyLTIyMjItMjIyMi0yMjIyLTIyMjIyMjIyMjIyMiIsIm91dGNvbWUiOiJhY2NlcHRlZCIsInNlcnZlcl9yb3dfdmVyc2lvbiI6IjkyMjMzNzIwMzY4NTQ3NzU4MDciLCJzeW5jX3JlY2VpcHRfaWQiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEifQ",
+        "signature": "_ggYP2pemK-Ts1OtPlUgcUljRLGRH4Op-x3qlpQkQe_-MGkzR7EgAAqnwBG1kEmALsRB04YbmTJjP_o_q2k8eA"
+      }
+    },
+    {
+      "binding": {
+        "operationId": "55555555-5555-5555-5555-555555555555",
+        "actorAccountId": "33333333-3333-3333-3333-333333333333",
+        "deviceId": "synthetic\u002Bdevice\u003C\u0026\u003E"
+      },
+      "outcome": "accepted",
+      "version": "9223372036854775807",
+      "envelope": {
+        "payload": "eyJhY3Rvcl9hY2NvdW50X2lkIjoiMzMzMzMzMzMtMzMzMy0zMzMzLTMzMzMtMzMzMzMzMzMzMzMzIiwiZGV2aWNlX2lkIjoic3ludGhldGljXHUwMDJCZGV2aWNlXHUwMDNDXHUwMDI2XHUwMDNFIiwia2V5X2lkIjoic3ludGhldGljLXdpcmUta2V5Iiwib2NjdXJyZWRfdXRjIjoiMjAyNi0xMi0yNFQyMDowMDo1OS4wMDAwMDBaIiwib3BlcmF0aW9uX2lkIjoiNTU1NTU1NTUtNTU1NS01NTU1LTU1NTUtNTU1NTU1NTU1NTU1Iiwib3V0Y29tZSI6ImFjY2VwdGVkIiwic2VydmVyX3Jvd192ZXJzaW9uIjoiOTIyMzM3MjAzNjg1NDc3NTgwNyIsInN5bmNfcmVjZWlwdF9pZCI6IjQ0NDQ0NDQ0LTQ0NDQtNDQ0NC00NDQ0LTQ0NDQ0NDQ0NDQ0NCJ9",
+        "signature": "hew5sasZpnEA2p67USL4v8lDrdTAWSO6efjsV3-nqe50JOqNfZzW7c23QT7UlZbXeZ2XIwt2NfHlKqlqoyR5BA"
+      }
+    },
+    {
+      "binding": {
+        "operationId": "77777777-7777-7777-7777-777777777777",
+        "actorAccountId": "33333333-3333-3333-3333-333333333333",
+        "deviceId": "synthetic-device"
+      },
+      "outcome": "conflict",
+      "version": null,
+      "envelope": {
+        "payload": "eyJhY3Rvcl9hY2NvdW50X2lkIjoiMzMzMzMzMzMtMzMzMy0zMzMzLTMzMzMtMzMzMzMzMzMzMzMzIiwiZGV2aWNlX2lkIjoic3ludGhldGljLWRldmljZSIsImtleV9pZCI6InN5bnRoZXRpYy13aXJlLWtleSIsIm9jY3VycmVkX3V0YyI6IjIwMjYtMTItMjRUMjA6MDA6NTkuMDAwMDAwWiIsIm9wZXJhdGlvbl9pZCI6Ijc3Nzc3Nzc3LTc3NzctNzc3Ny03Nzc3LTc3Nzc3Nzc3Nzc3NyIsIm91dGNvbWUiOiJjb25mbGljdCIsInNlcnZlcl9yb3dfdmVyc2lvbiI6bnVsbCwic3luY19yZWNlaXB0X2lkIjoiNjY2NjY2NjYtNjY2Ni02NjY2LTY2NjYtNjY2NjY2NjY2NjY2In0",
+        "signature": "ifch5M2eAY0OWTcSMoHJtQSbRb6GtI71mGc6L4o-J-lru9XtRnQcXeL3L6LQd3mFd9nmOkkD8PcKTRlW_sdI5g"
+      }
+    }
+  ]
+}
