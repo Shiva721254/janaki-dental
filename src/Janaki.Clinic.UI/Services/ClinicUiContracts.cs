@@ -217,9 +217,63 @@ public interface IAppointmentUiService
     Task<UiActionFeedback> ChangeStatusAsync(Guid appointmentId, long expectedRowVersion, string status, CancellationToken cancellationToken);
 }
 
+public sealed record DurableOutboxEntryMetadata(
+    Guid OperationId,
+    Guid AuthorAccountId,
+    string DeviceId,
+    string OperationType,
+    Guid ResourceId,
+    string ExpectedRowVersion,
+    string SummaryLabel,
+    string State,
+    string? ConflictDetail,
+    string? ServerRowVersion);
+
+public sealed record DecryptedDurableOperationResult(
+    bool Ok,
+    string? Reason,
+    DurableOutboxEntryMetadata? Meta,
+    object? Payload,
+    string? DeviceId,
+    string? ExpectedRowVersion);
+
+public sealed record OfflineWorkspaceSecurityState(
+    bool HasUnlockedSession,
+    int PendingCount,
+    int ConflictCount,
+    bool OfflineWindowExpired,
+    bool NewWritesBlocked,
+    string? BannerMessage);
+
 public interface IClinicUiOfflineLock
 {
     Task<bool> BroadcastCrossTabLockAsync(CancellationToken cancellationToken);
+}
+
+public interface IClinicOfflineWorkspaceStore
+{
+    Task InitializeCrossTabLockAsync(Func<Task> onExternalLockAsync, CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> BootstrapOfflinePartitionAsync(
+        Guid accountId, string deviceId, IReadOnlyList<string> roles, string passphrase,
+        DateTimeOffset serverLastOnlineAuthUtc, object? offlineCopyPayload, CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> EnqueueDurableOperationAsync(
+        SyncOperationEnvelopeInput input, string summaryLabel, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<DurableOutboxEntryMetadata>> ListDurableOperationsAsync(CancellationToken cancellationToken);
+
+    Task<DecryptedDurableOperationResult> DecryptDurableOperationAsync(Guid operationId, CancellationToken cancellationToken);
+
+    Task<ReceiptVerificationResult> ApplyVerifiedReceiptAsync(
+        Guid operationId, SignedReceiptEnvelopeViewModel envelope, IReadOnlyList<SyncReceiptKeyViewModel> keys,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken);
+
+    Task<bool> MarkConflictReviewedAsync(Guid operationId, CancellationToken cancellationToken);
+
+    Task<OfflineWorkspaceSecurityState> GetSecurityStateAsync(CancellationToken cancellationToken);
+
+    Task<bool> LockWorkspaceAsync(CancellationToken cancellationToken);
 }
 
 public interface IOfflineSyncUiService
@@ -233,6 +287,12 @@ public interface IOfflineSyncUiService
     Task<OfflineBannerState> RequestReauthenticateAsync(CancellationToken cancellationToken);
 
     Task<OfflineCopySummary?> HydrateOfflineCopyAsync(CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> BootstrapDurableOfflineAsync(string passphrase, IReadOnlyList<string> roles, CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> EnqueueOfflineOperationAsync(SyncOperationEnvelopeInput input, string summaryLabel, CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> SyncAllPendingAsync(CancellationToken cancellationToken);
 
     Task<UiActionFeedback> SubmitSyncOperationAsync(SyncOperationEnvelopeInput input, CancellationToken cancellationToken);
 

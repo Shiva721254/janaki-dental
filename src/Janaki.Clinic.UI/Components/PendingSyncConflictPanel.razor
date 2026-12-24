@@ -3,9 +3,13 @@
 
 <section class="panel" aria-labelledby="sync-heading">
   <h2 id="sync-heading">Pending Synchronization &amp; Conflict Resolution</h2>
+  <div style="margin-bottom: 0.75rem;">
+    <button type="button" class="btn" @onclick="SyncPendingAsync">Sync Pending Now</button>
+    <button type="button" class="btn btn-secondary" @onclick="LoadAsync">Refresh</button>
+  </div>
   @if (_feedback is not null)
   {
-    <div class="alert alert-ok" role="status">@_feedback.Message</div>
+    <div class="alert @(_feedback.IsConflict ? "alert-danger" : "alert-ok")" role="status">@_feedback.Message</div>
   }
   @if (_items.Count == 0)
   {
@@ -51,6 +55,13 @@
 
     private async Task LoadAsync() =>
         _items = await OfflineSyncService.ListPendingAndConflictsAsync(CancellationToken.None);
+
+    private async Task SyncPendingAsync()
+    {
+        _feedback = await OfflineSyncService.SyncAllPendingAsync(CancellationToken.None);
+        await LoadAsync();
+        await OnSyncStateChanged.InvokeAsync();
+    }
 
     private async Task ReviewConflictAsync(Guid operationId)
     {

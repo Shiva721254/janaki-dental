@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.StaticFiles;
 using Janaki.Clinic.Api.Application;
 using Janaki.Clinic.Api.Security;
 using Janaki.Infrastructure;
@@ -65,10 +66,18 @@ public sealed class Program
         app.UseNoStoreApiHeaders();
         app.UseExceptionHandler();
         app.UseDefaultFiles();
-        app.UseStaticFiles();
+        app.UseStaticFiles(BuildStaticFileOptions());
         app.UseAuthentication();
         app.UseAuthorization();
         MapEndpoints(app);
+    }
+
+    private static StaticFileOptions BuildStaticFileOptions()
+    {
+        var provider = new FileExtensionContentTypeProvider();
+        provider.Mappings[".dat"] = "application/octet-stream";
+        provider.Mappings[".wasm"] = "application/wasm";
+        return new StaticFileOptions { ContentTypeProvider = provider };
     }
 
     private static void MapEndpoints(WebApplication app)

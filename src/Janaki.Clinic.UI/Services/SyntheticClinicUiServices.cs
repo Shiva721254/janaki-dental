@@ -220,6 +220,25 @@ public sealed class SyntheticOfflineSyncUiService : IOfflineSyncUiService
         return Task.FromResult<OfflineCopySummary?>(new(Guid.Parse("50000000-0000-0000-0000-000000000001"), "SYNTH-DEV-01", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(24), 2, 3, 4, 1));
     }
 
+    public Task<UiActionFeedback> BootstrapDurableOfflineAsync(string passphrase, IReadOnlyList<string> roles, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(new UiActionFeedback(true, "Synthetic preview offline partition ready."));
+    }
+
+    public Task<UiActionFeedback> EnqueueOfflineOperationAsync(SyncOperationEnvelopeInput input, string summaryLabel, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _items.Add(new(input.OperationId, input.OperationType, summaryLabel, "pending", null, null));
+        return Task.FromResult(new UiActionFeedback(true, "Queued synthetic offline operation."));
+    }
+
+    public Task<UiActionFeedback> SyncAllPendingAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(new UiActionFeedback(true, "Synced synthetic pending items."));
+    }
+
     public Task<UiActionFeedback> SubmitSyncOperationAsync(SyncOperationEnvelopeInput input, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

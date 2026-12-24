@@ -1,6 +1,7 @@
 @using Janaki.Clinic.UI.Services
 @inject IClinicAuthUiService AuthService
 @inject IOfflineSyncUiService OfflineSyncService
+@inject IServiceProvider Services
 
 <a class="skip-link" href="#main-content">Skip to main content</a>
 
@@ -40,7 +41,19 @@
     private ClinicSessionViewModel _session = ClinicSessionViewModel.Unauthenticated;
     private OfflineBannerState _bannerState = new(false, IsLocked: true, false, false, 0, 0, "Locked — Verifying Session…");
 
-    protected override Task OnInitializedAsync() => RefreshBannerAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        if (Services.GetService(typeof(IClinicOfflineWorkspaceStore)) is IClinicOfflineWorkspaceStore store)
+            await store.InitializeCrossTabLockAsync(HandleExternalLockAsync, CancellationToken.None);
+        await RefreshBannerAsync();
+    }
+
+    private Task HandleExternalLockAsync()
+    {
+        _session = ClinicSessionViewModel.Unauthenticated;
+        _bannerState = _bannerState with { IsLocked = true, StatusMessage = "Session Locked — Reauthentication Required" };
+        return InvokeAsync(StateHasChanged);
+    }
 
     private async Task RefreshBannerAsync()
     {
@@ -57,9 +70,11 @@
         _bannerState = await OfflineSyncService.RequestLockAsync(CancellationToken.None);
     }
 
-    private async Task ReauthenticateAsync()
+    private async Task ReauthenticateAsync(string? offlinePassphrase)
     {
         await OfflineSyncService.RequestReauthenticateAsync(CancellationToken.None);
         await RefreshBannerAsync();
+        if (_session.IsAuthenticated && !string.IsNullOrWhiteSpace(offlinePassphrase))
+            await OfflineSyncService.BootstrapDurableOfflineAsync(offlinePassphrase, _session.Roles, CancellationToken.None);
     }
 }
