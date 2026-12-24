@@ -362,3 +362,34 @@ test("Independent account switch: A to B to A cannot revive stale sessions even 
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function prepareMetadataReset(cdp, sA) {
+  const seeded = await evalScenario(cdp, sA, "seedAccountSwitchReview");
+  assert.equal(seeded.seeded, true);
+  const suspended = await evalScenario(cdp, sA, "prepareSuspendedAccountTab");
+  assert.deepEqual(suspended, { unlocked: true, epoch: seeded.epoch });
+  const oldGeneration = await cdp.evalAsync(sA, "window.__suspendedCoord.getObservedGeneration()");
+  return { seeded, oldGeneration };
+}
+
+async function verifyMetadataResetIsolation(cdp, sA, sB) {
+  const { seeded, oldGeneration } = await prepareMetadataReset(cdp, sA);
+  const { generation, ...restored } = await evalScenario(cdp, sB, "recreateLockMetadata");
+  const resumed = await evalScenario(cdp, sA, "resumeSuspendedAccountTab");
+  assert.equal(typeof oldGeneration === "string" && typeof generation === "string" && oldGeneration !== generation, true);
+  console.log("Lock metadata reset review:", JSON.stringify({ seeded, restored, resumed, generationChanged: oldGeneration !== generation }));
+  assert.deepEqual(restored, { epoch: seeded.epoch, restored: true, recovered: true, pendingCount: 1 });
+  assert.deepEqual(resumed, { denied: true, cleared: true });
+}
+
+test("Independent lock metadata reset: recreating the same numeric epoch never revives a detached old session", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA, sB } = await openTwoTabs(cdp, url);
+    await verifyMetadataResetIsolation(cdp, sA, sB);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});

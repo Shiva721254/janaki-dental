@@ -4,6 +4,7 @@
 export const CHANNEL_NAME = "janaki-clinic-lock";
 export const OFFLINE_MUTEX_NAME = "janaki-offline-mutex";
 export const EPOCH_KEY = "janaki.lock.epoch";
+export const GENERATION_KEY = "janaki.lock.generation";
 export const STATE_KEY = "janaki.lock.state";
 export const ACCOUNT_KEY = "janaki.lock.activeAccountId";
 export const LOCK_NOW_EVENT = "LOCK_NOW";
@@ -11,24 +12,36 @@ export const ACCOUNT_SWITCHED_EVENT = "ACCOUNT_SWITCHED";
 
 const ALLOWED_STATES = new Set(["locked", "unlocked"]);
 const UINT_PATTERN = /^\d+$/;
+const GENERATION_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isValidGeneration(generation) {
+  return typeof generation === "string" && GENERATION_PATTERN.test(generation);
+}
+
+function decodeLockSnapshot(storage) {
+  const rawEpoch = storage.getItem(EPOCH_KEY);
+  const state = storage.getItem(STATE_KEY);
+  const activeAccountId = storage.getItem(ACCOUNT_KEY) ?? null;
+  const generation = storage.getItem(GENERATION_KEY);
+  if (rawEpoch === null || !UINT_PATTERN.test(rawEpoch)) return { valid: false, reason: "corrupt_or_missing_epoch" };
+  const epoch = Number.parseInt(rawEpoch, 10);
+  if (!Number.isSafeInteger(epoch) || !ALLOWED_STATES.has(state) || !isValidGeneration(generation)) return { valid: false, reason: "corrupt_lock_metadata" };
+  return { valid: true, epoch, generation, state, activeAccountId };
+}
 
 export function readStrictLockSnapshot(storage) {
   try {
-    const rawEpoch = storage.getItem(EPOCH_KEY);
-    const state = storage.getItem(STATE_KEY);
-    const activeAccountId = storage.getItem(ACCOUNT_KEY) ?? null;
-    if (rawEpoch === null || !UINT_PATTERN.test(rawEpoch)) return { valid: false, reason: "corrupt_or_missing_epoch" };
-    const epoch = Number.parseInt(rawEpoch, 10);
-    if (!Number.isSafeInteger(epoch) || !ALLOWED_STATES.has(state)) return { valid: false, reason: "corrupt_lock_metadata" };
-    return { valid: true, epoch, state, activeAccountId };
+    return decodeLockSnapshot(storage);
   } catch {
     return { valid: false, reason: "storage_error" };
   }
 }
 
-export function writeLockMetadata(storage, epoch, lockState, activeAccountId) {
+export function writeLockMetadata(storage, epoch, lockState, activeAccountId, generation) {
   if (!Number.isSafeInteger(epoch) || epoch < 0) throw new Error("invalid_lock_epoch");
   if (!ALLOWED_STATES.has(lockState)) throw new Error("invalid_lock_state");
+  if (!isValidGeneration(generation)) throw new Error("invalid_lock_generation");
+  storage.setItem(GENERATION_KEY, generation);
   storage.setItem(EPOCH_KEY, String(epoch));
   storage.setItem(STATE_KEY, lockState);
   if (activeAccountId) storage.setItem(ACCOUNT_KEY, String(activeAccountId));
@@ -43,7 +56,7 @@ export async function runWithWebLock(nav, lockName, callback) {
 
 function createCoordinatorState(storage, onLockRequired) {
   const initSnap = readStrictLockSnapshot(storage);
-  const state = { observedEpoch: initSnap.valid ? initSnap.epoch : 0, expectedAccountId: null };
+  const state = { observedEpoch: initSnap.valid ? initSnap.epoch : 0, observedGeneration: initSnap.valid ? initSnap.generation : null, expectedAccountId: null };
   const notifyLock = (reason, epoch, accountId) => applyLockNotification(state, onLockRequired, reason, epoch, accountId);
   return { state, notifyLock };
 }
@@ -58,7 +71,7 @@ export function createCrossTabLockCoordinator(env, tabId, onLockRequired) {
   const storage = env.localStorage;
   const { state, notifyLock } = createCoordinatorState(storage, onLockRequired);
   const channel = createBroadcastChannelOrNull(env);
-  const getCtx = () => ({ epoch: state.observedEpoch, accountId: state.expectedAccountId });
+  const getCtx = () => ({ epoch: state.observedEpoch, generation: state.observedGeneration, accountId: state.expectedAccountId });
   const detach = attachListeners(env, channel, tabId, getCtx, notifyLock);
   return buildApi(env, storage, channel, tabId, state, notifyLock, detach);
 }
@@ -106,7 +119,7 @@ function handleChannelMessage(msg, tabId, notifyLock) {
 }
 
 function handleStorageEvent(ev, storage, getCtx, notifyLock) {
-  if (!ev || (ev.key !== EPOCH_KEY && ev.key !== STATE_KEY && ev.key !== ACCOUNT_KEY && ev.key !== null)) return;
+  if (!ev || (ev.key !== EPOCH_KEY && ev.key !== GENERATION_KEY && ev.key !== STATE_KEY && ev.key !== ACCOUNT_KEY && ev.key !== null)) return;
   verifyEpochStrict(storage, getCtx(), notifyLock);
 }
 
@@ -119,6 +132,7 @@ function verifyEpochStrict(storage, ctx, notifyLock, overrideAccountId = undefin
   const snap = readStrictLockSnapshot(storage);
   if (!snap.valid) return failEpochCheck(notifyLock, snap.reason, ctx.epoch, null);
   const targetAccount = overrideAccountId !== undefined ? overrideAccountId : ctx.accountId;
+  if (snap.generation !== ctx.generation) return failEpochCheck(notifyLock, "generation_mismatch", snap.epoch, snap.activeAccountId);
   if (snap.epoch !== ctx.epoch) return failEpochCheck(notifyLock, "epoch_mismatch", snap.epoch, snap.activeAccountId);
   if (snap.state !== "unlocked") return failEpochCheck(notifyLock, "state_locked", snap.epoch, snap.activeAccountId);
   if (targetAccount && snap.activeAccountId !== targetAccount) return failEpochCheck(notifyLock, "account_mismatch", snap.epoch, snap.activeAccountId);
@@ -139,11 +153,26 @@ function buildApi(env, storage, channel, tabId, state, notifyLock, detach) {
   const ctx = { env, storage, channel, tabId, state, notifyLock };
   return {
     getObservedEpoch: () => state.observedEpoch,
-    verifyEpoch: (acct) => verifyEpochStrict(storage, { epoch: state.observedEpoch, accountId: acct ?? null }, notifyLock, acct),
+    getObservedGeneration: () => state.observedGeneration,
+    verifyEpoch: (acct) => verifyEpochStrict(storage, { epoch: state.observedEpoch, generation: state.observedGeneration, accountId: acct ?? null }, notifyLock, acct),
     syncUnlockedState: (acct) => syncUnlockedMetadata(ctx, acct),
     ...buildLockTransitions(ctx),
     dispose: detach
   };
+}
+
+function selectGeneration(ctx, snapshot) {
+  if (snapshot.valid) return snapshot.generation;
+  const generation = ctx.env.crypto?.randomUUID?.();
+  if (!isValidGeneration(generation)) throw new Error("lock_generation_unavailable");
+  return generation;
+}
+
+function persistLockTransition(ctx, epoch, lockState, accountId, generation) {
+  writeLockMetadata(ctx.storage, epoch, lockState, accountId, generation);
+  ctx.state.observedEpoch = epoch;
+  ctx.state.observedGeneration = generation;
+  ctx.state.expectedAccountId = lockState === "unlocked" ? accountId : null;
 }
 
 function commitLockMetadata(ctx, eventType, activeAccountId) {
@@ -151,9 +180,7 @@ function commitLockMetadata(ctx, eventType, activeAccountId) {
   const snap = readStrictLockSnapshot(ctx.storage);
   const baseEpoch = snap.valid ? Math.max(ctx.state.observedEpoch, snap.epoch) : ctx.state.observedEpoch;
   const nextEpoch = baseEpoch + 1;
-  writeLockMetadata(ctx.storage, nextEpoch, "locked", activeAccountId);
-  ctx.state.observedEpoch = nextEpoch;
-  ctx.state.expectedAccountId = null;
+  persistLockTransition(ctx, nextEpoch, "locked", activeAccountId, selectGeneration(ctx, snap));
   ctx.channel?.postMessage({ eventType, lockEpoch: nextEpoch, activeAccountId, sourceTabId: ctx.tabId });
   return nextEpoch;
 }
@@ -173,9 +200,7 @@ function syncUnlockedMetadata(ctx, accountId) {
   const epoch = nextUnlockEpoch(snap, ctx.state, accountId);
   const switched = isImplicitAccountSwitch(snap, accountId);
   if (switched) ctx.notifyLock(ACCOUNT_SWITCHED_EVENT, epoch, accountId);
-  writeLockMetadata(ctx.storage, epoch, "unlocked", accountId);
-  ctx.state.observedEpoch = epoch;
-  ctx.state.expectedAccountId = accountId;
+  persistLockTransition(ctx, epoch, "unlocked", accountId, selectGeneration(ctx, snap));
   if (switched) ctx.channel?.postMessage({ eventType: ACCOUNT_SWITCHED_EVENT, lockEpoch: epoch, activeAccountId: accountId, sourceTabId: ctx.tabId });
   return epoch;
 }

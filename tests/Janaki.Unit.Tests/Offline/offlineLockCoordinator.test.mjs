@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   OFFLINE_MUTEX_NAME,
   EPOCH_KEY,
+  GENERATION_KEY,
   STATE_KEY,
   ACCOUNT_KEY,
   LOCK_NOW_EVENT,
@@ -84,6 +85,7 @@ function createTabShape(origin, options, listeners) {
     ...createEventRegistry(listeners),
     document: createEventRegistry(new Map()),
     navigator: createFakeNavigator(origin, options),
+    crypto: globalThis.crypto,
     BroadcastChannel: options.broadcastChannel ? createFakeBroadcastClass(origin.channels) : undefined
   };
 }
@@ -110,7 +112,7 @@ test("BroadcastChannel propagates manual lock and account switch across tabs imm
   await tabA.switchAccount("acc-2");
   assert.equal(tabBEvents.some((e) => e.reason === LOCK_NOW_EVENT), true);
   assert.equal(tabBEvents.some((e) => e.reason === ACCOUNT_SWITCHED_EVENT && e.activeAccountId === "acc-2"), true);
-  assert.deepEqual(Array.from(origin.backing.keys()).sort(), [ACCOUNT_KEY, EPOCH_KEY, STATE_KEY].sort());
+  assert.deepEqual(Array.from(origin.backing.keys()).sort(), [ACCOUNT_KEY, EPOCH_KEY, STATE_KEY, GENERATION_KEY].sort());
 });
 
 test("Storage event fallback, regressed/corrupt epoch and account mismatch fail closed", async () => {
@@ -158,4 +160,23 @@ test("writeLockMetadata rejects invalid lock states and negative epochs", () => 
   const storage = createFakeOrigin().makeTab().localStorage;
   assert.throws(() => writeLockMetadata(storage, -1, "locked", null), /invalid_lock_epoch/);
   assert.throws(() => writeLockMetadata(storage, 1, "plaintext-secret", null), /invalid_lock_state/);
+});
+
+test("Legacy or malformed generation metadata cannot authorize an existing session", async () => {
+  const origin = createFakeOrigin({ broadcastChannel: false, webLocks: true });
+  const coord = createCrossTabLockCoordinator(origin.makeTab(), "legacy", () => {});
+  await coord.markUnlocked("acc-1");
+  origin.backing.delete(GENERATION_KEY);
+  assert.equal(readStrictLockSnapshot(origin.makeTab().localStorage).reason, "corrupt_lock_metadata");
+  assert.equal(coord.verifyEpoch("acc-1"), false);
+  origin.backing.set(GENERATION_KEY, "invalid");
+  assert.equal(coord.verifyEpoch("acc-1"), false);
+});
+
+test("Lock metadata reconstruction fails closed when secure generation creation is unavailable", async () => {
+  const env = createFakeOrigin().makeTab();
+  env.crypto = undefined;
+  const coord = createCrossTabLockCoordinator(env, "no-crypto", () => {});
+  await assert.rejects(() => coord.markUnlocked("acc-1"), /lock_generation_unavailable/);
+  assert.equal(readStrictLockSnapshot(env.localStorage).valid, false);
 });

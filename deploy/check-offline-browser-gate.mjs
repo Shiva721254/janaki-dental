@@ -6,10 +6,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TEST_DIR = "tests/Janaki.Unit.Tests/Offline";
 const REQUIRED = new Map([
-  ["offlineLockCoordinator.test.mjs", 5],
+  ["offlineLockCoordinator.test.mjs", 7],
   ["offlineCryptoAndStore.test.mjs", 3],
   ["offlineReceiptVerifier.test.mjs", 8],
-  ["browserSecurityTests.mjs", 6],
+  ["browserSecurityTests.mjs", 7],
   ["receiptWireInterop.test.mjs", 7]
 ]);
 const TIMEOUT_MS = 120_000;

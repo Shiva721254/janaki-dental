@@ -370,3 +370,12 @@ export async function resumeSuspendedAccountTab(baseUtc) {
   const result = await decryptSwitchOperation(db, window.__suspendedSession, baseUtc);
   return { denied: !result.ok, cleared: window.__suspendedSession.dek === null };
 }
+
+export async function recreateLockMetadata(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  window.localStorage.clear(); // Only this disposable synthetic harness origin.
+  const coord = lock.createCrossTabLockCoordinator(window, "reset-fresh", () => {});
+  const restored = await store.unlockPartition(db, window, reviewOptions(baseUtc, coord, SWITCH_FIRST));
+  const read = await decryptSwitchOperation(db, restored.session, baseUtc);
+  return { epoch: coord.getObservedEpoch(), generation: coord.getObservedGeneration(), restored: restored.unlocked, recovered: read.ok, pendingCount: (await readAllStore(db, "sealed_outbox")).length };
+}
