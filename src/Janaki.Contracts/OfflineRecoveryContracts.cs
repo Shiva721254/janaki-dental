@@ -14,8 +14,11 @@ public interface IOfflineRecoveryEligibilityPolicy
 
     bool CanEnroll(SessionValidationResult session, OfflineRecoveryEnrollment enrollment, DateTimeOffset nowUtc);
 
+    bool CanRequestStepUp(SessionValidationResult session, OfflineRecoveryChallenge challenge, DateTimeOffset nowUtc);
+
     bool CanConsiderRelease(SessionValidationResult session, OfflineRecoveryEnrollment enrollment,
-        OfflineRecoveryChallenge challenge, string? verifiedRecipientThumbprint, DateTimeOffset nowUtc);
+        OfflineRecoveryChallenge challenge, OfflineRecoveryStepUpEvidence? stepUp, OfflineRecoverySessionBinding? liveBinding,
+        string? verifiedRecipientThumbprint, DateTimeOffset nowUtc);
 }
 
 // Candidate persistence port. All calls require an active clinic transaction.
@@ -46,4 +49,21 @@ public interface IOfflineRecoveryEnrollmentIntentStore
 public interface IOfflineRecoveryEnrollmentIntentService
 {
     Task<OfflineRecoveryIntentResult> CreateAsync(string sessionToken, string partition, CancellationToken ct);
+}
+
+// Server-only, in-process evidence. It is not a bearer grant and cannot authorize provider release.
+public sealed record OfflineRecoverySessionBinding(Guid SessionId, int DeviceCredentialVersion, string AccountStampDigest)
+{
+    public override string ToString() => "OfflineRecoverySessionBinding { [REDACTED] }";
+}
+
+public sealed record OfflineRecoveryStepUpEvidence(Guid EvidenceId, OfflineRecoveryChallenge Challenge,
+    OfflineRecoverySessionBinding LiveBinding, DateTimeOffset VerifiedUtc, DateTimeOffset ExpiresUtc)
+{
+    public override string ToString() => "OfflineRecoveryStepUpEvidence { [REDACTED] }";
+}
+
+public interface IOfflineRecoveryStepUpVerifier
+{
+    Task<OfflineRecoveryStepUpEvidence?> VerifyAsync(string sessionToken, Guid challengeId, string totpCode, CancellationToken ct);
 }

@@ -26,6 +26,7 @@ public static class InfrastructureExtensions
         services.AddSingleton<IClinicClock, SystemClinicClock>();
         services.AddSingleton<ICanonicalSyncFingerprint, CanonicalSyncFingerprint>();
         services.TryAddScoped<ISyncReceiptKeyProvider, UnavailableSyncReceiptKeyProvider>();
+        services.TryAddScoped<IOfflineRecoveryEscrowProvider, UnavailableOfflineRecoveryEscrowProvider>();
         services.AddScoped<ISyncReceiptSigner, SyncReceiptSigner>();
         RegisterStores(services, clinicConnectionString, allowInMemoryFallback);
         return services;

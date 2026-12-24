@@ -15,6 +15,8 @@ public sealed class OfflineRecoveryEligibilityTests
     private static readonly OfflineRecoveryEnrollment Enrollment = new(Binding, [ClinicRole.Receptionist], true);
     private static readonly OfflineRecoveryChallenge Challenge = new(Guid.NewGuid(), Binding, Session.SessionId!.Value,
         Session.MfaVerifiedUtc!.Value, Recipient, Now.AddSeconds(-30), Now.AddSeconds(90), false);
+    private static readonly OfflineRecoverySessionBinding LiveBinding = new(Session.SessionId!.Value, 1, new string('C', 64));
+    private static readonly OfflineRecoveryStepUpEvidence Evidence = new(Guid.NewGuid(), Challenge, LiveBinding, Now.AddSeconds(-10), Now.AddSeconds(50));
 
     [Fact]
     public void FreshMatchingSessionAndChallengeAreEligibleButDoNotReleaseAnyKey()
@@ -22,9 +24,9 @@ public sealed class OfflineRecoveryEligibilityTests
         using var provider = CreateProvider();
         var policy = provider.GetRequiredService<IOfflineRecoveryEligibilityPolicy>();
         Assert.True(policy.CanBeginEnrollment(Session, Binding, Now));
-        Assert.False(policy.CanConsiderRelease(Session, Enrollment with { IsActive = false }, Challenge, Recipient, Now));
+        Assert.False(policy.CanConsiderRelease(Session, Enrollment with { IsActive = false }, Challenge, Evidence, LiveBinding, Recipient, Now));
         Assert.True(policy.CanEnroll(Session, Enrollment, Now));
-        Assert.True(policy.CanConsiderRelease(Session, Enrollment, Challenge, Recipient, Now));
+        Assert.True(policy.CanConsiderRelease(Session, Enrollment, Challenge, Evidence, LiveBinding, Recipient, Now));
     }
 
     [Theory]
@@ -46,9 +48,9 @@ public sealed class OfflineRecoveryEligibilityTests
         var policy = provider.GetRequiredService<IOfflineRecoveryEligibilityPolicy>();
         Assert.All(InvalidSessions(), session => Assert.False(policy.CanEnroll(session, Enrollment, Now)));
         var replacedSession = Session with { SessionId = Guid.NewGuid() };
-        Assert.False(policy.CanConsiderRelease(replacedSession, Enrollment, Challenge, Recipient, Now));
+        Assert.False(policy.CanConsiderRelease(replacedSession, Enrollment, Challenge, Evidence, LiveBinding, Recipient, Now));
         var refreshedMfa = Session with { MfaVerifiedUtc = Now };
-        Assert.False(policy.CanConsiderRelease(refreshedMfa, Enrollment, Challenge, Recipient, Now));
+        Assert.False(policy.CanConsiderRelease(refreshedMfa, Enrollment, Challenge, Evidence, LiveBinding, Recipient, Now));
     }
 
     [Fact]
@@ -73,7 +75,7 @@ public sealed class OfflineRecoveryEligibilityTests
     {
         using var provider = CreateProvider();
         var policy = provider.GetRequiredService<IOfflineRecoveryEligibilityPolicy>();
-        Assert.All(InvalidChallenges(), challenge => Assert.False(policy.CanConsiderRelease(Session, Enrollment, challenge, Recipient, Now)));
+        Assert.All(InvalidChallenges(), challenge => Assert.False(policy.CanConsiderRelease(Session, Enrollment, challenge, Evidence, LiveBinding, Recipient, Now)));
     }
 
     [Fact]
@@ -82,7 +84,7 @@ public sealed class OfflineRecoveryEligibilityTests
         using var provider = CreateProvider();
         var policy = provider.GetRequiredService<IOfflineRecoveryEligibilityPolicy>();
         string?[] invalid = [null, new('B', 64), new('a', 64), new('Z', 64), "AA", string.Empty];
-        Assert.All(invalid, thumbprint => Assert.False(policy.CanConsiderRelease(Session, Enrollment, Challenge, thumbprint, Now)));
+        Assert.All(invalid, thumbprint => Assert.False(policy.CanConsiderRelease(Session, Enrollment, Challenge, Evidence, LiveBinding, thumbprint, Now)));
     }
 
     [Fact]
@@ -91,10 +93,34 @@ public sealed class OfflineRecoveryEligibilityTests
         using var provider = CreateProvider();
         var policy = provider.GetRequiredService<IOfflineRecoveryEligibilityPolicy>();
         var updated = Enrollment with { Binding = Binding with { Version = 2 } };
-        Assert.False(policy.CanConsiderRelease(Session, updated, Challenge, Recipient, Now));
+        Assert.False(policy.CanConsiderRelease(Session, updated, Challenge, Evidence, LiveBinding, Recipient, Now));
         var changed = Challenge with { Binding = Binding with { RecordId = Guid.NewGuid() } };
-        Assert.False(policy.CanConsiderRelease(Session, Enrollment, changed, Recipient, Now));
+        Assert.False(policy.CanConsiderRelease(Session, Enrollment, changed, Evidence, LiveBinding, Recipient, Now));
     }
+
+    [Fact]
+    public void FreshLoginAloneAndAlteredStepUpEvidenceAreDenied()
+    {
+        using var provider = CreateProvider();
+        var policy = provider.GetRequiredService<IOfflineRecoveryEligibilityPolicy>();
+        Assert.True(policy.CanRequestStepUp(Session, Challenge, Now));
+        Assert.False(policy.CanConsiderRelease(Session, Enrollment, Challenge, null, LiveBinding, Recipient, Now));
+        Assert.False(policy.CanConsiderRelease(Session, Enrollment, Challenge, Evidence, null, Recipient, Now));
+        Assert.All(InvalidEvidence(), evidence => Assert.False(policy.CanConsiderRelease(Session, Enrollment, Challenge, evidence, LiveBinding, Recipient, Now)));
+        var rotated = LiveBinding with { DeviceCredentialVersion = 2 };
+        Assert.False(policy.CanConsiderRelease(Session, Enrollment, Challenge, Evidence, rotated, Recipient, Now));
+        var replacedStamp = LiveBinding with { AccountStampDigest = new string('D', 64) };
+        Assert.False(policy.CanConsiderRelease(Session, Enrollment, Challenge, Evidence, replacedStamp, Recipient, Now));
+    }
+
+    private static OfflineRecoveryStepUpEvidence[] InvalidEvidence() =>
+    [
+        Evidence with { EvidenceId = Guid.Empty }, Evidence with { ExpiresUtc = Now },
+        Evidence with { VerifiedUtc = Now.AddSeconds(1) },
+        Evidence with { VerifiedUtc = Challenge.IssuedUtc.AddSeconds(-1) },
+        Evidence with { ExpiresUtc = Now.AddSeconds(80) },
+        Evidence with { Challenge = Challenge with { RecipientThumbprint = new string('B', 64) } }
+    ];
 
     private static SessionValidationResult[] InvalidSessions() =>
     [

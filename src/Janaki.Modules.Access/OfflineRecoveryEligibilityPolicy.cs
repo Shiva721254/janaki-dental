@@ -16,10 +16,16 @@ internal sealed class OfflineRecoveryEligibilityPolicy : IOfflineRecoveryEligibi
         enrollment.IsActive && CanBeginEnrollment(session, enrollment.Binding, nowUtc) &&
         session.Roles.ToHashSet().SetEquals(enrollment.EnrolledRoles);
 
+    public bool CanRequestStepUp(SessionValidationResult session, OfflineRecoveryChallenge challenge, DateTimeOffset nowUtc) =>
+        CanBeginEnrollment(session, challenge.Binding, nowUtc) && MatchesChallenge(session, challenge) &&
+        IsCurrentChallenge(challenge, nowUtc) && IsCanonicalThumbprint(challenge.RecipientThumbprint);
+
     public bool CanConsiderRelease(SessionValidationResult session, OfflineRecoveryEnrollment enrollment,
-        OfflineRecoveryChallenge challenge, string? verifiedRecipientThumbprint, DateTimeOffset nowUtc) =>
-        CanEnroll(session, enrollment, nowUtc) && MatchesChallenge(session, enrollment, challenge) &&
-        IsCurrentChallenge(challenge, nowUtc) && MatchesRecipient(challenge, verifiedRecipientThumbprint);
+        OfflineRecoveryChallenge challenge, OfflineRecoveryStepUpEvidence? stepUp, OfflineRecoverySessionBinding? liveBinding,
+        string? verifiedRecipientThumbprint, DateTimeOffset nowUtc) =>
+        CanEnroll(session, enrollment, nowUtc) && challenge.Binding == enrollment.Binding &&
+        CanRequestStepUp(session, challenge, nowUtc) && MatchesRecipient(challenge, verifiedRecipientThumbprint) &&
+        MatchesStepUp(challenge, stepUp, liveBinding, nowUtc);
 
     private static bool IsFreshSession(SessionValidationResult session, DateTimeOffset nowUtc) =>
         session.IsValid && session.FailureReason is null && session.SessionId is Guid sessionId && sessionId != Guid.Empty &&
@@ -35,9 +41,8 @@ internal sealed class OfflineRecoveryEligibilityPolicy : IOfflineRecoveryEligibi
         session.Roles.Count > 0 && session.Roles.All(Enum.IsDefined) &&
         session.Permissions.Contains(ClinicPermissions.AppointmentsRead, StringComparer.Ordinal);
 
-    private static bool MatchesChallenge(SessionValidationResult session, OfflineRecoveryEnrollment enrollment,
-        OfflineRecoveryChallenge challenge) =>
-        challenge.ChallengeId != Guid.Empty && !challenge.IsConsumed && challenge.Binding == enrollment.Binding &&
+    private static bool MatchesChallenge(SessionValidationResult session, OfflineRecoveryChallenge challenge) =>
+        challenge.ChallengeId != Guid.Empty && !challenge.IsConsumed &&
         challenge.SessionId == session.SessionId && challenge.MfaVerifiedUtc == session.MfaVerifiedUtc;
 
     private static bool IsCurrentChallenge(OfflineRecoveryChallenge challenge, DateTimeOffset nowUtc) =>
@@ -47,6 +52,18 @@ internal sealed class OfflineRecoveryEligibilityPolicy : IOfflineRecoveryEligibi
     private static bool MatchesRecipient(OfflineRecoveryChallenge challenge, string? verifiedRecipientThumbprint) =>
         IsCanonicalThumbprint(verifiedRecipientThumbprint) &&
         string.Equals(challenge.RecipientThumbprint, verifiedRecipientThumbprint, StringComparison.Ordinal);
+
+    private static bool MatchesStepUp(OfflineRecoveryChallenge challenge, OfflineRecoveryStepUpEvidence? stepUp,
+        OfflineRecoverySessionBinding? liveBinding, DateTimeOffset nowUtc) =>
+        stepUp is not null && liveBinding is not null && stepUp.EvidenceId != Guid.Empty &&
+        stepUp.Challenge == challenge && stepUp.LiveBinding == liveBinding &&
+        liveBinding.SessionId == challenge.SessionId && liveBinding.DeviceCredentialVersion > 0 &&
+        IsCanonicalThumbprint(liveBinding.AccountStampDigest) && IsCurrentStepUp(stepUp, nowUtc);
+
+    private static bool IsCurrentStepUp(OfflineRecoveryStepUpEvidence stepUp, DateTimeOffset nowUtc) =>
+        stepUp.VerifiedUtc >= stepUp.Challenge.IssuedUtc && stepUp.VerifiedUtc <= nowUtc &&
+        nowUtc < stepUp.ExpiresUtc && stepUp.ExpiresUtc <= stepUp.Challenge.ExpiresUtc &&
+        stepUp.ExpiresUtc - stepUp.VerifiedUtc <= TimeSpan.FromMinutes(1);
 
     private static bool IsCanonicalThumbprint(string? value) =>
         value is { Length: 64 } && value.All(c => char.IsAsciiHexDigitUpper(c));
