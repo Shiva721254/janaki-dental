@@ -32,6 +32,8 @@ public interface IOfflineRecoveryChallengeStore
     Task<bool> TryConsumeAsync(OfflineRecoveryChallenge expected, CancellationToken ct);
     Task<bool> TryRecordStepUpAsync(OfflineRecoveryStepUpEvidence evidence, SessionValidationResult verifiedSession, CancellationToken ct);
     Task<OfflineRecoveryStepUpEvidence?> FindStepUpAsync(Guid challengeId, CancellationToken ct);
+    Task<bool> TryReserveEvidenceAsync(OfflineRecoveryReservationAttempt attempt, SessionValidationResult verifiedSession, CancellationToken ct);
+    Task<OfflineRecoveryCandidateReservation?> FindReservationAsync(Guid challengeId, CancellationToken ct);
 }
 
 // A pending enrollment intent cannot be interpreted as an enrolled or recoverable data key.
@@ -68,4 +70,18 @@ public sealed record OfflineRecoveryStepUpEvidence(Guid EvidenceId, OfflineRecov
 public interface IOfflineRecoveryStepUpVerifier
 {
     Task<OfflineRecoveryStepUpEvidence?> VerifyAsync(string sessionToken, Guid challengeId, string totpCode, CancellationToken ct);
+}
+
+// Candidate evidence reservation only; an enrollment intent is not an active escrow enrollment.
+public sealed record OfflineRecoveryReservationAttempt(Guid ReservationId, Guid ChallengeId, Guid EvidenceId, string VerifiedRecipientThumbprint);
+public sealed record OfflineRecoveryCandidateReservation(Guid ReservationId, Guid ChallengeId, Guid EvidenceId, DateTimeOffset ReservedUtc);
+
+public interface IOfflineRecoveryRecipientKeyParser
+{
+    string? Thumbprint(string? base64);
+}
+
+public interface IOfflineRecoveryCandidateReservationService
+{
+    Task<Guid?> ReserveAsync(string sessionToken, Guid challengeId, string recipientSpkiBase64, CancellationToken ct);
 }

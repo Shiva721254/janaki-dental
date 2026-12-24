@@ -132,4 +132,10 @@ internal sealed class UnavailableOfflineRecoveryChallengeStore : IOfflineRecover
 
     public Task<OfflineRecoveryStepUpEvidence?> FindStepUpAsync(Guid challengeId, CancellationToken ct) =>
         Task.FromException<OfflineRecoveryStepUpEvidence?>(new InvalidOperationException(Failure));
+
+    public Task<bool> TryReserveEvidenceAsync(OfflineRecoveryReservationAttempt attempt, SessionValidationResult verifiedSession, CancellationToken ct) =>
+        Task.FromException<bool>(new InvalidOperationException(Failure));
+
+    public Task<OfflineRecoveryCandidateReservation?> FindReservationAsync(Guid challengeId, CancellationToken ct) =>
+        Task.FromException<OfflineRecoveryCandidateReservation?>(new InvalidOperationException(Failure));
 }

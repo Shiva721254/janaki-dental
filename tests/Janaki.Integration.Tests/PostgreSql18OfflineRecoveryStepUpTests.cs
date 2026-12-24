@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Janaki.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -54,6 +55,77 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
         Assert.False(await Transaction(scope).ExecuteAsync(ct => store.TryRecordStepUpAsync(evidence with { LiveBinding = evidence.LiveBinding with { DeviceCredentialVersion = 1 } }, session, ct), CancellationToken.None));
     }
 
+    [Fact]
+    public async Task CandidateReservationRejectsWrongRecipientAndAllowsOneConcurrentWinner()
+    {
+        using var provider = BuildProvider();
+        var recipient = GenerateReservationRecipient();
+        var fixture = await SeedRecoveryStepUpAsync(provider, recipient);
+        Assert.NotNull(await VerifyRecoveryStepUpAsync(provider, fixture));
+        Assert.Null(await ReserveCandidateAsync(provider, fixture, GenerateReservationRecipient()));
+        var results = await Task.WhenAll(ReserveCandidateAsync(provider, fixture, recipient), ReserveCandidateAsync(provider, fixture, recipient));
+        var winner = Assert.Single(results, result => result.HasValue);
+        Assert.Equal(winner, (await ReadCandidateReservationAsync(provider, fixture.Challenge.ChallengeId))!.ReservationId);
+        Assert.True((await ReadRecoveryAsync(provider, fixture.Challenge.ChallengeId))!.IsConsumed);
+    }
+
+    [Fact]
+    public async Task CandidateReservationAuditFailureRollsBackReservationAndConsumption()
+    {
+        using var failing = BuildProvider(failFinalAuditAction: "offline_recovery.candidate_reservation");
+        var recipient = GenerateReservationRecipient();
+        var fixture = await SeedRecoveryStepUpAsync(failing, recipient);
+        Assert.NotNull(await VerifyRecoveryStepUpAsync(failing, fixture));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ReserveCandidateAsync(failing, fixture, recipient));
+        using var retry = BuildProvider();
+        Assert.Null(await ReadCandidateReservationAsync(retry, fixture.Challenge.ChallengeId));
+        Assert.False((await ReadRecoveryAsync(retry, fixture.Challenge.ChallengeId))!.IsConsumed);
+        Assert.NotNull(await ReserveCandidateAsync(retry, fixture, recipient));
+    }
+
+    [Fact]
+    public async Task CandidateReservationRequiresPersistedEvidenceAndRejectsLegacyConsumption()
+    {
+        using var provider = BuildProvider();
+        var recipient = GenerateReservationRecipient();
+        var fixture = await SeedRecoveryStepUpAsync(provider, recipient);
+        Assert.Null(await ReserveCandidateAsync(provider, fixture, recipient));
+        Assert.NotNull(await VerifyRecoveryStepUpAsync(provider, fixture));
+        Assert.True(await ConsumeRecoveryAsync(provider, fixture.Challenge));
+        Assert.Null(await ReserveCandidateAsync(provider, fixture, recipient));
+        Assert.Null(await ReadCandidateReservationAsync(provider, fixture.Challenge.ChallengeId));
+    }
+
+    [Fact]
+    public async Task CandidateReservationDeniesMissingIntentEvenWithMatchingFreshEvidence()
+    {
+        using var provider = BuildProvider();
+        var recipient = GenerateReservationRecipient();
+        var fixture = await SeedRecoveryStepUpAsync(provider, recipient, createIntent: false);
+        Assert.NotNull(await VerifyRecoveryStepUpAsync(provider, fixture));
+        Assert.Null(await ReserveCandidateAsync(provider, fixture, recipient));
+        Assert.False((await ReadRecoveryAsync(provider, fixture.Challenge.ChallengeId))!.IsConsumed);
+    }
+
+    private static string GenerateReservationRecipient()
+    {
+        using var recipient = RSA.Create(3072);
+        return Convert.ToBase64String(recipient.ExportSubjectPublicKeyInfo());
+    }
+
+    private static async Task<Guid?> ReserveCandidateAsync(ServiceProvider provider, RecoveryStepUpFixture fixture, string recipient)
+    {
+        using var scope = provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IOfflineRecoveryCandidateReservationService>()
+            .ReserveAsync(fixture.Token, fixture.Challenge.ChallengeId, recipient, CancellationToken.None);
+    }
+
+    private static async Task<OfflineRecoveryCandidateReservation?> ReadCandidateReservationAsync(ServiceProvider provider, Guid challengeId)
+    {
+        using var scope = provider.CreateScope();
+        return await Transaction(scope).ExecuteAsync(ct => RecoveryStore(scope).FindReservationAsync(challengeId, ct), CancellationToken.None);
+    }
+
     private static async Task<OfflineRecoveryStepUpEvidence?> ReadPersistedStepUpAsync(ServiceProvider provider, Guid challengeId)
     {
         using var scope = provider.CreateScope();
@@ -71,14 +143,14 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
         Assert.Equal(evidence.ExpiresUtc.ToUnixTimeMilliseconds(), persisted.ExpiresUtc.ToUnixTimeMilliseconds());
     }
 
-    private static async Task<RecoveryStepUpFixture> SeedRecoveryStepUpAsync(ServiceProvider provider)
+    private static async Task<RecoveryStepUpFixture> SeedRecoveryStepUpAsync(ServiceProvider provider, string? recipientSpki = null, bool createIntent = true)
     {
         using var scope = provider.CreateScope();
         var password = "Synthetic!" + Guid.NewGuid().ToString("N");
         var setup = await BootstrapRecoveryOwnerAsync(scope, password);
         var auth = scope.ServiceProvider.GetRequiredService<IAccessAuthenticationPort>();
         var login = await LoginRecoveryOwnerAsync(auth, setup, password);
-        var challenge = await PersistRecoveryStepUpChallengeAsync(scope, auth, login.SessionToken!);
+        var challenge = await PersistRecoveryStepUpChallengeAsync(scope, auth, login.SessionToken!, recipientSpki, createIntent);
         var code = scope.ServiceProvider.GetRequiredService<ITotpCodeProvider>().GenerateCode(setup.Owner.TotpSecretBase32, DateTimeOffset.UtcNow);
         return new(login.SessionToken!, challenge, code);
     }
@@ -99,16 +171,26 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
         return result;
     }
 
-    private static async Task<OfflineRecoveryChallenge> PersistRecoveryStepUpChallengeAsync(IServiceScope scope, IAccessAuthenticationPort auth, string token)
+    private static async Task<OfflineRecoveryChallenge> PersistRecoveryStepUpChallengeAsync(IServiceScope scope, IAccessAuthenticationPort auth, string token, string? recipientSpki, bool createIntent)
     {
         var session = await auth.ValidateSessionAsync(token, CancellationToken.None);
         Assert.True(session.IsValid);
-        var challenge = BuildRecoveryChallenge(session, "valid");
+        var challenge = await BuildStepUpChallengeAsync(scope, session, token, recipientSpki, createIntent);
         return await Transaction(scope).ExecuteAsync(async ct =>
         {
             Assert.True(await RecoveryStore(scope).TryCreateAsync(challenge, ct));
             return (await RecoveryStore(scope).FindAsync(challenge.ChallengeId, ct))!;
         }, CancellationToken.None);
+    }
+
+    private static async Task<OfflineRecoveryChallenge> BuildStepUpChallengeAsync(IServiceScope scope, SessionValidationResult session, string token, string? recipientSpki, bool createIntent)
+    {
+        if (recipientSpki is null) return BuildRecoveryChallenge(session, "valid");
+        if (!createIntent) return BuildRecoveryChallenge(session, "valid") with { RecipientThumbprint = Convert.ToHexString(SHA256.HashData(Convert.FromBase64String(recipientSpki))) };
+        var intent = await scope.ServiceProvider.GetRequiredService<IOfflineRecoveryEnrollmentIntentService>().CreateAsync(token, "reception_schedule", CancellationToken.None);
+        Assert.True(intent.Created);
+        var challenge = BuildRecoveryChallenge(session, "valid");
+        return challenge with { Binding = challenge.Binding with { RecordId = intent.IntentId!.Value }, RecipientThumbprint = Convert.ToHexString(SHA256.HashData(Convert.FromBase64String(recipientSpki))) };
     }
 
     private static async Task<OfflineRecoveryStepUpEvidence?> VerifyRecoveryStepUpAsync(ServiceProvider provider, RecoveryStepUpFixture fixture)

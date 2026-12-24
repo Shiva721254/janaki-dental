@@ -77,6 +77,8 @@ public sealed class P03PersistenceFallbackTests
         var store = scope.ServiceProvider.GetRequiredService<IOfflineRecoveryChallengeStore>();
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.FindStepUpAsync(Guid.NewGuid(), CancellationToken.None));
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryRecordStepUpAsync(null!, null!, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.FindReservationAsync(Guid.NewGuid(), CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryReserveEvidenceAsync(null!, null!, CancellationToken.None));
     }
 
     private static ServiceProvider BuildProvider()

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Janaki.Contracts;
 using Janaki.Infrastructure;
 using Janaki.Modules.Access;
@@ -111,6 +112,45 @@ public sealed class OfflineRecoveryStepUpTests
         Assert.Null(await harness.VerifyAsync(login.Token, code));
     }
 
+    [Fact]
+    public void RecipientParserAcceptsOnlyCanonicalCandidateRsaPublicSpki()
+    {
+        using var candidate = RSA.Create(3072);
+        var spki = candidate.ExportSubjectPublicKeyInfo();
+        using var harness = new StepUpHarness();
+        var parser = harness.Provider.GetRequiredService<IOfflineRecoveryRecipientKeyParser>();
+        var canonical = Convert.ToBase64String(spki);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(spki)), parser.Thumbprint(canonical));
+        Assert.Null(parser.Thumbprint(canonical + " "));
+        Assert.Null(parser.Thumbprint(Convert.ToBase64String([.. spki, 0])));
+        Assert.Null(parser.Thumbprint(new string('!', 500)));
+    }
+
+    [Fact]
+    public void RecipientParserRejectsWeakAndPrivateKeyMaterial()
+    {
+        using var harness = new StepUpHarness();
+        var parser = harness.Provider.GetRequiredService<IOfflineRecoveryRecipientKeyParser>();
+        using var weak = RSA.Create(2048);
+        using var candidate = RSA.Create(3072);
+        Assert.Null(parser.Thumbprint(Convert.ToBase64String(weak.ExportSubjectPublicKeyInfo())));
+        Assert.Null(parser.Thumbprint(Convert.ToBase64String(candidate.ExportPkcs8PrivateKey())));
+    }
+
+    [Fact]
+    public async Task CandidateServiceRequiresVerifiedEvidenceAndExactRecipientWithoutInvokingProvider()
+    {
+        using var harness = new StepUpHarness();
+        var login = await harness.LoginAsync(useRecoveryCode: true);
+        using var recipient = RSA.Create(3072);
+        var spki = Convert.ToBase64String(recipient.ExportSubjectPublicKeyInfo());
+        harness.Challenges.Challenge = harness.Challenges.Challenge! with { RecipientThumbprint = Convert.ToHexString(SHA256.HashData(Convert.FromBase64String(spki))) };
+        Assert.Null(await harness.ReserveAsync(login.Token, spki));
+        Assert.NotNull(await harness.VerifyAsync(login.Token, harness.NextTotp(login.TotpSeed)));
+        Assert.Null(await harness.ReserveAsync(login.Token, "invalid-spki"));
+        Assert.NotNull(await harness.ReserveAsync(login.Token, spki));
+    }
+
     private static OfflineRecoveryChallenge BuildSyntheticChallenge()
     {
         var now = DateTimeOffset.UtcNow;
@@ -175,6 +215,9 @@ public sealed class OfflineRecoveryStepUpTests
         public Task<OfflineRecoveryStepUpEvidence?> VerifyAsync(string token, string code) =>
             Provider.GetRequiredService<IOfflineRecoveryStepUpVerifier>().VerifyAsync(token, Challenges.Challenge!.ChallengeId, code, CancellationToken.None);
 
+        public Task<Guid?> ReserveAsync(string token, string spki) =>
+            Provider.GetRequiredService<IOfflineRecoveryCandidateReservationService>().ReserveAsync(token, Challenges.Challenge!.ChallengeId, spki, CancellationToken.None);
+
         public Task BlockDeviceAsync(string deviceId) =>
             Provider.GetRequiredService<IDeviceStore>().SetBlockedAsync(deviceId, true, CancellationToken.None);
 
@@ -211,6 +254,10 @@ public sealed class OfflineRecoveryStepUpTests
             return Task.FromResult(result);
         }
 
+        public Task<bool> TryReserveEvidenceAsync(OfflineRecoveryReservationAttempt attempt, SessionValidationResult verifiedSession, CancellationToken ct) =>
+            Task.FromResult(Evidence is not null && Evidence.EvidenceId == attempt.EvidenceId && Evidence.Challenge.ChallengeId == attempt.ChallengeId &&
+                Evidence.Challenge.RecipientThumbprint == attempt.VerifiedRecipientThumbprint && verifiedSession.IsValid);
+        public Task<OfflineRecoveryCandidateReservation?> FindReservationAsync(Guid challengeId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> TryCreateAsync(OfflineRecoveryChallenge challenge, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<bool> TryConsumeAsync(OfflineRecoveryChallenge expected, CancellationToken ct) => throw new NotSupportedException();
