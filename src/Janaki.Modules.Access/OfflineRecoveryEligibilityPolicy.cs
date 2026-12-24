@@ -9,9 +9,12 @@ internal sealed class OfflineRecoveryEligibilityPolicy : IOfflineRecoveryEligibi
     private static readonly TimeSpan MfaWindow = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ChallengeWindow = TimeSpan.FromMinutes(2);
 
+    public bool CanBeginEnrollment(SessionValidationResult session, OfflineRecoveryBinding binding, DateTimeOffset nowUtc) =>
+        IsFreshSession(session, nowUtc) && MatchesPrincipal(session, binding) && HasEligibleRoles(session);
+
     public bool CanEnroll(SessionValidationResult session, OfflineRecoveryEnrollment enrollment, DateTimeOffset nowUtc) =>
-        enrollment.IsActive && IsFreshSession(session, nowUtc) &&
-        MatchesPrincipal(session, enrollment.Binding) && HasUnchangedRoles(session, enrollment);
+        enrollment.IsActive && CanBeginEnrollment(session, enrollment.Binding, nowUtc) &&
+        session.Roles.ToHashSet().SetEquals(enrollment.EnrolledRoles);
 
     public bool CanConsiderRelease(SessionValidationResult session, OfflineRecoveryEnrollment enrollment,
         OfflineRecoveryChallenge challenge, string? verifiedRecipientThumbprint, DateTimeOffset nowUtc) =>
@@ -28,9 +31,8 @@ internal sealed class OfflineRecoveryEligibilityPolicy : IOfflineRecoveryEligibi
         string.Equals(session.DeviceId, binding.DeviceId, StringComparison.Ordinal) &&
         string.Equals(binding.Partition, "reception_schedule", StringComparison.Ordinal);
 
-    private static bool HasUnchangedRoles(SessionValidationResult session, OfflineRecoveryEnrollment enrollment) =>
+    private static bool HasEligibleRoles(SessionValidationResult session) =>
         session.Roles.Count > 0 && session.Roles.All(Enum.IsDefined) &&
-        session.Roles.ToHashSet().SetEquals(enrollment.EnrolledRoles) &&
         session.Permissions.Contains(ClinicPermissions.AppointmentsRead, StringComparer.Ordinal);
 
     private static bool MatchesChallenge(SessionValidationResult session, OfflineRecoveryEnrollment enrollment,

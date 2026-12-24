@@ -21,6 +21,8 @@ public sealed class OfflineRecoveryEligibilityTests
     {
         using var provider = CreateProvider();
         var policy = provider.GetRequiredService<IOfflineRecoveryEligibilityPolicy>();
+        Assert.True(policy.CanBeginEnrollment(Session, Binding, Now));
+        Assert.False(policy.CanConsiderRelease(Session, Enrollment with { IsActive = false }, Challenge, Recipient, Now));
         Assert.True(policy.CanEnroll(Session, Enrollment, Now));
         Assert.True(policy.CanConsiderRelease(Session, Enrollment, Challenge, Recipient, Now));
     }

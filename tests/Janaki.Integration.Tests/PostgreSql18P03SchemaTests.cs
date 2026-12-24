@@ -48,7 +48,7 @@ public sealed class PostgreSql18P03SchemaTests : IAsyncLifetime
             WHERE (table_schema, table_name) IN (('patients','patient'), ('catalogue','treatment'), ('appointments','appointment'));
             """;
         Assert.Equal(3L, await ReadCountAsync(sql));
-        Assert.Equal(2L, await ReadCountAsync("SELECT count(*) FROM information_schema.tables WHERE table_schema='access' AND table_name IN ('offline_recovery_challenge', 'offline_recovery_consumption');"));
+        Assert.Equal(3L, await ReadCountAsync("SELECT count(*) FROM information_schema.tables WHERE table_schema='access' AND table_name IN ('offline_recovery_challenge', 'offline_recovery_consumption', 'offline_recovery_enrollment_intent');"));
         Assert.Equal(0L, await ReadCountAsync("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('clinical', 'billing');"));
     }
 

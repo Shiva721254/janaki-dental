@@ -72,8 +72,11 @@ public static class InfrastructureExtensions
         RegisterPostgresBusinessStores(services);
     }
 
-    private static void RegisterPostgresRecoveryStores(IServiceCollection services) =>
+    private static void RegisterPostgresRecoveryStores(IServiceCollection services)
+    {
         services.AddScoped<IOfflineRecoveryChallengeStore, PostgresOfflineRecoveryChallengeStore>();
+        services.AddScoped<IOfflineRecoveryEnrollmentIntentStore, PostgresOfflineRecoveryEnrollmentIntentStore>();
+    }
 
     private static void RegisterPostgresBusinessStores(IServiceCollection services)
     {
@@ -101,5 +104,6 @@ public static class InfrastructureExtensions
         services.AddScoped<IAppointmentRepository, UnavailableAppointmentRepository>();
         services.AddScoped<ISyncOperationLogStore, UnavailableSyncOperationLogStore>();
         services.AddScoped<IOfflineRecoveryChallengeStore, UnavailableOfflineRecoveryChallengeStore>();
+        services.AddScoped<IOfflineRecoveryEnrollmentIntentStore, UnavailableOfflineRecoveryEnrollmentIntentStore>();
     }
 }
