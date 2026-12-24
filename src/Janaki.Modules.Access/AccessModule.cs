@@ -41,6 +41,7 @@ public static class AccessModuleExtensions
     {
         RegisterStatusServices(services);
         RegisterSecurityServices(services);
+        services.AddSingleton<IOfflineRecoveryEligibilityPolicy, OfflineRecoveryEligibilityPolicy>();
         return services;
     }
 
