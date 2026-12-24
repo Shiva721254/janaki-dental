@@ -2,7 +2,7 @@ using Janaki.Contracts;
 
 namespace Janaki.Modules.Access;
 
-// No endpoint or durable grant. An eventual release coordinator must persist and atomically consume proof.
+// No endpoint or release grant. Verified evidence and audit commit together; reservation must separately consume durable proof.
 internal sealed class OfflineRecoveryStepUpVerifier(IAccessAuthenticationPort authentication, ISessionStore sessions,
     IOfflineRecoveryChallengeStore challenges, IOfflineRecoveryEligibilityPolicy eligibility,
     IClinicTransactionScope transaction, IActivityAuditPort audit, IClinicClock clock) : IOfflineRecoveryStepUpVerifier
@@ -27,7 +27,8 @@ internal sealed class OfflineRecoveryStepUpVerifier(IAccessAuthenticationPort au
         if (after is null || !SameState(before, after)) return null;
         var expires = Min(verifiedUtc.AddMinutes(1), after.Challenge.ExpiresUtc);
         if (verifiedUtc < after.Challenge.IssuedUtc || clock.UtcNow < verifiedUtc || clock.UtcNow >= expires) return null;
-        return new(Guid.NewGuid(), after.Challenge, after.Binding, verifiedUtc, expires);
+        var evidence = new OfflineRecoveryStepUpEvidence(Guid.NewGuid(), after.Challenge, after.Binding, verifiedUtc, expires);
+        return await challenges.TryRecordStepUpAsync(evidence, after.Principal, ct) ? evidence : null;
     }
 
     private async Task<VerifiedState?> ReadStateAsync(string token, Guid challengeId, CancellationToken ct)
@@ -35,6 +36,7 @@ internal sealed class OfflineRecoveryStepUpVerifier(IAccessAuthenticationPort au
         if (string.IsNullOrWhiteSpace(token) || challengeId == Guid.Empty) return null;
         var challenge = await challenges.FindAsync(challengeId, ct);
         if (challenge is null || challenge.ChallengeId != challengeId) return null;
+        if (await challenges.FindStepUpAsync(challengeId, ct) is not null) return null;
         var principal = await authentication.ValidateSessionAsync(token, ct);
         if (!eligibility.CanRequestStepUp(principal, challenge, clock.UtcNow)) return null;
         var session = await sessions.FindByTokenHashAsync(OpaqueTokenGenerator.HashSecret(token), ct);

@@ -20,6 +20,7 @@ public sealed class OfflineRecoveryStepUpTests
         Assert.NotNull(evidence);
         Assert.Equal(harness.Challenges.Challenge, evidence.Challenge);
         Assert.Equal(1, evidence.LiveBinding.DeviceCredentialVersion);
+        Assert.Equal(evidence, harness.Challenges.Evidence);
         Assert.Null(await harness.VerifyAsync(login.Token, code));
     }
 
@@ -82,6 +83,32 @@ public sealed class OfflineRecoveryStepUpTests
             new(challenge.Binding, "synthetic-provider", "candidate", "opaque-synthetic-envelope"), new(challenge.RecipientThumbprint, "synthetic-public-material"));
         await Assert.ThrowsAsync<OfflineRecoveryProviderUnavailableException>(() => provider.RewrapAsync(request, CancellationToken.None));
         Assert.DoesNotContain("opaque-synthetic-envelope", request.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RecordedChallengeCannotCreateSecondEvidenceWithFreshTotp()
+    {
+        using var harness = new StepUpHarness();
+        var login = await harness.LoginAsync(useRecoveryCode: true);
+        var evidence = await harness.VerifyAsync(login.Token, harness.NextTotp(login.TotpSeed));
+        Assert.NotNull(evidence);
+        var next = harness.NextTotp(login.TotpSeed);
+        Assert.Null(await harness.VerifyAsync(login.Token, next));
+        harness.Challenges.Challenge = harness.Challenges.Challenge! with { ChallengeId = Guid.NewGuid() };
+        Assert.NotNull(await harness.VerifyAsync(login.Token, next));
+    }
+
+    [Fact]
+    public async Task EvidencePersistenceFailureDoesNotReturnProofOrUnconsumeTotp()
+    {
+        using var harness = new StepUpHarness();
+        var login = await harness.LoginAsync(useRecoveryCode: true);
+        harness.Challenges.RejectEvidence = true;
+        var code = harness.NextTotp(login.TotpSeed);
+        Assert.Null(await harness.VerifyAsync(login.Token, code));
+        Assert.Null(harness.Challenges.Evidence);
+        harness.Challenges.RejectEvidence = false;
+        Assert.Null(await harness.VerifyAsync(login.Token, code));
     }
 
     private static OfflineRecoveryChallenge BuildSyntheticChallenge()
@@ -163,6 +190,18 @@ public sealed class OfflineRecoveryStepUpTests
     {
         public OfflineRecoveryChallenge? Challenge { get; set; }
         public OfflineRecoveryChallenge? ReplaceAfterRead { get; set; }
+        public OfflineRecoveryStepUpEvidence? Evidence { get; private set; }
+        public bool RejectEvidence { get; set; }
+
+        public Task<OfflineRecoveryStepUpEvidence?> FindStepUpAsync(Guid challengeId, CancellationToken ct) =>
+            Task.FromResult(Evidence?.Challenge.ChallengeId == challengeId ? Evidence : null);
+
+        public Task<bool> TryRecordStepUpAsync(OfflineRecoveryStepUpEvidence evidence, SessionValidationResult verifiedSession, CancellationToken ct)
+        {
+            if (RejectEvidence || Evidence?.Challenge.ChallengeId == evidence.Challenge.ChallengeId) return Task.FromResult(false);
+            Evidence = evidence;
+            return Task.FromResult(true);
+        }
 
         public Task<OfflineRecoveryChallenge?> FindAsync(Guid challengeId, CancellationToken ct)
         {
