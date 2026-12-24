@@ -1,0 +1,24 @@
+@using Janaki.Clinic.UI.Services
+
+<section class="panel" role="region" aria-labelledby="lock-heading">
+  <h2 id="lock-heading">Session Locked — Reauthentication Required</h2>
+  <p>
+    @(State.OfflineWindowExpired
+      ? "Your bounded offline unlock window has expired. Online server login with MFA is required. Unsynced outbox records remain sealed."
+      : "In-memory decrypted keys have been cleared. Reauthenticate through the clinic security flow to resume.")
+  </p>
+  <p class="badge badge-warn">Pending sealed outbox items: @State.PendingSyncCount</p>
+  <div style="margin-top: 1rem;">
+    <button type="button" class="btn" @onclick="OnReauthenticateRequested">
+      Proceed to Authenticated Unlock
+    </button>
+  </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public OfflineBannerState State { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnReauthenticateRequested { get; set; }
+}

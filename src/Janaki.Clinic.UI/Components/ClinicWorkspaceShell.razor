@@ -1,0 +1,48 @@
+@using Janaki.Clinic.UI.Services
+@inject IOfflineSyncUiService OfflineSyncService
+
+<a class="skip-link" href="#main-content">Skip to main content</a>
+
+<div class="clinic-shell">
+  <ClinicShellBanner Title="Janaki Dental Clinic" Subtitle="Staff PWA Workspace (P03 WP07 Preview — Synthetic Data)" />
+  <OfflineStatusBar State="_bannerState" OnLockRequested="LockAsync" />
+
+  @if (_bannerState.IsLocked)
+  {
+    <main id="main-content" tabindex="-1">
+      <LockAndReauthPanel State="_bannerState" OnReauthenticateRequested="ReauthenticateAsync" />
+    </main>
+  }
+  else
+  {
+    <nav class="nav-tabs" aria-label="Clinic workspace sections">
+      <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "patients" ? "page" : null)" @onclick='() => _activeTab = "patients"'>Patients</button>
+      <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "catalogue" ? "page" : null)" @onclick='() => _activeTab = "catalogue"'>Treatment Catalogue</button>
+      <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "schedule" ? "page" : null)" @onclick='() => _activeTab = "schedule"'>Schedule</button>
+      <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "sync" ? "page" : null)" @onclick='() => _activeTab = "sync"'>Sync &amp; Conflicts</button>
+    </nav>
+
+    <main id="main-content" tabindex="-1">
+      @if (_activeTab == "patients") { <PatientManagementPanel /> }
+      else if (_activeTab == "catalogue") { <TreatmentCataloguePanel /> }
+      else if (_activeTab == "schedule") { <AppointmentSchedulePanel /> }
+      else { <PendingSyncConflictPanel OnSyncStateChanged="RefreshBannerAsync" /> }
+    </main>
+  }
+</div>
+
+@code {
+    private string _activeTab = "patients";
+    private OfflineBannerState _bannerState = new(false, false, false, false, 0, 0, "Loading status…");
+
+    protected override Task OnInitializedAsync() => RefreshBannerAsync();
+
+    private async Task RefreshBannerAsync() =>
+        _bannerState = await OfflineSyncService.GetBannerStateAsync(CancellationToken.None);
+
+    private async Task LockAsync() =>
+        _bannerState = await OfflineSyncService.RequestLockAsync(CancellationToken.None);
+
+    private async Task ReauthenticateAsync() =>
+        _bannerState = await OfflineSyncService.RequestReauthenticateAsync(CancellationToken.None);
+}

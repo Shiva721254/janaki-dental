@@ -1,0 +1,83 @@
+@using Janaki.Clinic.UI.Services
+@inject IPatientUiService PatientService
+
+<section class="grid-two" aria-labelledby="patients-heading">
+  <div class="panel">
+    <h2 id="patients-heading">Patient Search &amp; Directory</h2>
+    <div class="field">
+      <label for="patient-search">Search by name, clinic number, or phone</label>
+      <input id="patient-search" type="search" @bind="_query" aria-describedby="patient-search-help" />
+      <small id="patient-search-help">Synthetic preview data only; no clinical diagnoses shown.</small>
+    </div>
+    <button type="button" class="btn btn-secondary" @onclick="SearchAsync">Search Patients</button>
+
+    <div class="table-wrap" style="margin-top: 1rem;">
+      @if (_patients.Count == 0)
+      {
+        <p role="status">No matching patients found.</p>
+      }
+      else
+      {
+        <table>
+          <thead><tr><th scope="col">Clinic #</th><th scope="col">Full Name</th><th scope="col">Phone</th><th scope="col">Action</th></tr></thead>
+          <tbody>
+            @foreach (var p in _patients)
+            {
+              <tr>
+                <td>@p.ClinicNumber</td><td>@p.FullName</td><td>@p.Phone</td>
+                <td><button type="button" class="btn btn-secondary" @onclick="() => BeginEdit(p)">Edit</button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>@(_editingId is null ? "Register Patient" : "Edit Patient Demographics")</h2>
+    @if (_feedback is not null)
+    {
+      <div class="alert @(_feedback.Succeeded ? "alert-ok" : "alert-danger")" role="status">@_feedback.Message</div>
+    }
+    <div class="field"><label for="p-clinic-num">Clinic Number</label><input id="p-clinic-num" @bind="_form.ClinicNumber" /></div>
+    <div class="field"><label for="p-full-name">Full Name</label><input id="p-full-name" @bind="_form.FullName" /></div>
+    <div class="field"><label for="p-phone">Phone</label><input id="p-phone" @bind="_form.Phone" /></div>
+    <div class="field"><label for="p-dob">Date of Birth (YYYY-MM-DD)</label><input id="p-dob" @bind="_form.DateOfBirth" /></div>
+    <div class="field"><label for="p-notes">Non-Clinical Notes</label><textarea id="p-notes" @bind="_form.NonClinicalNotes"></textarea></div>
+    <button type="button" class="btn" @onclick="SaveAsync">Save Patient</button>
+    <button type="button" class="btn btn-secondary" @onclick="ResetForm">Clear</button>
+  </div>
+</section>
+
+@code {
+    private string _query = string.Empty;
+    private IReadOnlyList<PatientViewModel> _patients = [];
+    private PatientFormModel _form = new();
+    private Guid? _editingId;
+    private UiActionFeedback? _feedback;
+
+    protected override Task OnInitializedAsync() => SearchAsync();
+
+    private async Task SearchAsync() =>
+        _patients = await PatientService.SearchAsync(_query, CancellationToken.None);
+
+    private void BeginEdit(PatientViewModel p)
+    {
+        _editingId = p.PatientId;
+        _form = new PatientFormModel { ClinicNumber = p.ClinicNumber, FullName = p.FullName, Phone = p.Phone ?? string.Empty, DateOfBirth = p.DateOfBirth ?? string.Empty, NonClinicalNotes = p.NonClinicalNotes ?? string.Empty };
+    }
+
+    private async Task SaveAsync()
+    {
+        _feedback = await PatientService.SaveAsync(_form, _editingId, CancellationToken.None);
+        if (_feedback.Succeeded) ResetForm();
+        await SearchAsync();
+    }
+
+    private void ResetForm()
+    {
+        _editingId = null;
+        _form = new PatientFormModel();
+    }
+}

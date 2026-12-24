@@ -1,0 +1,38 @@
+@using Janaki.Clinic.UI.Services
+
+<section class="status-bar" role="status" aria-live="polite" aria-label="Offline and synchronization status">
+  <div>
+    <span class="badge @(State.IsOnline ? "badge-ok" : "badge-warn")">
+      @(State.IsOnline ? "Online" : "Offline")
+    </span>
+    <span>@State.StatusMessage</span>
+    <span class="badge badge-warn">Pending sync: @State.PendingSyncCount</span>
+    @if (State.ConflictCount > 0)
+    {
+      <span class="badge badge-danger" role="alert">Conflicts: @State.ConflictCount</span>
+    }
+  </div>
+  <div>
+    @if (!State.IsLocked)
+    {
+      <button type="button" class="btn btn-secondary" @onclick="OnLockRequested" aria-label="Lock clinic session">
+        Lock Screen
+      </button>
+    }
+  </div>
+</section>
+
+@if (State.OfflineWindowExpired)
+{
+  <div class="alert alert-danger" role="alert">
+    Sync Required — Offline Window Expired. New offline writes are blocked until online reauthentication completes.
+  </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public OfflineBannerState State { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnLockRequested { get; set; }
+}

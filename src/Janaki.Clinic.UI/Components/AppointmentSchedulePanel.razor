@@ -1,0 +1,70 @@
+@using Janaki.Clinic.UI.Services
+@inject IAppointmentUiService AppointmentService
+
+<section class="panel" aria-labelledby="schedule-heading">
+  <h2 id="schedule-heading">Appointment Schedule (Asia/Kathmandu)</h2>
+  <div class="nav-tabs" role="group" aria-label="Schedule view mode">
+    <button type="button" class="btn btn-secondary" aria-pressed="@(_viewMode == "daily")" @onclick='() => SwitchViewAsync("daily")'>Daily View</button>
+    <button type="button" class="btn btn-secondary" aria-pressed="@(_viewMode == "weekly")" @onclick='() => SwitchViewAsync("weekly")'>Weekly View</button>
+  </div>
+
+  @if (_feedback is not null)
+  {
+    <div class="alert @(_feedback.IsConflict ? "alert-danger" : "alert-ok")" role="alert">@_feedback.Message</div>
+  }
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th scope="col">Date</th><th scope="col">Time</th><th scope="col">Chair</th><th scope="col">Patient</th><th scope="col">Treatment</th><th scope="col">Status / Conflicts</th></tr>
+      </thead>
+      <tbody>
+        @foreach (var a in _appointments)
+        {
+          <tr>
+            <td>@a.ClinicDate</td><td>@a.StartTimeLabel – @a.EndTimeLabel</td><td>Chair @a.ChairNumber</td>
+            <td>@a.PatientDisplayName</td><td>@a.TreatmentName</td>
+            <td>
+              <span class="badge @(a.HasConflict ? "badge-danger" : "badge-ok")">@(a.HasConflict ? "Conflict" : a.Status)</span>
+              @if (a.HasConflict && !string.IsNullOrWhiteSpace(a.ConflictReason))
+              {
+                <div role="alert">@a.ConflictReason</div>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid-two" style="margin-top: 1rem;">
+    <div class="field"><label for="book-chair">Chair Number</label><input id="book-chair" type="number" min="1" max="8" @bind="_chairNumber" /></div>
+    <div class="field"><label for="book-time">Start Time (HH:mm)</label><input id="book-time" @bind="_startTime" /></div>
+  </div>
+  <button type="button" class="btn" @onclick="BookSyntheticAsync">Queue Synthetic Appointment</button>
+</section>
+
+@code {
+    private string _viewMode = "daily";
+    private int _chairNumber = 1;
+    private string _startTime = "09:00";
+    private IReadOnlyList<AppointmentViewModel> _appointments = [];
+    private UiActionFeedback? _feedback;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task SwitchViewAsync(string mode)
+    {
+        _viewMode = mode;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() =>
+        _appointments = await AppointmentService.ListScheduleAsync(_viewMode, CancellationToken.None);
+
+    private async Task BookSyntheticAsync()
+    {
+        _feedback = await AppointmentService.SubmitBookingAsync(Guid.NewGuid(), "Ultrasonic Scaling", _chairNumber, _startTime, CancellationToken.None);
+        await LoadAsync();
+    }
+}
