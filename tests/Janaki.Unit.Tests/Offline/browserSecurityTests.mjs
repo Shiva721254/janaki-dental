@@ -441,3 +441,67 @@ test("WP08 browser interop exports verify real .NET receipts without precision l
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function verifyPartialKeyEviction(cdp, sessionId) {
+  const seeded = await evalScenario(cdp, sessionId, "seedLockoutReview");
+  assert.equal(seeded.queued, true);
+  const evicted = await evalScenario(cdp, sessionId, "evictKeyPartitionReview");
+  assert.deepEqual(evicted, { activeDenied: true, activeReason: "storage_evicted_or_missing", activeCleared: true, offlineReason: "storage_evicted_or_missing" });
+  await reloadHarnessTab(cdp, sessionId);
+  const { ciphertext, ...result } = await evalScenario(cdp, sessionId, "inspectEvictedPartitionRecovery");
+  console.log("Partial key eviction review:", JSON.stringify(result));
+  assert.equal(ciphertext, seeded.ciphertext);
+  assert.deepEqual(result, { recoveryReason: "recovery_key_required", reprovision: "unsynced_outbox_exists_rekey_required", missingPartition: true, count: 1, pending: true });
+}
+
+test("Independent partial IndexedDB eviction: missing partition with sealed pending data requires controlled recovery after MFA", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyPartialKeyEviction(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
+
+async function verifyPartitionIdentity(cdp, sessionId) {
+  const result = await evalScenario(cdp, sessionId, "inspectPartitionIdentityReview");
+  console.log("Stored partition identity review:", JSON.stringify(result));
+  const denied = { reason: "corrupt_auth_metadata", unlocked: false };
+  assert.deepEqual(result, { wrongAccount: denied, wrongRolePartition: denied, wrongDevice: { reason: "corrupt_auth_metadata", cleared: true }, restored: true });
+}
+
+test("Independent key partition metadata identity: altered account or role partition cannot authorize unlock", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyPartitionIdentity(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
+
+async function verifyDurableCoreReceiptReview(cdp, sessionId) {
+  const fixture = readReceiptFixture();
+  const expression = `import('/harness/browserHarnessScenarios.mjs').then(m => m.inspectDurableCoreReceiptReview(${JSON.stringify(fixture)}))`;
+  const result = await cdp.evalAsync(sessionId, expression);
+  console.log("Durable sealed outbox review:", JSON.stringify(result));
+  assert.deepEqual(result.transitions, { invalidRejected: true, pendingBefore: true, accepted: true, conflict: true, reviewed: true, persisted: [["accepted", false], ["conflict", true]] });
+  assert.deepEqual(result.isolation, { locked: "session_locked", wrongDevice: "device_identity_mismatch", missingDevice: "device_id_required", otherCount: 0, foreign: "outbox_entry_not_accessible" });
+}
+
+test("Durable sealed outbox: signed transitions persist, reviewed conflicts remain conflicts, account and device isolation fail closed", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyDurableCoreReceiptReview(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});

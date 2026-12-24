@@ -41,6 +41,9 @@ public static class AccessModuleExtensions
     {
         RegisterStatusServices(services);
         RegisterSecurityServices(services);
+        services.AddSingleton<IOfflineRecoveryEligibilityPolicy, OfflineRecoveryEligibilityPolicy>();
+        services.AddScoped<IOfflineRecoveryEnrollmentIntentService, OfflineRecoveryEnrollmentIntentService>();
+        services.AddScoped<IOfflineRecoveryStepUpVerifier, OfflineRecoveryStepUpVerifier>();
         return services;
     }
 

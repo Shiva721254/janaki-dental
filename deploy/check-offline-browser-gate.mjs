@@ -9,9 +9,10 @@ const REQUIRED = new Map([
   ["offlineLockCoordinator.test.mjs", 7],
   ["offlineCryptoAndStore.test.mjs", 3],
   ["offlineReceiptVerifier.test.mjs", 8],
-  ["browserSecurityTests.mjs", 8],
+  ["browserSecurityTests.mjs", 11],
   ["receiptWireInterop.test.mjs", 7],
-  ["wp07ResponsiveA11yTest.mjs", 1]
+  ["wp07ResponsiveA11yTest.mjs", 1],
+  ["offlineRecoveryCrypto.test.mjs", 1]
 ]);
 const TIMEOUT_MS = 120_000;
 

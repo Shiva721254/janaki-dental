@@ -12,6 +12,8 @@ services:
       - ../src/Janaki.Modules.Catalogue/Migrations/0003_catalogue.sql:/docker-entrypoint-initdb.d/03-p03-catalogue.sql:ro
       - ../src/Janaki.Modules.Appointments/Migrations/0003_appointments.sql:/docker-entrypoint-initdb.d/04-p03-appointments.sql:ro
       - ../src/Janaki.Modules.Access/Migrations/0003_sync_operation_log.sql:/docker-entrypoint-initdb.d/05-p03-sync.sql:ro
+      - ../src/Janaki.Modules.Access/Migrations/0004_offline_recovery_challenge.sql:/docker-entrypoint-initdb.d/06-p03-recovery-challenge.sql:ro
+      - ../src/Janaki.Modules.Access/Migrations/0005_offline_recovery_enrollment_intent.sql:/docker-entrypoint-initdb.d/07-p03-recovery-intent.sql:ro
     networks:
       - clinic-net
     healthcheck:
