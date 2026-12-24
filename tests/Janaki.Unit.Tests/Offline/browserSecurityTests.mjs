@@ -31,9 +31,14 @@ function sendStaticResponse(res, status, contentType, body) {
   res.end(body);
 }
 
-function handleStaticRequest(req, res) {
+function serveHarnessPage(res, delayMs) {
+  const html = "<!doctype html><html><body><h1>WP06 Adversarial Harness</h1><script>window.__janakiHarnessDocument = crypto.randomUUID();</script></body></html>";
+  setTimeout(() => sendStaticResponse(res, 200, "text/html; charset=utf-8", html), delayMs);
+}
+
+function handleStaticRequest(req, res, harnessDelayMs) {
   if (req.url === "/harness.html") {
-    return sendStaticResponse(res, 200, "text/html; charset=utf-8", "<!doctype html><html><body><h1>WP06 Adversarial Harness</h1></body></html>");
+    return serveHarnessPage(res, harnessDelayMs);
   }
   const file = resolveServedJsFile(req.url);
   if (file && fs.existsSync(file)) {
@@ -42,9 +47,9 @@ function handleStaticRequest(req, res) {
   sendStaticResponse(res, 404, null, "not_found");
 }
 
-function startStaticServer() {
+function startStaticServer(harnessDelayMs = 0) {
   return new Promise((resolve) => {
-    const server = http.createServer(handleStaticRequest);
+    const server = http.createServer((req, res) => handleStaticRequest(req, res, harnessDelayMs));
     server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}` }));
   });
 }
@@ -126,13 +131,65 @@ function evalScenario(cdp, sessionId, fnName) {
   return cdp.evalAsync(sessionId, `import('/harness/browserHarnessScenarios.mjs').then((m) => m.${fnName}(${BASE_UTC}))`);
 }
 
+const WAIT_LIMIT_MS = 15_000;
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForValue(read, description) {
+  const deadline = Date.now() + WAIT_LIMIT_MS;
+  while (Date.now() < deadline) {
+    const value = await read();
+    if (value) return value;
+    await delay(50);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+
+async function readHarnessDocument(cdp, sessionId, expectedUrl) {
+  try {
+    const expression = `location.href === ${JSON.stringify(expectedUrl)} && document.readyState === 'complete' && window.__janakiHarnessDocument || null`;
+    return await cdp.evalAsync(sessionId, expression);
+  } catch (error) {
+    if (/execution context was destroyed|cannot find context|inspected target navigated/i.test(error.message)) return null;
+    throw error;
+  }
+}
+
+function waitForHarnessDocument(cdp, sessionId, url, previousDocument = null) {
+  return waitForValue(async () => {
+    const marker = await readHarnessDocument(cdp, sessionId, url);
+    return typeof marker === "string" && marker !== previousDocument ? marker : null;
+  }, `loaded harness document at ${url}`);
+}
+
+async function openHarnessTab(cdp, url) {
+  const targetId = (await cdp.send("Target.createTarget", { url: "about:blank" })).targetId;
+  const sessionId = (await cdp.send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
+  await cdp.send("Page.enable", {}, sessionId);
+  const navigation = await cdp.send("Page.navigate", { url }, sessionId);
+  if (navigation.errorText) throw new Error(`Harness navigation failed: ${navigation.errorText}`);
+  await waitForHarnessDocument(cdp, sessionId, url);
+  return sessionId;
+}
+
 async function openTwoTabs(cdp, url) {
-  const tabA = (await cdp.send("Target.createTarget", { url: `${url}/harness.html` })).targetId;
-  const tabB = (await cdp.send("Target.createTarget", { url: `${url}/harness.html` })).targetId;
-  const sA = (await cdp.send("Target.attachToTarget", { targetId: tabA, flatten: true })).sessionId;
-  const sB = (await cdp.send("Target.attachToTarget", { targetId: tabB, flatten: true })).sessionId;
-  await new Promise((r) => setTimeout(r, 350));
+  const harnessUrl = `${url}/harness.html`;
+  const sA = await openHarnessTab(cdp, harnessUrl);
+  const sB = await openHarnessTab(cdp, harnessUrl);
   return { sA, sB };
+}
+
+async function reloadHarnessTab(cdp, sessionId) {
+  const url = await cdp.evalAsync(sessionId, "location.href");
+  const previousDocument = await waitForHarnessDocument(cdp, sessionId, url);
+  await cdp.send("Page.reload", {}, sessionId);
+  await waitForHarnessDocument(cdp, sessionId, url, previousDocument);
+}
+
+function waitForClearedSession(cdp, sessionId) {
+  return waitForValue(() => cdp.evalAsync(sessionId, "window.__sessionB?.dek === null"), "tab B decrypted key clear");
 }
 
 async function verifyProvisionAndRotation(cdp, sA) {
@@ -149,15 +206,13 @@ async function verifyProvisionAndRotation(cdp, sA) {
 }
 
 async function verifyRollbackAndIdleLock(cdp, sA, sB) {
-  await cdp.send("Page.reload", {}, sA);
-  await new Promise((r) => setTimeout(r, 300));
+  await reloadHarnessTab(cdp, sA);
   const rb = await evalScenario(cdp, sB, "runClockRollbackTabBScenario");
   assert.deepEqual(rb, { rolledBackReason: "clock_rollback_detected", withinTolOk: true, anchorNotRegressed: true, readName: "Synthetic Patient 1" });
   const idle = await evalScenario(cdp, sA, "runIdleLockAndMfaRecoveryScenario");
-  await new Promise((r) => setTimeout(r, 150));
-  const tabB = await cdp.evalAsync(sB, `({ dekNull: window.__sessionB.dek === null })`);
+  const tabBKeyCleared = await waitForClearedSession(cdp, sB);
   assert.deepEqual(idle, { idleReason: "inactivity_timeout", rehydratedOk: true, decDeviceId: "Desk-PC-01", decOk: true });
-  assert.equal(tabB.dekNull, true);
+  assert.equal(tabBKeyCleared, true);
 }
 
 async function verifyRollbackIdleMfaAndReceipts(cdp, sA, sB) {
@@ -175,7 +230,7 @@ async function cleanupBrowserSession(cdp, browser, server) {
 }
 
 test("Adversarial two-tab headless Chromium: lock coordinator, non-extending rotation, MFA recovery, global idle lock, clock rollback & ES256 receipts", { skip: !BROWSER_EXE }, async () => {
-  const { server, url } = await startStaticServer();
+  const { server, url } = await startStaticServer(750);
   const browser = await launchBrowser(BROWSER_EXE);
   const cdp = await CdpClient.connect(browser.wsUrl);
   try {
@@ -194,7 +249,7 @@ async function verifyIndependentAnchorBoundary(cdp, sessionId) {
 }
 
 test("Independent review: exact expiry, missing server MFA and missing device fail closed", { skip: !BROWSER_EXE }, async () => {
-  const { server, url } = await startStaticServer();
+  const { server, url } = await startStaticServer(750);
   const browser = await launchBrowser(BROWSER_EXE);
   const cdp = await CdpClient.connect(browser.wsUrl);
   try {
@@ -204,3 +259,4 @@ test("Independent review: exact expiry, missing server MFA and missing device fa
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
