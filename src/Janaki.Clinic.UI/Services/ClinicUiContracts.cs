@@ -11,8 +11,19 @@ public sealed record ClinicSessionViewModel(
     public static ClinicSessionViewModel Unauthenticated { get; } =
         new(false, Guid.Empty, string.Empty, [], [], null);
 
-    public bool HasPermission(string permission) =>
-        IsAuthenticated && Permissions.Contains(permission, StringComparer.OrdinalIgnoreCase);
+    public bool CanWritePatients =>
+        IsAuthenticated && Roles.Any(r => r is "Receptionist" or "Administrator");
+
+    public bool CanReadPatients =>
+        CanWritePatients || (IsAuthenticated && Roles.Contains("Dentist", StringComparer.Ordinal));
+
+    public bool HasPermission(string permission)
+    {
+        if (!IsAuthenticated || string.IsNullOrWhiteSpace(permission)) return false;
+        if (string.Equals(permission, "patients.write", StringComparison.OrdinalIgnoreCase)) return CanWritePatients;
+        if (string.Equals(permission, "patients.read", StringComparison.OrdinalIgnoreCase)) return CanReadPatients;
+        return Permissions.Contains(permission, StringComparer.OrdinalIgnoreCase);
+    }
 }
 
 public sealed class LoginFormModel
@@ -114,6 +125,23 @@ public sealed record SyncOperationEnvelopeInput(
     long ExpectedRowVersion,
     object Payload);
 
+public sealed record SyncReceiptPublicJwkViewModel(string Kty, string Crv, string X, string Y, string? D = null);
+
+public sealed record SyncReceiptKeyViewModel(
+    string KeyId,
+    SyncReceiptPublicJwkViewModel PublicJwk,
+    DateTimeOffset NotBeforeUtc,
+    DateTimeOffset ExpiresUtc);
+
+public sealed record SignedReceiptEnvelopeViewModel(string Payload, string Signature);
+
+public sealed record ReceiptVerificationResult(
+    bool IsValid,
+    string? Outcome,
+    string? ServerRowVersion,
+    Guid? SyncReceiptId,
+    string? FailureReason);
+
 public sealed record OfflineCopySummary(
     Guid AccountId,
     string DeviceId,
@@ -140,6 +168,16 @@ public sealed record OfflineBannerState(
     int PendingSyncCount,
     int ConflictCount,
     string StatusMessage);
+
+public interface ISyncReceiptVerifier
+{
+    Task<ReceiptVerificationResult> VerifyAsync(
+        SignedReceiptEnvelopeViewModel envelope,
+        IReadOnlyList<SyncReceiptKeyViewModel> keys,
+        SyncOperationEnvelopeInput expectedOperation,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken);
+}
 
 public interface IClinicAuthUiService
 {

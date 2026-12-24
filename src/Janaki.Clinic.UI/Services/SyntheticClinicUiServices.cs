@@ -10,7 +10,7 @@ public sealed class SyntheticClinicAuthUiService : IClinicAuthUiService
         Guid.Parse("50000000-0000-0000-0000-000000000001"),
         "preview.receptionist",
         ["Receptionist"],
-        ["patients.read", "patients.write", "appointments.read", "appointments.write", "catalogue.read", "catalogue.write"],
+        ["appointments.read", "appointments.write", "catalogue.read", "catalogue.write"],
         "SYNTH-DEV-01");
 
     private bool _authenticated = true;

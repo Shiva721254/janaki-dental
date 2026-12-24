@@ -17,14 +17,17 @@
   else
   {
     <nav class="nav-tabs" aria-label="Clinic workspace sections">
-      <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "patients" ? "page" : null)" @onclick='() => _activeTab = "patients"'>Patients</button>
+      @if (_session.CanReadPatients)
+      {
+        <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "patients" ? "page" : null)" @onclick='() => _activeTab = "patients"'>Patients</button>
+      }
       <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "catalogue" ? "page" : null)" @onclick='() => _activeTab = "catalogue"'>Treatment Catalogue</button>
       <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "schedule" ? "page" : null)" @onclick='() => _activeTab = "schedule"'>Schedule</button>
       <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "sync" ? "page" : null)" @onclick='() => _activeTab = "sync"'>Sync &amp; Conflicts</button>
     </nav>
 
     <main id="main-content" tabindex="-1">
-      @if (_activeTab == "patients") { <PatientManagementPanel CanWrite="@_session.HasPermission("patients.write")" /> }
+      @if (_activeTab == "patients" && _session.CanReadPatients) { <PatientManagementPanel CanWrite="@_session.CanWritePatients" /> }
       else if (_activeTab == "catalogue") { <TreatmentCataloguePanel CanWrite="@_session.HasPermission("catalogue.write")" /> }
       else if (_activeTab == "schedule") { <AppointmentSchedulePanel CanWrite="@_session.HasPermission("appointments.write")" /> }
       else { <PendingSyncConflictPanel OnSyncStateChanged="RefreshBannerAsync" /> }
@@ -44,6 +47,8 @@
         _session = await AuthService.GetCurrentSessionAsync(CancellationToken.None);
         var banner = await OfflineSyncService.GetBannerStateAsync(CancellationToken.None);
         _bannerState = _session.IsAuthenticated ? banner : banner with { IsLocked = true };
+        if (_session.IsAuthenticated && !_session.CanReadPatients && _activeTab == "patients") _activeTab = "catalogue";
+        if (_session.IsAuthenticated) await OfflineSyncService.HydrateOfflineCopyAsync(CancellationToken.None);
     }
 
     private async Task LockAsync()

@@ -1,13 +1,16 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Janaki.Clinic.UI.Services;
 
 internal sealed record ApiAuthMeDto(
-    Guid AccountId, string Username, string[] Roles, string[] Permissions, string? DeviceId);
+    Guid AccountId, string Username, string? DisplayName, JsonElement[]? Roles, string[]? Permissions);
 
 internal sealed record ApiPatientDto(
     Guid PatientId, string ClinicNumber, string FullName, string? Phone,
@@ -21,9 +24,15 @@ internal sealed record ApiAppointmentDto(
     Guid AppointmentId, Guid PatientId, Guid DentistAccountId, Guid? TreatmentId,
     int ChairNumber, DateTimeOffset StartUtc, DateTimeOffset EndUtc, string Status, long RowVersion);
 
+internal sealed record ApiReceiptKeyDto(
+    [property: JsonPropertyName("key_id")] string KeyId,
+    [property: JsonPropertyName("public_jwk")] SyncReceiptPublicJwkViewModel PublicJwk,
+    [property: JsonPropertyName("not_before_utc")] DateTimeOffset NotBeforeUtc,
+    [property: JsonPropertyName("expires_utc")] DateTimeOffset ExpiresUtc);
+
 internal sealed record ApiOfflineCopyDto(
     Guid AccountId, string DeviceId, DateTimeOffset LastOnlineAuthUtc, DateTimeOffset UnlockExpiresUtc,
-    object[] Patients, object[] Appointments, object[] Treatments, object[] ReceiptKeys);
+    object[] Patients, object[] Appointments, object[] Treatments, ApiReceiptKeyDto[] ReceiptKeys);
 
 internal sealed record ApiSyncWireEnvelope(
     [property: JsonPropertyName("operation_id")] Guid OperationId,
@@ -34,6 +43,111 @@ internal sealed record ApiSyncWireEnvelope(
     [property: JsonPropertyName("expected_row_version")] string ExpectedRowVersion,
     [property: JsonPropertyName("payload")] object Payload);
 
+internal sealed record ApiSignedReceiptPayload(
+    [property: JsonPropertyName("actor_account_id")] Guid ActorAccountId,
+    [property: JsonPropertyName("device_id")] string DeviceId,
+    [property: JsonPropertyName("key_id")] string KeyId,
+    [property: JsonPropertyName("occurred_utc")] DateTimeOffset OccurredUtc,
+    [property: JsonPropertyName("operation_id")] Guid OperationId,
+    [property: JsonPropertyName("outcome")] string Outcome,
+    [property: JsonPropertyName("server_row_version")] string? ServerRowVersion,
+    [property: JsonPropertyName("sync_receipt_id")] Guid SyncReceiptId);
+
+public sealed class NativeEs256SyncReceiptVerifier : ISyncReceiptVerifier
+{
+    private static readonly TimeSpan MaxFutureSkew = TimeSpan.FromMinutes(5);
+
+    public Task<ReceiptVerificationResult> VerifyAsync(
+        SignedReceiptEnvelopeViewModel envelope,
+        IReadOnlyList<SyncReceiptKeyViewModel> keys,
+        SyncOperationEnvelopeInput expectedOperation,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(VerifyCore(envelope, keys, expectedOperation, nowUtc));
+    }
+
+    private static ReceiptVerificationResult VerifyCore(
+        SignedReceiptEnvelopeViewModel env, IReadOnlyList<SyncReceiptKeyViewModel> keys, SyncOperationEnvelopeInput op, DateTimeOffset nowUtc)
+    {
+        if (!TryDecodeStrictBase64Url(env.Payload, out var payloadBytes) || payloadBytes.Length == 0) return Fail("invalid_payload_encoding");
+        if (!TryDecodeStrictBase64Url(env.Signature, out var sigBytes) || sigBytes.Length != 64) return Fail("invalid_signature_encoding");
+        if (!TryParsePayload(payloadBytes, out var data)) return Fail("invalid_receipt_json");
+        var key = SelectUniqueKey(keys, data.KeyId);
+        if (key is null) return Fail("unknown_or_ambiguous_key");
+        if (!VerifySignature(key.PublicJwk, payloadBytes, sigBytes)) return Fail("invalid_signature");
+        var err = ValidateClaims(data, key, op, nowUtc);
+        return err is null ? new(true, data.Outcome, data.ServerRowVersion, data.SyncReceiptId, null) : Fail(err);
+    }
+
+    private static bool TryParsePayload(byte[] payloadBytes, out ApiSignedReceiptPayload data)
+    {
+        data = default!;
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<ApiSignedReceiptPayload>(payloadBytes);
+            if (parsed is null) return false;
+            data = parsed;
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private static SyncReceiptKeyViewModel? SelectUniqueKey(IReadOnlyList<SyncReceiptKeyViewModel> keys, string keyId)
+    {
+        var matches = keys.Where(k => string.Equals(k.KeyId, keyId, StringComparison.Ordinal)).ToArray();
+        return matches.Length == 1 && matches[0].PublicJwk.D is null ? matches[0] : null;
+    }
+
+    private static bool VerifySignature(SyncReceiptPublicJwkViewModel jwk, byte[] payloadBytes, byte[] sigBytes)
+    {
+        if (jwk.Kty != "EC" || jwk.Crv != "P-256") return false;
+        if (!TryDecodeStrictBase64Url(jwk.X, out var x) || !TryDecodeStrictBase64Url(jwk.Y, out var y) || x.Length != 32 || y.Length != 32) return false;
+        try
+        {
+            using var ecdsa = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = x, Y = y } });
+            return ecdsa.VerifyData(payloadBytes, sigBytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        }
+        catch (CryptographicException) { return false; }
+    }
+
+    private static string? ValidateClaims(ApiSignedReceiptPayload d, SyncReceiptKeyViewModel k, SyncOperationEnvelopeInput op, DateTimeOffset nowUtc)
+    {
+        if (d.Outcome is not ("accepted" or "conflict")) return "invalid_receipt_outcome";
+        if (d.OccurredUtc > nowUtc + MaxFutureSkew) return "future_receipt_timestamp";
+        if (d.OccurredUtc < k.NotBeforeUtc || nowUtc < k.NotBeforeUtc) return "key_not_yet_valid";
+        if (d.OccurredUtc >= k.ExpiresUtc || nowUtc >= k.ExpiresUtc) return "key_expired";
+        if (d.OperationId != op.OperationId || d.ActorAccountId != op.AuthorAccountId || !string.Equals(d.DeviceId, op.DeviceId, StringComparison.Ordinal))
+            return "identity_binding_mismatch";
+        return ValidateRowVersion(d.Outcome, d.ServerRowVersion);
+    }
+
+    private static string? ValidateRowVersion(string outcome, string? raw)
+    {
+        if (outcome == "conflict" && raw is null) return null;
+        return !string.IsNullOrEmpty(raw) && long.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var v) && v > 0
+            ? null
+            : "invalid_row_version";
+    }
+
+    private static bool TryDecodeStrictBase64Url(string? value, out byte[] bytes)
+    {
+        bytes = [];
+        if (string.IsNullOrEmpty(value) || value.Length % 4 == 1 || value.Contains('=', StringComparison.Ordinal)) return false;
+        var padded = value.Replace('-', '+').Replace('_', '/') + new string('=', (4 - (value.Length % 4)) % 4);
+        try
+        {
+            bytes = Convert.FromBase64String(padded);
+            var canonical = Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            return string.Equals(canonical, value, StringComparison.Ordinal);
+        }
+        catch (FormatException) { return false; }
+    }
+
+    private static ReceiptVerificationResult Fail(string reason) => new(false, null, null, null, reason);
+}
+
 public sealed class ApiClinicAuthUiService(IClinicApiClient api) : IClinicAuthUiService
 {
     public async Task<ClinicSessionViewModel> GetCurrentSessionAsync(CancellationToken cancellationToken)
@@ -43,11 +157,10 @@ public sealed class ApiClinicAuthUiService(IClinicApiClient api) : IClinicAuthUi
             using var resp = await api.GetAsync("/api/v1/auth/me", cancellationToken);
             if (!resp.IsSuccessStatusCode) return ClinicSessionViewModel.Unauthenticated;
             var dto = await resp.Content.ReadFromJsonAsync<ApiAuthMeDto>(cancellationToken);
-            return dto is null
-                ? ClinicSessionViewModel.Unauthenticated
-                : new ClinicSessionViewModel(true, dto.AccountId, dto.Username, dto.Roles, dto.Permissions, dto.DeviceId);
+            return MapAuthenticatedSession(dto);
         }
         catch (HttpRequestException) { return ClinicSessionViewModel.Unauthenticated; }
+        catch (JsonException) { return ClinicSessionViewModel.Unauthenticated; }
     }
 
     public async Task<UiActionFeedback> LoginAsync(LoginFormModel form, CancellationToken cancellationToken)
@@ -65,11 +178,58 @@ public sealed class ApiClinicAuthUiService(IClinicApiClient api) : IClinicAuthUi
         catch (HttpRequestException) { /* Offline logout still locks local UI */ }
     }
 
+    private static ClinicSessionViewModel MapAuthenticatedSession(ApiAuthMeDto? dto)
+    {
+        if (dto is null || dto.AccountId == Guid.Empty || string.IsNullOrWhiteSpace(dto.Username))
+            return ClinicSessionViewModel.Unauthenticated;
+        if (!TryParseRoles(dto.Roles, out var roles)) return ClinicSessionViewModel.Unauthenticated;
+        var permissions = dto.Permissions ?? [];
+        return new ClinicSessionViewModel(true, dto.AccountId, dto.Username, roles, permissions, DeviceId: null);
+    }
+
+    private static bool TryParseRoles(JsonElement[]? rawRoles, out IReadOnlyList<string> parsed)
+    {
+        parsed = [];
+        if (rawRoles is null || rawRoles.Length == 0) return false;
+        var list = new List<string>(rawRoles.Length);
+        foreach (var el in rawRoles)
+        {
+            var name = ParseSingleRole(el);
+            if (name is null) return false;
+            list.Add(name);
+        }
+        parsed = list;
+        return true;
+    }
+
+    private static string? ParseSingleRole(JsonElement el) => el.ValueKind switch
+    {
+        JsonValueKind.Number when el.TryGetInt32(out var code) => MapRoleCode(code),
+        JsonValueKind.String => MapRoleName(el.GetString()),
+        _ => null
+    };
+
+    private static string? MapRoleCode(int code) => code switch
+    {
+        1 => "Receptionist",
+        2 => "Dentist",
+        3 => "DentalAssistant",
+        4 => "Administrator",
+        5 => "Owner",
+        _ => null
+    };
+
+    private static string? MapRoleName(string? name) => name switch
+    {
+        "Receptionist" or "Dentist" or "DentalAssistant" or "Administrator" or "Owner" => name,
+        _ => null
+    };
+
     private static object BuildLoginBody(LoginFormModel f) => new
     {
         username = f.Username.Trim(),
         password = f.Password,
-        totpCode = string.IsNullOrWhiteSpace(f.MfaCode) ? null : f.MfaCode.Trim(),
+        mfaCode = string.IsNullOrWhiteSpace(f.MfaCode) ? null : f.MfaCode.Trim(),
         deviceId = string.IsNullOrWhiteSpace(f.DeviceId) ? null : f.DeviceId.Trim(),
         deviceCredential = string.IsNullOrWhiteSpace(f.DeviceCredential) ? null : f.DeviceCredential.Trim()
     };
@@ -310,10 +470,21 @@ public sealed class ApiAppointmentUiService(IClinicApiClient api) : IAppointment
     };
 }
 
-public sealed class ApiOfflineSyncUiService(IClinicApiClient api) : IOfflineSyncUiService
+public sealed class ApiOfflineSyncUiService(
+    IClinicApiClient api,
+    ISyncReceiptVerifier? receiptVerifier = null,
+    Func<DateTimeOffset>? utcNowProvider = null) : IOfflineSyncUiService
 {
+    private readonly ISyncReceiptVerifier _verifier = receiptVerifier ?? new NativeEs256SyncReceiptVerifier();
+    private readonly Func<DateTimeOffset> _utcNow = utcNowProvider ?? (() => DateTimeOffset.UtcNow);
     private bool _isLocked = true;
     private readonly List<PendingSyncItemViewModel> _items = [];
+    private SyncReceiptKeyViewModel[] _cachedKeys = [];
+
+    [ActivatorUtilitiesConstructor]
+    public ApiOfflineSyncUiService(IClinicApiClient api) : this(api, null, null)
+    {
+    }
 
     public async Task<OfflineBannerState> GetBannerStateAsync(CancellationToken cancellationToken)
     {
@@ -354,20 +525,22 @@ public sealed class ApiOfflineSyncUiService(IClinicApiClient api) : IOfflineSync
         using var resp = await api.GetAsync("/api/v1/offline-copy", cancellationToken);
         if (!resp.IsSuccessStatusCode) return null;
         var dto = await resp.Content.ReadFromJsonAsync<ApiOfflineCopyDto>(cancellationToken);
-        return dto is null
-            ? null
-            : new OfflineCopySummary(dto.AccountId, dto.DeviceId, dto.LastOnlineAuthUtc, dto.UnlockExpiresUtc,
-                dto.Patients.Length, dto.Appointments.Length, dto.Treatments.Length, dto.ReceiptKeys.Length);
+        if (dto is null) return null;
+        _cachedKeys = dto.ReceiptKeys.Select(MapReceiptKey).ToArray();
+        return new OfflineCopySummary(dto.AccountId, dto.DeviceId, dto.LastOnlineAuthUtc, dto.UnlockExpiresUtc,
+            dto.Patients.Length, dto.Appointments.Length, dto.Treatments.Length, _cachedKeys.Length);
     }
 
     public async Task<UiActionFeedback> SubmitSyncOperationAsync(SyncOperationEnvelopeInput input, CancellationToken cancellationToken)
     {
+        EnsurePendingEntry(input);
         var wire = new ApiSyncWireEnvelope(
             input.OperationId, input.AuthorAccountId, input.DeviceId, input.OperationType,
             input.ResourceId, input.ExpectedRowVersion.ToString(CultureInfo.InvariantCulture), input.Payload);
         using var resp = await api.SendWithCsrfAsync(HttpMethod.Post, "/api/v1/sync/operations", wire, cancellationToken);
-        if (resp.StatusCode == HttpStatusCode.Conflict) RecordConflict(input);
-        return MapSyncResponse(resp.StatusCode);
+        if (resp.StatusCode == HttpStatusCode.OK) return await HandleReceiptResponseAsync(input, resp, cancellationToken);
+        if (resp.StatusCode == HttpStatusCode.Conflict) return await HandleProtocolConflictAsync(resp, cancellationToken);
+        return MapNonSuccessSyncStatus(resp.StatusCode);
     }
 
     public Task<UiActionFeedback> MarkConflictReviewedAsync(Guid operationId, CancellationToken cancellationToken)
@@ -378,15 +551,86 @@ public sealed class ApiOfflineSyncUiService(IClinicApiClient api) : IOfflineSync
             : new UiActionFeedback(false, "Conflict item not found."));
     }
 
-    private void RecordConflict(SyncOperationEnvelopeInput input) =>
-        _items.Add(new(input.OperationId, input.OperationType, $"{input.OperationType} ({input.ResourceId:D})", "conflict", "Server rejected operation with 409 Conflict.", null));
-
-    private static UiActionFeedback MapSyncResponse(HttpStatusCode code) => code switch
+    private async Task<UiActionFeedback> HandleReceiptResponseAsync(
+        SyncOperationEnvelopeInput input, HttpResponseMessage resp, CancellationToken ct)
     {
-        HttpStatusCode.OK => new(true, "Sync operation accepted and receipt issued."),
-        HttpStatusCode.Conflict => new(false, "Sync operation conflict recorded (409).", IsConflict: true),
+        var envelope = await TryReadReceiptEnvelopeAsync(resp, ct);
+        if (envelope is null) return new(false, "Invalid sync receipt payload; operation remains pending.");
+        var keys = await ResolveVerificationKeysAsync(ct);
+        if (keys.Length == 0) return new(false, "Receipt verification keys unavailable; operation remains pending.");
+        var check = await _verifier.VerifyAsync(envelope, keys, input, _utcNow(), ct);
+        if (!check.IsValid) return new(false, $"Receipt verification failed ({check.FailureReason}); operation remains pending.");
+        return ApplyVerifiedReceipt(input, check);
+    }
+
+    private UiActionFeedback ApplyVerifiedReceipt(SyncOperationEnvelopeInput input, ReceiptVerificationResult check)
+    {
+        _items.RemoveAll(i => i.OperationId == input.OperationId);
+        if (check.Outcome == "conflict")
+        {
+            _items.Add(new(input.OperationId, input.OperationType, $"{input.OperationType} ({input.ResourceId:D})",
+                "conflict", "Verified signed server conflict; manual review required.", check.ServerRowVersion));
+            return new(false, "Signed server conflict verified; review required.", IsConflict: true);
+        }
+        return new(true, "Sync operation accepted and ES256 receipt verified.");
+    }
+
+    private async Task<SyncReceiptKeyViewModel[]> ResolveVerificationKeysAsync(CancellationToken ct)
+    {
+        if (_cachedKeys.Length > 0) return _cachedKeys;
+        using var resp = await api.GetAsync("/api/v1/sync/receipt-keys", ct);
+        if (!resp.IsSuccessStatusCode) return [];
+        var dtos = await resp.Content.ReadFromJsonAsync<ApiReceiptKeyDto[]>(ct) ?? [];
+        _cachedKeys = dtos.Select(MapReceiptKey).ToArray();
+        return _cachedKeys;
+    }
+
+    private static async Task<SignedReceiptEnvelopeViewModel?> TryReadReceiptEnvelopeAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        try
+        {
+            var env = await resp.Content.ReadFromJsonAsync<SignedReceiptEnvelopeViewModel>(ct);
+            return env is null || string.IsNullOrWhiteSpace(env.Payload) || string.IsNullOrWhiteSpace(env.Signature) ? null : env;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private static async Task<UiActionFeedback> HandleProtocolConflictAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        var code = await TryReadErrorCodeAsync(resp, ct);
+        var message = code switch
+        {
+            "payload_hash_mismatch" => "Protocol conflict (409): operation ID reused with modified payload; operation remains pending.",
+            "operation_identity_mismatch" => "Protocol conflict (409): account or device identity mismatch; operation remains pending.",
+            _ => "Protocol conflict (409): operation rejected by server; operation remains pending."
+        };
+        return new(false, message, IsConflict: false);
+    }
+
+    private static async Task<string?> TryReadErrorCodeAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        try
+        {
+            using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            return doc.RootElement.TryGetProperty("error", out var prop) ? prop.GetString() : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private void EnsurePendingEntry(SyncOperationEnvelopeInput input)
+    {
+        if (_items.Any(i => i.OperationId == input.OperationId)) return;
+        _items.Add(new(input.OperationId, input.OperationType, $"{input.OperationType} ({input.ResourceId:D})", "pending", null, null));
+    }
+
+    private static SyncReceiptKeyViewModel MapReceiptKey(ApiReceiptKeyDto d) =>
+        new(d.KeyId, d.PublicJwk, d.NotBeforeUtc, d.ExpiresUtc);
+
+    private static UiActionFeedback MapNonSuccessSyncStatus(HttpStatusCode code) => code switch
+    {
         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new(false, "Online reauthentication required for sync."),
-        _ => new(false, "Sync operation rejected.")
+        HttpStatusCode.ServiceUnavailable => new(false, "Receipt signing temporarily unavailable (503); operation remains pending."),
+        _ => new(false, "Sync operation rejected; operation remains pending.")
     };
 
     private OfflineBannerState SetLockedState(bool isOnline, string message)
@@ -405,6 +649,7 @@ public static class ClinicApiUiServiceExtensions
     public static IServiceCollection AddClinicUiApiServices(this IServiceCollection services)
     {
         services.AddScoped<IClinicApiClient, HttpClinicApiClient>();
+        services.AddScoped<ISyncReceiptVerifier, NativeEs256SyncReceiptVerifier>();
         services.AddScoped<IClinicAuthUiService, ApiClinicAuthUiService>();
         services.AddScoped<IPatientUiService, ApiPatientUiService>();
         services.AddScoped<ICatalogueUiService, ApiCatalogueUiService>();

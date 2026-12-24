@@ -96,15 +96,20 @@ async function cleanupChrome(ws, browser, server) {
   try { fs.rmSync(browser.userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }); } catch { /* ignore */ }
 }
 
+async function openTestSession(ws, url) {
+  await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+  const targetId = (await cdpSend(ws, 1, "Target.createTarget", { url })).targetId;
+  const sessionId = (await cdpSend(ws, 2, "Target.attachToTarget", { targetId, flatten: true })).sessionId;
+  await new Promise((r) => setTimeout(r, 300));
+  return sessionId;
+}
+
 test("Real headless Chromium verifies WP07 mobile (375px) & desktop (1280px) responsive layout, 44px touch targets & WCAG landmarks", { skip: !BROWSER_EXE }, async () => {
   const { server, url } = await startHarnessServer();
   const browser = await launchChrome(BROWSER_EXE);
   const ws = new WebSocket(browser.wsUrl);
-  await new Promise((r) => ws.addEventListener("open", r, { once: true }));
   try {
-    const targetId = (await cdpSend(ws, 1, "Target.createTarget", { url })).targetId;
-    const sessionId = (await cdpSend(ws, 2, "Target.attachToTarget", { targetId, flatten: true })).sessionId;
-    await new Promise((r) => setTimeout(r, 300));
+    const sessionId = await openTestSession(ws, url);
     await verifyMobileViewport(ws, sessionId);
     await verifyDesktopViewport(ws, sessionId);
   } finally {

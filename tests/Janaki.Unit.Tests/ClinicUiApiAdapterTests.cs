@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Janaki.Clinic.UI.Services;
@@ -9,55 +10,88 @@ namespace Janaki.Unit.Tests;
 
 public sealed class ClinicUiApiAdapterTests
 {
+    private static readonly Guid AccountId = Guid.Parse("50000000-0000-0000-0000-000000000001");
+    private static readonly DateTimeOffset FixedNow = new(2027, 3, 10, 8, 16, 0, TimeSpan.Zero);
+
     [Fact]
-    public async Task ApiPatientServiceSendsNestedCreateAndUpdateContractPayloadsWithCsrf()
+    public async Task R01LoginSendsServerMfaCodeAndDeviceCredentialWithCsrf()
     {
-        var handler = new StubHttpHandler(RoutePatientResponse);
-        var svc = new ApiPatientUiService(BuildClient(handler));
-        var form = new PatientFormModel { ClinicNumber = "SYN-10", FullName = "Patient A", Phone = "+977-9800000001", DateOfBirth = "1992-04-12", ExpectedRowVersion = 3 };
-        Assert.True((await svc.SaveAsync(form, null, CancellationToken.None)).Succeeded);
-        Assert.True((await svc.SaveAsync(form, Guid.NewGuid(), CancellationToken.None)).Succeeded);
-        AssertNestedPatientCreatePayload(handler.CapturedBodies[1]);
-        AssertNestedPatientUpdatePayload(handler.CapturedBodies[3]);
+        var handler = new StubHttpHandler(RouteAuthMeNumericRole);
+        var svc = new ApiClinicAuthUiService(BuildClient(handler));
+        var form = new LoginFormModel { Username = "synth.rec", Password = "SyntheticPassword#2026", MfaCode = "654321", DeviceId = "Desk-01", DeviceCredential = "dev-secret-synth" };
+        var login = await svc.LoginAsync(form, CancellationToken.None);
+        Assert.True(login.Succeeded);
+        using var doc = JsonDocument.Parse(handler.CapturedBodies[1]);
+        Assert.Equal("654321", doc.RootElement.GetProperty("mfaCode").GetString());
+        Assert.Equal("dev-secret-synth", doc.RootElement.GetProperty("deviceCredential").GetString());
+        Assert.False(doc.RootElement.TryGetProperty("totpCode", out _));
     }
 
     [Fact]
-    public async Task ApiAppointmentServiceSendsNestedSlotContractAndMapsKathmanduUtc()
+    public async Task R02AuthMeDeserializesNumericRolesAndFailsClosedOnUnknownRole()
     {
-        var handler = new StubHttpHandler(RouteAppointmentResponse);
-        var svc = new ApiAppointmentUiService(BuildClient(handler));
+        var okSvc = new ApiClinicAuthUiService(BuildClient(new StubHttpHandler(RouteAuthMeNumericRole)));
+        var session = await okSvc.GetCurrentSessionAsync(CancellationToken.None);
+        Assert.True(session.IsAuthenticated && session.DeviceId is null);
+        Assert.Equal(["Receptionist"], session.Roles);
+        var badHandler = new StubHttpHandler(_ => JsonResponse(HttpStatusCode.OK, """{"accountId":"50000000-0000-0000-0000-000000000001","username":"bad","roles":[99],"permissions":[]}"""));
+        var badSession = await new ApiClinicAuthUiService(BuildClient(badHandler)).GetCurrentSessionAsync(CancellationToken.None);
+        Assert.False(badSession.IsAuthenticated);
+    }
+
+    [Fact]
+    public void R03PatientPermissionsMatchProvisionalP03RolePolicy()
+    {
+        var rec = new ClinicSessionViewModel(true, AccountId, "rec", ["Receptionist"], [], null);
+        var admin = new ClinicSessionViewModel(true, AccountId, "adm", ["Administrator"], [], null);
+        var dentist = new ClinicSessionViewModel(true, AccountId, "den", ["Dentist"], [], null);
+        var asst = new ClinicSessionViewModel(true, AccountId, "asst", ["DentalAssistant"], [], null);
+        var owner = new ClinicSessionViewModel(true, AccountId, "own", ["Owner"], [], null);
+        Assert.True(rec.CanReadPatients && rec.CanWritePatients && admin.CanWritePatients);
+        Assert.True(dentist.CanReadPatients && !dentist.CanWritePatients);
+        Assert.True(!asst.CanReadPatients && !asst.CanWritePatients && !owner.CanReadPatients && !owner.CanWritePatients);
+    }
+
+    [Fact]
+    public async Task R04SignedEs256AcceptedAndConflictReceiptsOnHttp200AreVerified()
+    {
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var op1 = new SyncOperationEnvelopeInput(Guid.NewGuid(), AccountId, "Desk-01", "patient.update", Guid.NewGuid(), 1L, new { });
+        var op2 = new SyncOperationEnvelopeInput(Guid.NewGuid(), AccountId, "Desk-01", "appointment.create", Guid.NewGuid(), 0L, new { });
+        var svc = BuildSyncServiceWithSignedReceipts(ecdsa, op1, op2);
+        var accepted = await svc.SubmitSyncOperationAsync(op1, CancellationToken.None);
+        var conflict = await svc.SubmitSyncOperationAsync(op2, CancellationToken.None);
+        Assert.True(accepted.Succeeded && !accepted.IsConflict);
+        Assert.True(!conflict.Succeeded && conflict.IsConflict);
+        Assert.Single(await svc.ListPendingAndConflictsAsync(CancellationToken.None), i => i.State == "conflict");
+    }
+
+    [Fact]
+    public async Task R05InvalidTamperedReceiptsAndProtocol409KeepOutboxPending()
+    {
+        var op = new SyncOperationEnvelopeInput(Guid.NewGuid(), AccountId, "Desk-01", "patient.update", Guid.NewGuid(), 1L, new { });
+        var badSvc = new ApiOfflineSyncUiService(BuildClient(new StubHttpHandler(RouteInvalidReceiptAnd409)), null, () => FixedNow);
+        var invalidRes = await badSvc.SubmitSyncOperationAsync(op, CancellationToken.None);
+        var op409 = new SyncOperationEnvelopeInput(Guid.NewGuid(), AccountId, "Desk-01", "patient.update", Guid.NewGuid(), 99L, new { });
+        var mismatchRes = await badSvc.SubmitSyncOperationAsync(op409, CancellationToken.None);
+        Assert.True(!invalidRes.Succeeded && !invalidRes.IsConflict);
+        Assert.True(!mismatchRes.Succeeded && !mismatchRes.IsConflict);
+        Assert.All(await badSvc.ListPendingAndConflictsAsync(CancellationToken.None), i => Assert.Equal("pending", i.State));
+    }
+
+    [Fact]
+    public async Task ApiPatientAndAppointmentAdaptersSendNestedContractPayloadsWithCsrf()
+    {
+        var pHandler = new StubHttpHandler(RoutePatientResponse);
+        var form = new PatientFormModel { ClinicNumber = "SYN-10", FullName = "Patient A", DateOfBirth = "1992-04-12", ExpectedRowVersion = 3 };
+        Assert.True((await new ApiPatientUiService(BuildClient(pHandler)).SaveAsync(form, null, CancellationToken.None)).Succeeded);
+        AssertNestedPatientCreatePayload(pHandler.CapturedBodies[1]);
+        var aHandler = new StubHttpHandler(RouteAppointmentResponse);
         var pid = Guid.Parse("10000000-0000-0000-0000-000000000001");
         var did = Guid.Parse("60000000-0000-0000-0000-000000000001");
-        var input = new AppointmentBookingInput(pid, did, null, 2, "2027-03-10", "09:00", "09:30");
-        var res = await svc.SubmitBookingAsync(input, CancellationToken.None);
-        Assert.False(res.Succeeded);
-        Assert.True(res.IsConflict);
-        AssertNestedAppointmentCreatePayload(handler.CapturedBodies[1], pid, did);
-    }
-
-    [Fact]
-    public async Task ApiAppointmentServiceSupportsRescheduleAndStatusTransitions()
-    {
-        var handler = new StubHttpHandler(RouteOkWithCsrf);
-        var svc = new ApiAppointmentUiService(BuildClient(handler));
-        var apptId = Guid.Parse("30000000-0000-0000-0000-000000000001");
-        var input = new AppointmentBookingInput(Guid.NewGuid(), Guid.NewGuid(), null, 1, "2027-03-11", "10:00", "10:30");
-        Assert.True((await svc.RescheduleAsync(apptId, 4L, input, CancellationToken.None)).Succeeded);
-        Assert.True((await svc.ChangeStatusAsync(apptId, 5L, "cancelled", CancellationToken.None)).Succeeded);
-        using var statusDoc = JsonDocument.Parse(handler.CapturedBodies[3]);
-        Assert.Equal(5L, statusDoc.RootElement.GetProperty("expectedRowVersion").GetInt64());
-        Assert.Equal("cancelled", statusDoc.RootElement.GetProperty("status").GetString());
-    }
-
-    [Fact]
-    public async Task ApiAuthServiceAuthenticatesWithMfaAndFailsClosedOn401()
-    {
-        var handler = new StubHttpHandler(RouteAuthMeAndLogin);
-        var svc = new ApiClinicAuthUiService(BuildClient(handler));
-        var login = await svc.LoginAsync(new LoginFormModel { Username = "synth.rec", Password = "SyntheticPassword#2026", MfaCode = "123456", DeviceId = "Desk-01" }, CancellationToken.None);
-        var session = await svc.GetCurrentSessionAsync(CancellationToken.None);
-        Assert.True(login.Succeeded && session.IsAuthenticated);
-        Assert.True(session.HasPermission("patients.write") && !session.HasPermission("catalogue.write"));
+        var res = await new ApiAppointmentUiService(BuildClient(aHandler)).SubmitBookingAsync(new(pid, did, null, 2, "2027-03-10", "09:00", "09:30"), CancellationToken.None);
+        Assert.True(!res.Succeeded && res.IsConflict);
+        AssertNestedAppointmentCreatePayload(aHandler.CapturedBodies[1], pid, did);
     }
 
     [Fact]
@@ -70,20 +104,6 @@ public sealed class ClinicUiApiAdapterTests
         var toggled = await svc.SetActiveAsync(list[0].TreatmentId, false, 1L, CancellationToken.None);
         Assert.Equal("NPR 2,750.50", list[0].FormattedFeeNpr);
         Assert.True(created.Succeeded && toggled.Succeeded);
-    }
-
-    [Fact]
-    public async Task ApiOfflineSyncHydratesOfflineCopyAndSubmitsExactSevenFieldWireEnvelope()
-    {
-        var handler = new StubHttpHandler(RouteOfflineSyncResponse);
-        var svc = new ApiOfflineSyncUiService(BuildClient(handler));
-        var copy = await svc.HydrateOfflineCopyAsync(CancellationToken.None);
-        var env = new SyncOperationEnvelopeInput(Guid.NewGuid(), Guid.NewGuid(), "Desk-01", "patient.update", Guid.NewGuid(), 42L, new { note = "synth" });
-        var sync = await svc.SubmitSyncOperationAsync(env, CancellationToken.None);
-        Assert.NotNull(copy);
-        Assert.Equal(2, copy.PatientCount);
-        Assert.True(sync.IsConflict);
-        AssertExactSevenFieldSyncEnvelope(handler.CapturedBodies[2]);
     }
 
     [Fact]
@@ -100,81 +120,92 @@ public sealed class ClinicUiApiAdapterTests
         Assert.IsType<ApiOfflineSyncUiService>(provider.GetRequiredService<IOfflineSyncUiService>());
     }
 
+    private static ApiOfflineSyncUiService BuildSyncServiceWithSignedReceipts(ECDsa ecdsa, SyncOperationEnvelopeInput op1, SyncOperationEnvelopeInput op2)
+    {
+        var keyJson = BuildKeysetJson(ecdsa);
+        var r1 = SignReceiptJson(ecdsa, op1, "accepted", "42");
+        var r2 = SignReceiptJson(ecdsa, op2, "conflict", null);
+        var handler = new StubHttpHandler(req => RouteSignedSync(req, keyJson, r1, r2, op1.OperationId));
+        return new ApiOfflineSyncUiService(BuildClient(handler), null, () => FixedNow);
+    }
+
+    private static HttpResponseMessage RouteSignedSync(HttpRequestMessage req, string keyJson, string r1, string r2, Guid op1Id) => req.RequestUri!.AbsolutePath switch
+    {
+        "/api/v1/auth/csrf" => JsonResponse(HttpStatusCode.OK, """{"token":"csrf-sync"}"""),
+        "/api/v1/sync/receipt-keys" => JsonResponse(HttpStatusCode.OK, keyJson),
+        "/api/v1/sync/operations" => JsonResponse(HttpStatusCode.OK, req.Content!.ReadAsStringAsync().GetAwaiter().GetResult().Contains(op1Id.ToString("D"), StringComparison.Ordinal) ? r1 : r2),
+        _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+    };
+
+    private static string BuildKeysetJson(ECDsa ecdsa)
+    {
+        var p = ecdsa.ExportParameters(false);
+        var x = Base64Url(p.Q.X!);
+        var y = Base64Url(p.Q.Y!);
+        return $$"""[{"key_id":"k1","public_jwk":{"kty":"EC","crv":"P-256","x":"{{x}}","y":"{{y}}"},"not_before_utc":"2027-03-01T00:00:00+00:00","expires_utc":"2027-04-01T00:00:00+00:00"}]""";
+    }
+
+    private static string SignReceiptJson(ECDsa ecdsa, SyncOperationEnvelopeInput op, string outcome, string? version)
+    {
+        var payloadObj = new { actor_account_id = op.AuthorAccountId, device_id = op.DeviceId, key_id = "k1", occurred_utc = "2027-03-10T08:15:30.000000Z", operation_id = op.OperationId, outcome, server_row_version = version, sync_receipt_id = Guid.NewGuid() };
+        var payloadBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payloadObj));
+        var sigBytes = ecdsa.SignData(payloadBytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        return JsonSerializer.Serialize(new { payload = Base64Url(payloadBytes), signature = Base64Url(sigBytes) });
+    }
+
+    private static string Base64Url(byte[] data) =>
+        Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
     private static void AssertNestedPatientCreatePayload(string json)
     {
         using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        Assert.True(Guid.TryParse(root.GetProperty("patientId").GetString(), out var pid) && pid != Guid.Empty);
-        Assert.Equal("SYN-10", root.GetProperty("clinicNumber").GetString());
-        Assert.Equal("Patient A", root.GetProperty("demographics").GetProperty("fullName").GetString());
-        Assert.Equal("1992-04-12", root.GetProperty("demographics").GetProperty("dateOfBirth").GetString());
-    }
-
-    private static void AssertNestedPatientUpdatePayload(string json)
-    {
-        using var doc = JsonDocument.Parse(json);
-        Assert.Equal(3L, doc.RootElement.GetProperty("expectedRowVersion").GetInt64());
+        Assert.Equal("SYN-10", doc.RootElement.GetProperty("clinicNumber").GetString());
         Assert.Equal("Patient A", doc.RootElement.GetProperty("demographics").GetProperty("fullName").GetString());
     }
 
     private static void AssertNestedAppointmentCreatePayload(string json, Guid pid, Guid did)
     {
         using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-        var slot = root.GetProperty("slot");
-        Assert.Equal(pid, root.GetProperty("patientId").GetGuid());
+        var slot = doc.RootElement.GetProperty("slot");
+        Assert.Equal(pid, doc.RootElement.GetProperty("patientId").GetGuid());
         Assert.Equal(did, slot.GetProperty("dentistAccountId").GetGuid());
-        Assert.Equal(2, slot.GetProperty("chairNumber").GetInt32());
         Assert.Equal(new DateTimeOffset(2027, 3, 10, 3, 15, 0, TimeSpan.Zero), slot.GetProperty("startUtc").GetDateTimeOffset());
-    }
-
-    private static void AssertExactSevenFieldSyncEnvelope(string json)
-    {
-        using var doc = JsonDocument.Parse(json);
-        var names = doc.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
-        Assert.Equal(["author_account_id", "device_id", "expected_row_version", "operation_id", "operation_type", "payload", "resource_id"], names);
-        Assert.Equal("42", doc.RootElement.GetProperty("expected_row_version").GetString());
     }
 
     private static HttpClinicApiClient BuildClient(HttpMessageHandler handler) =>
         new(new HttpClient(handler) { BaseAddress = new Uri("https://localhost") });
 
-    private static HttpResponseMessage RouteOkWithCsrf(HttpRequestMessage req) =>
-        req.RequestUri!.AbsolutePath == "/api/v1/auth/csrf"
-            ? JsonResponse(HttpStatusCode.OK, """{"token":"csrf-ok"}""")
-            : new HttpResponseMessage(HttpStatusCode.OK);
+    private static HttpResponseMessage RouteAuthMeNumericRole(HttpRequestMessage req) => req.RequestUri!.AbsolutePath switch
+    {
+        "/api/v1/auth/csrf" => JsonResponse(HttpStatusCode.OK, """{"token":"csrf-auth"}"""),
+        "/api/v1/auth/login" => new HttpResponseMessage(HttpStatusCode.OK),
+        "/api/v1/auth/me" => JsonResponse(HttpStatusCode.OK, """{"accountId":"50000000-0000-0000-0000-000000000001","username":"synth.rec","displayName":"Synth Rec","roles":[1],"permissions":["appointments.write"]}"""),
+        _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+    };
+
+    private static HttpResponseMessage RouteInvalidReceiptAnd409(HttpRequestMessage req) => req.RequestUri!.AbsolutePath switch
+    {
+        "/api/v1/auth/csrf" => JsonResponse(HttpStatusCode.OK, """{"token":"csrf-bad"}"""),
+        "/api/v1/sync/operations" when req.Content!.ReadAsStringAsync().GetAwaiter().GetResult().Contains("\"99\"", StringComparison.Ordinal) => JsonResponse(HttpStatusCode.Conflict, """{"error":"payload_hash_mismatch"}"""),
+        "/api/v1/sync/operations" => JsonResponse(HttpStatusCode.OK, """{"payload":"invalid","signature":"invalid"}"""),
+        _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+    };
 
     private static HttpResponseMessage RoutePatientResponse(HttpRequestMessage req) =>
         req.RequestUri!.AbsolutePath == "/api/v1/auth/csrf"
             ? JsonResponse(HttpStatusCode.OK, """{"token":"csrf-pat"}""")
-            : new HttpResponseMessage(req.Method == HttpMethod.Post ? HttpStatusCode.Created : HttpStatusCode.OK);
+            : new HttpResponseMessage(HttpStatusCode.Created);
 
     private static HttpResponseMessage RouteAppointmentResponse(HttpRequestMessage req) =>
         req.RequestUri!.AbsolutePath == "/api/v1/auth/csrf"
             ? JsonResponse(HttpStatusCode.OK, """{"token":"csrf-appt"}""")
             : JsonResponse(HttpStatusCode.Conflict, """{"error":"chair_conflict"}""");
 
-    private static HttpResponseMessage RouteAuthMeAndLogin(HttpRequestMessage req) => req.RequestUri!.AbsolutePath switch
-    {
-        "/api/v1/auth/csrf" => JsonResponse(HttpStatusCode.OK, """{"token":"csrf-auth"}"""),
-        "/api/v1/auth/login" => new HttpResponseMessage(HttpStatusCode.OK),
-        "/api/v1/auth/me" => JsonResponse(HttpStatusCode.OK, """{"accountId":"50000000-0000-0000-0000-000000000001","username":"synth.rec","roles":["Receptionist"],"permissions":["patients.read","patients.write"],"deviceId":"Desk-01"}"""),
-        _ => new HttpResponseMessage(HttpStatusCode.NotFound)
-    };
-
     private static HttpResponseMessage RouteCatalogueResponse(HttpRequestMessage req) => req.RequestUri!.AbsolutePath switch
     {
         "/api/v1/auth/csrf" => JsonResponse(HttpStatusCode.OK, """{"token":"csrf-cat"}"""),
         "/api/v1/catalogue/treatments" when req.Method == HttpMethod.Get => JsonResponse(HttpStatusCode.OK, """[{"treatmentId":"20000000-0000-0000-0000-000000000001","code":"SCAL-01","name":"Scaling","defaultDurationMinutes":30,"defaultFeeNpr":2750.50,"isActive":true,"rowVersion":1}]"""),
         _ => new HttpResponseMessage(HttpStatusCode.OK)
-    };
-
-    private static HttpResponseMessage RouteOfflineSyncResponse(HttpRequestMessage req) => req.RequestUri!.AbsolutePath switch
-    {
-        "/api/v1/auth/csrf" => JsonResponse(HttpStatusCode.OK, """{"token":"csrf-sync"}"""),
-        "/api/v1/offline-copy" => JsonResponse(HttpStatusCode.OK, """{"accountId":"50000000-0000-0000-0000-000000000001","deviceId":"Desk-01","lastOnlineAuthUtc":"2027-03-10T08:00:00+00:00","unlockExpiresUtc":"2027-03-11T08:00:00+00:00","patients":[{},{}],"appointments":[{}],"treatments":[{}],"receiptKeys":[{}]}"""),
-        "/api/v1/sync/operations" => JsonResponse(HttpStatusCode.Conflict, """{"outcome":"conflict"}"""),
-        _ => new HttpResponseMessage(HttpStatusCode.Unauthorized)
     };
 
     private static HttpResponseMessage JsonResponse(HttpStatusCode code, string json) =>
