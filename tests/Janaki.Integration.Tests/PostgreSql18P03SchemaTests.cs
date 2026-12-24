@@ -27,7 +27,14 @@ public sealed class PostgreSql18P03SchemaTests : IAsyncLifetime
         await migrator.ApplySqlAsync(ClinicDatabaseFoundationSql.ProvisionSixSchemasSql, CancellationToken.None);
         await migrator.ApplySqlAsync(AppointmentsSchemaMigration.InitialSchemaSql, CancellationToken.None);
         await migrator.ApplySqlAsync(ClinicDatabaseFoundationSql.ProvisionSeparatedRolesSql, CancellationToken.None);
+        await AccessMigrationsAsync(migrator);
         await P03MigrationFixture.ApplyAsync(migrator);
+    }
+
+    private static async Task AccessMigrationsAsync(ClinicDatabaseMigrator migrator)
+    {
+        await migrator.ApplySqlAsync(AccessSchemaMigration.UpSql, CancellationToken.None);
+        await migrator.ApplySqlAsync(AccessSchemaMigration.GrantRuntimeRoleSql, CancellationToken.None);
     }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
@@ -41,6 +48,7 @@ public sealed class PostgreSql18P03SchemaTests : IAsyncLifetime
             WHERE (table_schema, table_name) IN (('patients','patient'), ('catalogue','treatment'), ('appointments','appointment'));
             """;
         Assert.Equal(3L, await ReadCountAsync(sql));
+        Assert.Equal(2L, await ReadCountAsync("SELECT count(*) FROM information_schema.tables WHERE table_schema='access' AND table_name IN ('offline_recovery_challenge', 'offline_recovery_consumption');"));
         Assert.Equal(0L, await ReadCountAsync("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('clinical', 'billing');"));
     }
 

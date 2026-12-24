@@ -43,6 +43,19 @@ public sealed class P03PersistenceFallbackTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.AppendAsync(entry, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task SyntheticAccessFallbackCannotPersistOrConsumeRecoveryChallenges()
+    {
+        using var provider = BuildProvider();
+        using var scope = provider.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IOfflineRecoveryChallengeStore>();
+        var challenge = new OfflineRecoveryChallenge(Guid.NewGuid(), new(Guid.NewGuid(), 1, Guid.NewGuid(), "synthetic", "reception_schedule"),
+            Guid.NewGuid(), DateTimeOffset.UtcNow, new string('A', 64), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(2), false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryCreateAsync(challenge, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.FindAsync(challenge.ChallengeId, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryConsumeAsync(challenge, CancellationToken.None));
+    }
+
     private static ServiceProvider BuildProvider()
     {
         var services = new ServiceCollection();

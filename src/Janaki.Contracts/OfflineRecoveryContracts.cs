@@ -15,3 +15,14 @@ public interface IOfflineRecoveryEligibilityPolicy
     bool CanConsiderRelease(SessionValidationResult session, OfflineRecoveryEnrollment enrollment,
         OfflineRecoveryChallenge challenge, string? verifiedRecipientThumbprint, DateTimeOffset nowUtc);
 }
+
+// Candidate persistence port. All calls require an active clinic transaction.
+// Consumption is only a reservation of a one-time challenge, never permission to release a key.
+public interface IOfflineRecoveryChallengeStore
+{
+    Task<bool> TryCreateAsync(OfflineRecoveryChallenge challenge, CancellationToken ct);
+
+    Task<OfflineRecoveryChallenge?> FindAsync(Guid challengeId, CancellationToken ct);
+
+    Task<bool> TryConsumeAsync(OfflineRecoveryChallenge expected, CancellationToken ct);
+}
