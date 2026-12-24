@@ -30,13 +30,17 @@ async function checkMissingCoordBlocked(db, baseUtc) {
   }
 }
 
-async function provisionAndUnlockAt3h(db, baseUtc, t3h) {
+async function provisionTabA(db, baseUtc) {
   window.__coordA = lock.createCrossTabLockCoordinator(window, "tab-a", () => window.__sessionA?.clear());
   await store.provisionPartition(db, window, {
     accountId: "acc-rec-1", deviceId: "Desk-PC-01", roles: ["Receptionist"],
     partition: store.PARTITION_RECEPTION, passphrase: "SynthPin#2026",
     serverLastOnlineAuthUtcMs: baseUtc, nowUtcMs: baseUtc, lockCoordinator: window.__coordA
   });
+}
+
+async function provisionAndUnlockAt3h(db, baseUtc, t3h) {
+  await provisionTabA(db, baseUtc);
   const u = await store.unlockPartition(db, window, {
     accountId: "acc-rec-1", roles: ["Receptionist"], partition: store.PARTITION_RECEPTION,
     passphrase: "SynthPin#2026", nowUtcMs: t3h, lockCoordinator: window.__coordA

@@ -26,20 +26,20 @@ function resolveServedJsFile(url) {
   return null;
 }
 
+function sendStaticResponse(res, status, contentType, body) {
+  res.writeHead(status, contentType ? { "Content-Type": contentType } : undefined);
+  res.end(body);
+}
+
 function handleStaticRequest(req, res) {
   if (req.url === "/harness.html") {
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end("<!doctype html><html><body><h1>WP06 Adversarial Harness</h1></body></html>");
-    return;
+    return sendStaticResponse(res, 200, "text/html; charset=utf-8", "<!doctype html><html><body><h1>WP06 Adversarial Harness</h1></body></html>");
   }
   const file = resolveServedJsFile(req.url);
   if (file && fs.existsSync(file)) {
-    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
-    res.end(fs.readFileSync(file));
-    return;
+    return sendStaticResponse(res, 200, "text/javascript; charset=utf-8", fs.readFileSync(file));
   }
-  res.writeHead(404);
-  res.end("not_found");
+  sendStaticResponse(res, 404, null, "not_found");
 }
 
 function startStaticServer() {
@@ -148,7 +148,7 @@ async function verifyProvisionAndRotation(cdp, sA) {
   assert.equal(r.outboxCount, 1);
 }
 
-async function verifyRollbackIdleMfaAndReceipts(cdp, sA, sB) {
+async function verifyRollbackAndIdleLock(cdp, sA, sB) {
   await cdp.send("Page.reload", {}, sA);
   await new Promise((r) => setTimeout(r, 300));
   const rb = await evalScenario(cdp, sB, "runClockRollbackTabBScenario");
@@ -158,6 +158,10 @@ async function verifyRollbackIdleMfaAndReceipts(cdp, sA, sB) {
   const tabB = await cdp.evalAsync(sB, `({ dekNull: window.__sessionB.dek === null })`);
   assert.deepEqual(idle, { idleReason: "inactivity_timeout", rehydratedOk: true, decDeviceId: "Desk-PC-01", decOk: true });
   assert.equal(tabB.dekNull, true);
+}
+
+async function verifyRollbackIdleMfaAndReceipts(cdp, sA, sB) {
+  await verifyRollbackAndIdleLock(cdp, sA, sB);
   const rc = await evalScenario(cdp, sA, "runReceiptsAndCorruptAnchorScenario");
   assert.deepEqual(rc, { okStatus: "accepted", badReason: "invalid_signature", missingAnchorReason: "corrupt_auth_metadata" });
 }

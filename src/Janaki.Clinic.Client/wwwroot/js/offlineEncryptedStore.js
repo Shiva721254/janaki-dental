@@ -206,16 +206,19 @@ async function verifyAndRotatePassphrase(db, env, p) {
   return await executePassphraseRotation(db, env, record, p);
 }
 
+async function rewrapAndBuildRotatedSession(db, env, record, p) {
+  const oldKek = await deriveKekFromPassphrase(env.crypto.subtle, p.currentPassphrase, fromBase64(record.saltB64), record.iterations);
+  const newSalt = randomBytes(env.crypto, SALT_BYTES);
+  const newKek = await deriveKekFromPassphrase(env.crypto.subtle, p.newPassphrase, newSalt, p.iterations);
+  const { ivB64, wrappedKeyB64, dek } = await rewrapDataKey(env.crypto, oldKek, newKek, record.wrappedKeyB64, record.ivB64);
+  await persistPartitionAndClock(db, buildRotatedRecord(record, newSalt, p.iterations, ivB64, wrappedKeyB64, p.nowUtcMs), p.nowUtcMs);
+  p.lockCoordinator.syncUnlockedState(record.accountId);
+  return createOfflineSession({ accountId: record.accountId, deviceId: record.deviceId, roles: p.roles, partition: record.partition, dek, lockCoordinator: p.lockCoordinator, nowUtcMs: p.nowUtcMs });
+}
+
 async function executePassphraseRotation(db, env, record, p) {
   try {
-    const oldKek = await deriveKekFromPassphrase(env.crypto.subtle, p.currentPassphrase, fromBase64(record.saltB64), record.iterations);
-    const newSalt = randomBytes(env.crypto, SALT_BYTES);
-    const newKek = await deriveKekFromPassphrase(env.crypto.subtle, p.newPassphrase, newSalt, p.iterations);
-    const { ivB64, wrappedKeyB64, dek } = await rewrapDataKey(env.crypto, oldKek, newKek, record.wrappedKeyB64, record.ivB64);
-    const next = buildRotatedRecord(record, newSalt, p.iterations, ivB64, wrappedKeyB64, p.nowUtcMs);
-    await persistPartitionAndClock(db, next, p.nowUtcMs);
-    p.lockCoordinator.syncUnlockedState(record.accountId);
-    const session = createOfflineSession({ accountId: record.accountId, deviceId: record.deviceId, roles: p.roles, partition: record.partition, dek, lockCoordinator: p.lockCoordinator, nowUtcMs: p.nowUtcMs });
+    const session = await rewrapAndBuildRotatedSession(db, env, record, p);
     return { rotated: true, reason: "ok", session };
   } catch {
     return { rotated: false, reason: "invalid_local_credential" };

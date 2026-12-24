@@ -44,20 +44,25 @@ async function runQueuedLock(lockQueues, name, fn) {
   }
 }
 
+class FakeBroadcastChannel {
+  constructor(channels) {
+    this.channels = channels;
+    this.handlers = [];
+    channels.add(this);
+  }
+  addEventListener(_, h) { this.handlers.push(h); }
+  removeEventListener(_, h) { this.handlers = this.handlers.filter((x) => x !== h); }
+  postMessage(data) {
+    this.channels.forEach((c) => {
+      if (c !== this) c.handlers.forEach((h) => h({ data }));
+    });
+  }
+  close() { this.channels.delete(this); }
+}
+
 function createFakeBroadcastClass(channels) {
-  return class FakeChannel {
-    constructor() {
-      this.handlers = [];
-      channels.add(this);
-    }
-    addEventListener(_, h) { this.handlers.push(h); }
-    removeEventListener(_, h) { this.handlers = this.handlers.filter((x) => x !== h); }
-    postMessage(data) {
-      channels.forEach((c) => {
-        if (c !== this) c.handlers.forEach((h) => h({ data }));
-      });
-    }
-    close() { channels.delete(this); }
+  return class extends FakeBroadcastChannel {
+    constructor() { super(channels); }
   };
 }
 
@@ -68,16 +73,23 @@ function createEventRegistry(map) {
   };
 }
 
-function createFakeTab(origin, options) {
-  const listeners = new Map();
-  const docListeners = new Map();
-  const tab = {
+function createFakeNavigator(origin, options) {
+  if (!options.webLocks) return {};
+  return { locks: { request: (n, fn) => runQueuedLock(origin.lockQueues, n, fn) } };
+}
+
+function createTabShape(origin, options, listeners) {
+  return {
     emit: (ev, payload) => (listeners.get(ev) ?? []).forEach((h) => h(payload)),
     ...createEventRegistry(listeners),
-    document: createEventRegistry(docListeners),
-    navigator: options.webLocks ? { locks: { request: (n, fn) => runQueuedLock(origin.lockQueues, n, fn) } } : {},
+    document: createEventRegistry(new Map()),
+    navigator: createFakeNavigator(origin, options),
     BroadcastChannel: options.broadcastChannel ? createFakeBroadcastClass(origin.channels) : undefined
   };
+}
+
+function createFakeTab(origin, options) {
+  const tab = createTabShape(origin, options, new Map());
   tab.localStorage = createOriginStorage(origin.backing, origin.tabs, tab);
   origin.tabs.push(tab);
   return tab;

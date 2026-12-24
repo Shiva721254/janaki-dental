@@ -125,17 +125,23 @@ function verifyEpochStrict(storage, ctx, notifyLock, overrideAccountId = undefin
   return true;
 }
 
+function buildLockTransitions(ctx) {
+  return {
+    broadcastLockedInMutex: (evType, acct) => commitLockMetadata(ctx, evType, acct),
+    markUnlocked: (acct) => runWithWebLock(ctx.env.navigator, OFFLINE_MUTEX_NAME, () => syncUnlockedMetadata(ctx.storage, ctx.state, acct)),
+    lockNow: () => broadcastTransition(ctx, LOCK_NOW_EVENT, null),
+    switchAccount: (nextAcct) => broadcastTransition(ctx, ACCOUNT_SWITCHED_EVENT, nextAcct),
+    runExclusive: (fn) => runWithWebLock(ctx.env.navigator, OFFLINE_MUTEX_NAME, fn)
+  };
+}
+
 function buildApi(env, storage, channel, tabId, state, notifyLock, detach) {
   const ctx = { env, storage, channel, tabId, state, notifyLock };
   return {
     getObservedEpoch: () => state.observedEpoch,
     verifyEpoch: (acct) => verifyEpochStrict(storage, { epoch: state.observedEpoch, accountId: acct ?? null }, notifyLock, acct),
     syncUnlockedState: (acct) => syncUnlockedMetadata(storage, state, acct),
-    broadcastLockedInMutex: (evType, acct) => commitLockMetadata(ctx, evType, acct),
-    markUnlocked: (acct) => runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, () => syncUnlockedMetadata(storage, state, acct)),
-    lockNow: () => broadcastTransition(ctx, LOCK_NOW_EVENT, null),
-    switchAccount: (nextAcct) => broadcastTransition(ctx, ACCOUNT_SWITCHED_EVENT, nextAcct),
-    runExclusive: (fn) => runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, fn),
+    ...buildLockTransitions(ctx),
     dispose: detach
   };
 }
