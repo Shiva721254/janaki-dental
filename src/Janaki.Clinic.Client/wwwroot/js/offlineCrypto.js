@@ -8,17 +8,22 @@ export const DEK_BITS = 256;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const AES_GCM_PARAMS = { name: "AES-GCM", length: DEK_BITS };
 
 export function toBase64(bytes) {
   let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
   return btoa(binary);
 }
 
 export function fromBase64(b64) {
   const binary = atob(b64);
   const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  for (let i = 0; i < binary.length; i += 1) {
+    out[i] = binary.charCodeAt(i);
+  }
   return out;
 }
 
@@ -28,22 +33,23 @@ export function randomBytes(cryptoObj, length) {
   return buf;
 }
 
-export async function deriveKekFromPassphrase(subtle, passphrase, saltBytes, iterations = MIN_PBKDF2_ITERATIONS) {
+function validatePbkdf2Inputs(passphrase, saltBytes, iterations) {
   if (!passphrase || typeof passphrase !== "string") throw new Error("passphrase_required");
   if (!(saltBytes instanceof Uint8Array) || saltBytes.byteLength < SALT_BYTES) throw new Error("invalid_salt");
-  if (!Number.isSafeInteger(iterations) || iterations < MIN_PBKDF2_ITERATIONS) throw new Error("insufficient_pbkdf2_iterations");
+  if (!Number.isSafeInteger(iterations) || iterations < MIN_PBKDF2_ITERATIONS) {
+    throw new Error("insufficient_pbkdf2_iterations");
+  }
+}
+
+export async function deriveKekFromPassphrase(subtle, passphrase, saltBytes, iterations = MIN_PBKDF2_ITERATIONS) {
+  validatePbkdf2Inputs(passphrase, saltBytes, iterations);
   const keyMaterial = await subtle.importKey("raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
-  return await subtle.deriveKey(
-    { name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" },
-    keyMaterial,
-    { name: "AES-GCM", length: DEK_BITS },
-    false,
-    ["wrapKey", "unwrapKey"]
-  );
+  const alg = { name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" };
+  return await subtle.deriveKey(alg, keyMaterial, AES_GCM_PARAMS, false, ["wrapKey", "unwrapKey"]);
 }
 
 export async function generateAndWrapDataKey(cryptoObj, kek) {
-  const ephemeralDek = await cryptoObj.subtle.generateKey({ name: "AES-GCM", length: DEK_BITS }, true, ["encrypt", "decrypt"]);
+  const ephemeralDek = await cryptoObj.subtle.generateKey(AES_GCM_PARAMS, true, ["encrypt", "decrypt"]);
   const iv = randomBytes(cryptoObj, IV_BYTES);
   const wrapped = await cryptoObj.subtle.wrapKey("raw", ephemeralDek, kek, { name: "AES-GCM", iv });
   const ivB64 = toBase64(iv);
@@ -55,22 +61,19 @@ export async function generateAndWrapDataKey(cryptoObj, kek) {
 export async function unwrapDataKey(subtle, wrappedKeyB64, ivB64, kek) {
   const wrapped = fromBase64(wrappedKeyB64);
   const iv = fromBase64(ivB64);
-  return await subtle.unwrapKey(
-    "raw", wrapped, kek, { name: "AES-GCM", iv },
-    { name: "AES-GCM", length: DEK_BITS }, false, ["encrypt", "decrypt"]
-  );
+  const alg = { name: "AES-GCM", iv };
+  return await subtle.unwrapKey("raw", wrapped, kek, alg, AES_GCM_PARAMS, false, ["encrypt", "decrypt"]);
 }
 
 export async function rewrapDataKey(cryptoObj, oldKek, newKek, wrappedKeyB64, oldIvB64) {
-  const ephemeral = await cryptoObj.subtle.unwrapKey(
-    "raw", fromBase64(wrappedKeyB64), oldKek, { name: "AES-GCM", iv: fromBase64(oldIvB64) },
-    { name: "AES-GCM", length: DEK_BITS }, true, ["encrypt", "decrypt"]
-  );
+  const oldAlg = { name: "AES-GCM", iv: fromBase64(oldIvB64) };
+  const ephemeral = await cryptoObj.subtle.unwrapKey("raw", fromBase64(wrappedKeyB64), oldKek, oldAlg, AES_GCM_PARAMS, true, ["encrypt", "decrypt"]);
   const newIv = randomBytes(cryptoObj, IV_BYTES);
   const rewrapped = await cryptoObj.subtle.wrapKey("raw", ephemeral, newKek, { name: "AES-GCM", iv: newIv });
   const ivB64 = toBase64(newIv);
   const nextWrappedB64 = toBase64(new Uint8Array(rewrapped));
-  return { ivB64, wrappedKeyB64: nextWrappedB64, dek: await unwrapDataKey(cryptoObj.subtle, nextWrappedB64, ivB64, newKek) };
+  const dek = await unwrapDataKey(cryptoObj.subtle, nextWrappedB64, ivB64, newKek);
+  return { ivB64, wrappedKeyB64: nextWrappedB64, dek };
 }
 
 export async function encryptJsonPayload(cryptoObj, dek, payload, aadText) {

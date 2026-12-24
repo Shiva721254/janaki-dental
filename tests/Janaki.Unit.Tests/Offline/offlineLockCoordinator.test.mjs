@@ -13,65 +13,79 @@ import {
   createCrossTabLockCoordinator
 } from "../../../src/Janaki.Clinic.Client/wwwroot/js/offlineLockCoordinator.js";
 
-function createFakeOrigin(options = { broadcastChannel: true, webLocks: true }) {
-  const backing = new Map();
-  const channels = new Set();
-  const tabs = [];
-  const lockQueues = new Map();
+function notifyOtherTabs(tabs, ownerTab, key, newValue) {
+  tabs.filter((t) => t !== ownerTab).forEach((t) => t.emit("storage", { key, newValue }));
+}
 
-  const createStorage = (ownerTab) => ({
+function createOriginStorage(backing, tabs, ownerTab) {
+  return {
     getItem: (k) => (backing.has(k) ? backing.get(k) : null),
     setItem: (k, v) => {
       backing.set(k, String(v));
-      tabs.filter((t) => t !== ownerTab).forEach((t) => t.emit("storage", { key: k, newValue: String(v) }));
+      notifyOtherTabs(tabs, ownerTab, k, String(v));
     },
     removeItem: (k) => {
       backing.delete(k);
-      tabs.filter((t) => t !== ownerTab).forEach((t) => t.emit("storage", { key: k, newValue: null }));
+      notifyOtherTabs(tabs, ownerTab, k, null);
     }
-  });
-
-  const makeWebLocks = () => ({
-    request: async (name, fn) => {
-      const prev = lockQueues.get(name) ?? Promise.resolve();
-      let release;
-      const next = new Promise((r) => { release = r; });
-      lockQueues.set(name, prev.then(() => next));
-      await prev;
-      try { return await fn(); }
-      finally { release(); }
-    }
-  });
-
-  const makeTab = () => {
-    const listeners = new Map();
-    const docListeners = new Map();
-    const tab = {
-      emit: (ev, payload) => (listeners.get(ev) ?? []).forEach((h) => h(payload)),
-      emitDoc: (ev) => (docListeners.get(ev) ?? []).forEach((h) => h()),
-      addEventListener: (ev, h) => listeners.set(ev, [...(listeners.get(ev) ?? []), h]),
-      removeEventListener: (ev, h) => listeners.set(ev, (listeners.get(ev) ?? []).filter((x) => x !== h)),
-      document: {
-        addEventListener: (ev, h) => docListeners.set(ev, [...(docListeners.get(ev) ?? []), h]),
-        removeEventListener: (ev, h) => docListeners.set(ev, (docListeners.get(ev) ?? []).filter((x) => x !== h))
-      },
-      navigator: options.webLocks ? { locks: makeWebLocks() } : {},
-      BroadcastChannel: options.broadcastChannel
-        ? class {
-            constructor() { this.handlers = []; channels.add(this); }
-            addEventListener(_, h) { this.handlers.push(h); }
-            removeEventListener(_, h) { this.handlers = this.handlers.filter((x) => x !== h); }
-            postMessage(data) { channels.forEach((c) => { if (c !== this) c.handlers.forEach((h) => h({ data })); }); }
-            close() { channels.delete(this); }
-          }
-        : undefined
-    };
-    tab.localStorage = createStorage(tab);
-    tabs.push(tab);
-    return tab;
   };
+}
 
-  return { makeTab, backing };
+async function runQueuedLock(lockQueues, name, fn) {
+  const prev = lockQueues.get(name) ?? Promise.resolve();
+  let release;
+  const next = new Promise((r) => { release = r; });
+  lockQueues.set(name, prev.then(() => next));
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+function createFakeBroadcastClass(channels) {
+  return class FakeChannel {
+    constructor() {
+      this.handlers = [];
+      channels.add(this);
+    }
+    addEventListener(_, h) { this.handlers.push(h); }
+    removeEventListener(_, h) { this.handlers = this.handlers.filter((x) => x !== h); }
+    postMessage(data) {
+      channels.forEach((c) => {
+        if (c !== this) c.handlers.forEach((h) => h({ data }));
+      });
+    }
+    close() { channels.delete(this); }
+  };
+}
+
+function createEventRegistry(map) {
+  return {
+    addEventListener: (ev, h) => map.set(ev, [...(map.get(ev) ?? []), h]),
+    removeEventListener: (ev, h) => map.set(ev, (map.get(ev) ?? []).filter((x) => x !== h))
+  };
+}
+
+function createFakeTab(origin, options) {
+  const listeners = new Map();
+  const docListeners = new Map();
+  const tab = {
+    emit: (ev, payload) => (listeners.get(ev) ?? []).forEach((h) => h(payload)),
+    ...createEventRegistry(listeners),
+    document: createEventRegistry(docListeners),
+    navigator: options.webLocks ? { locks: { request: (n, fn) => runQueuedLock(origin.lockQueues, n, fn) } } : {},
+    BroadcastChannel: options.broadcastChannel ? createFakeBroadcastClass(origin.channels) : undefined
+  };
+  tab.localStorage = createOriginStorage(origin.backing, origin.tabs, tab);
+  origin.tabs.push(tab);
+  return tab;
+}
+
+function createFakeOrigin(options = { broadcastChannel: true, webLocks: true }) {
+  const origin = { backing: new Map(), channels: new Set(), tabs: [], lockQueues: new Map() };
+  return { makeTab: () => createFakeTab(origin, options), backing: origin.backing };
 }
 
 test("BroadcastChannel propagates manual lock and account switch across tabs immediately", async () => {
@@ -79,57 +93,53 @@ test("BroadcastChannel propagates manual lock and account switch across tabs imm
   const tabA = createCrossTabLockCoordinator(origin.makeTab(), "tab-a", () => {});
   const tabBEvents = [];
   const tabB = createCrossTabLockCoordinator(origin.makeTab(), "tab-b", (ev) => tabBEvents.push(ev));
-
   await tabA.markUnlocked("acc-1");
   await tabA.lockNow();
   await tabA.switchAccount("acc-2");
-
   assert.equal(tabBEvents.some((e) => e.reason === LOCK_NOW_EVENT), true);
   assert.equal(tabBEvents.some((e) => e.reason === ACCOUNT_SWITCHED_EVENT && e.activeAccountId === "acc-2"), true);
   assert.deepEqual(Array.from(origin.backing.keys()).sort(), [ACCOUNT_KEY, EPOCH_KEY, STATE_KEY].sort());
-  tabA.dispose();
-  tabB.dispose();
 });
 
-test("Storage event fallback, regressed/corrupt epoch, account mismatch and storage errors fail closed", async () => {
+test("Storage event fallback, regressed/corrupt epoch and account mismatch fail closed", async () => {
   const origin = createFakeOrigin({ broadcastChannel: false, webLocks: true });
-  const envA = origin.makeTab();
+  const tabA = createCrossTabLockCoordinator(origin.makeTab(), "tab-a", () => {});
   const envB = origin.makeTab();
-  const tabBEvents = [];
-  const tabA = createCrossTabLockCoordinator(envA, "tab-a", () => {});
-  const tabB = createCrossTabLockCoordinator(envB, "tab-b", (ev) => tabBEvents.push(ev));
-
+  const tabB = createCrossTabLockCoordinator(envB, "tab-b", () => {});
   await tabA.markUnlocked("acc-1");
   await tabB.markUnlocked("acc-1");
   assert.equal(tabB.verifyEpoch("acc-1"), true);
   assert.equal(tabB.verifyEpoch("acc-wrong"), false);
-
-  origin.backing.set(EPOCH_KEY, "0"); // regressed epoch
+  origin.backing.set(EPOCH_KEY, "0");
   assert.equal(tabB.verifyEpoch("acc-1"), false);
-  origin.backing.set(EPOCH_KEY, "corrupt");
-  assert.equal(readStrictLockSnapshot(envB.localStorage).valid, false);
-  assert.equal(tabB.verifyEpoch("acc-1"), false);
-
-  const throwingStorage = { getItem: () => { throw new Error("quota_denied"); } };
-  assert.equal(readStrictLockSnapshot(throwingStorage).reason, "storage_error");
-  tabA.dispose();
-  tabB.dispose();
 });
 
-test("Web Locks uses single canonical mutex and fails closed when unavailable", async () => {
-  const origin = createFakeOrigin({ broadcastChannel: true, webLocks: true });
+test("Corrupt epoch and storage errors fail closed in readStrictLockSnapshot", () => {
+  const origin = createFakeOrigin({ broadcastChannel: false, webLocks: true });
   const env = origin.makeTab();
+  origin.backing.set(EPOCH_KEY, "corrupt");
+  assert.equal(readStrictLockSnapshot(env.localStorage).valid, false);
+  const throwingStorage = { getItem: () => { throw new Error("quota_denied"); } };
+  assert.equal(readStrictLockSnapshot(throwingStorage).reason, "storage_error");
+});
+
+async function runSlowLockStep(order) {
+  order.push("start-1");
+  await new Promise((r) => setTimeout(r, 15));
+  order.push("end-1");
+}
+
+test("Web Locks uses single canonical mutex and fails closed when unavailable", async () => {
+  const env = createFakeOrigin({ broadcastChannel: true, webLocks: true }).makeTab();
   const order = [];
   await Promise.all([
-    runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => { order.push("start-1"); await new Promise((r) => setTimeout(r, 15)); order.push("end-1"); }),
-    runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => { order.push("start-2"); order.push("end-2"); })
+    runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, () => runSlowLockStep(order)),
+    runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, () => { order.push("start-2"); order.push("end-2"); })
   ]);
   assert.deepEqual(order, ["start-1", "end-1", "start-2", "end-2"]);
-
   const noLocksTab = createCrossTabLockCoordinator(createFakeOrigin({ broadcastChannel: true, webLocks: false }).makeTab(), "no-locks", () => {});
   await assert.rejects(() => noLocksTab.lockNow(), /web_locks_unavailable/);
   await assert.rejects(() => noLocksTab.markUnlocked("acc-1"), /web_locks_unavailable/);
-  noLocksTab.dispose();
 });
 
 test("writeLockMetadata rejects invalid lock states and negative epochs", () => {

@@ -28,27 +28,24 @@ test("PBKDF2-HMAC-SHA256 enforces >= 310,000 iterations and >= 128-bit salt", as
   assert.equal(kek.extractable, false);
 });
 
-test("generateAndWrapDataKey never exposes extractable DEK and rewrapDataKey preserves existing ciphertext", async () => {
-  const salt1 = randomBytes(webcrypto, SALT_BYTES);
-  const kek1 = await deriveKekFromPassphrase(webcrypto.subtle, "OldPin#2026", salt1, MIN_PBKDF2_ITERATIONS);
-  const { ivB64, wrappedKeyB64, dek } = await generateAndWrapDataKey(webcrypto, kek1);
-  assert.equal(dek.extractable, false);
-
+async function setupWrappedKeyAndCiphertext() {
+  const kek1 = await deriveKekFromPassphrase(webcrypto.subtle, "OldPin#2026", randomBytes(webcrypto, SALT_BYTES), MIN_PBKDF2_ITERATIONS);
+  const wrapped = await generateAndWrapDataKey(webcrypto, kek1);
   const synthetic = { patientId: "00000000-0000-0000-0000-000000000010", fullName: "Synthetic Patient A" };
-  const aad = "outbox|op-1|acc1|reception_schedule|v1|t1000";
-  const enc = await encryptJsonPayload(webcrypto, dek, synthetic, aad);
+  const aad = "outbox|op-1|acc1|dev-1|reception_schedule|v1|t1000";
+  const enc = await encryptJsonPayload(webcrypto, wrapped.dek, synthetic, aad);
+  return { kek1, wrapped, synthetic, aad, enc };
+}
+
+test("generateAndWrapDataKey never exposes extractable DEK and rewrapDataKey preserves ciphertext", async () => {
+  const { kek1, wrapped, synthetic, aad, enc } = await setupWrappedKeyAndCiphertext();
+  assert.equal(wrapped.dek.extractable, false);
   assert.equal(enc.ciphertextB64.includes("Synthetic"), false);
-
-  const salt2 = randomBytes(webcrypto, SALT_BYTES);
-  const kek2 = await deriveKekFromPassphrase(webcrypto.subtle, "NewPin#2026", salt2, MIN_PBKDF2_ITERATIONS);
-  const rotated = await rewrapDataKey(webcrypto, kek1, kek2, wrappedKeyB64, ivB64);
+  const kek2 = await deriveKekFromPassphrase(webcrypto.subtle, "NewPin#2026", randomBytes(webcrypto, SALT_BYTES), MIN_PBKDF2_ITERATIONS);
+  const rotated = await rewrapDataKey(webcrypto, kek1, kek2, wrapped.wrappedKeyB64, wrapped.ivB64);
   assert.equal(rotated.dek.extractable, false);
-  const decrypted = await decryptJsonPayload(webcrypto.subtle, rotated.dek, enc.ivB64, enc.ciphertextB64, aad);
-  assert.deepEqual(decrypted, synthetic);
-
-  // Tampered expectedRowVersion in AAD fails GCM authentication
-  await assert.rejects(() => decryptJsonPayload(webcrypto.subtle, rotated.dek, enc.ivB64, enc.ciphertextB64, "outbox|op-1|acc1|reception_schedule|v2|t1000"));
-  // Old KEK cannot unwrap rotated key
+  assert.deepEqual(await decryptJsonPayload(webcrypto.subtle, rotated.dek, enc.ivB64, enc.ciphertextB64, aad), synthetic);
+  await assert.rejects(() => decryptJsonPayload(webcrypto.subtle, rotated.dek, enc.ivB64, enc.ciphertextB64, "outbox|op-1|acc1|dev-1|reception_schedule|v2|t1000"));
   await assert.rejects(() => unwrapDataKey(webcrypto.subtle, rotated.wrappedKeyB64, rotated.ivB64, kek1));
 });
 
