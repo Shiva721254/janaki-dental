@@ -1,6 +1,7 @@
 using Janaki.Clinic.Api.Application;
 using Janaki.Clinic.Api.Security;
 using Janaki.Infrastructure;
+using Janaki.Infrastructure.Security;
 using Janaki.Modules.Access;
 using Janaki.Modules.Appointments;
 using Janaki.Modules.Billing;
@@ -29,14 +30,20 @@ public sealed class Program
     {
         services.AddProblemDetails();
         services.AddControllersWithViews();
-        services.AddJanakiInfrastructure(
-            configuration.GetConnectionString("ClinicDb"),
-            AllowInMemoryStores(configuration, environment),
-            configuration["JANAKI_DATA_PROTECTION_KEYS_DIR"]);
+        ConfigureInfrastructure(services, configuration, environment);
         services.AddAccessSecurity();
         services.AddScoped<IPlatformStatusService, PlatformStatusService>();
         services.AddSingleton<ISyncHttpRequestParser, SyncHttpRequestParser>();
         RegisterClinicModules(services);
+    }
+
+    private static void ConfigureInfrastructure(IServiceCollection services, ConfigurationManager configuration, IWebHostEnvironment environment)
+    {
+        services.AddJanakiInfrastructure(
+            configuration.GetConnectionString("ClinicDb"),
+            AllowInMemoryStores(configuration, environment),
+            configuration["JANAKI_DATA_PROTECTION_KEYS_DIR"]);
+        services.AddDevelopmentReceiptSigning(configuration, environment.EnvironmentName);
     }
 
     private static bool AllowInMemoryStores(ConfigurationManager configuration, IWebHostEnvironment environment) =>

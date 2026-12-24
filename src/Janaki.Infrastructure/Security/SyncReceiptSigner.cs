@@ -39,9 +39,9 @@ public sealed class SyncReceiptSigner(ISyncReceiptKeyProvider provider, IClinicC
             throw new InvalidOperationException("Receipt signing key is not valid for the signing instant.");
     }
 
-    private static void ValidateMetadata(SyncReceiptVerificationKey key)
+    internal static void ValidateMetadata(SyncReceiptVerificationKey key)
     {
-        if (!ReceiptBase64Url.IsKeyId(key.KeyId) || key.NotBeforeUtc >= key.ExpiresUtc)
+        if (key is null || string.IsNullOrEmpty(key.KeyId) || key.PublicJwk is null || !ReceiptBase64Url.IsKeyId(key.KeyId) || key.NotBeforeUtc >= key.ExpiresUtc)
             throw new InvalidOperationException("Invalid receipt key metadata.");
         using var publicKey = CreatePublicKey(key);
     }
@@ -75,7 +75,7 @@ internal static class ReceiptBase64Url
 
     internal static byte[] DecodeCoordinate(string value)
     {
-        if (value.Length != 43 || !value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+        if (string.IsNullOrEmpty(value) || value.Length != 43 || !value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
             throw new InvalidOperationException("Invalid receipt public coordinate encoding.");
         var decoded = Convert.FromBase64String(value.Replace('-', '+').Replace('_', '/') + "=");
         if (decoded.Length != 32 || Encode(decoded) != value)
