@@ -42,4 +42,16 @@ public sealed class JanakiSessionAuthenticationHandler(
         claims.AddRange(validation.Permissions.Select(p => new Claim("permission", p)));
         return new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
     }
+
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        if (IsSyncRequest() && Request.Cookies.ContainsKey(SessionCookieName))
+        {
+            Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
+        return base.HandleChallengeAsync(properties);
+    }
+
+    private bool IsSyncRequest() => Request.Path.StartsWithSegments("/api/v1/sync") || Request.Path.StartsWithSegments("/api/v1/offline-copy");
 }

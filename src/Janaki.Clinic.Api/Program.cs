@@ -35,6 +35,7 @@ public sealed class Program
             configuration["JANAKI_DATA_PROTECTION_KEYS_DIR"]);
         services.AddAccessSecurity();
         services.AddScoped<IPlatformStatusService, PlatformStatusService>();
+        services.AddSingleton<ISyncHttpRequestParser, SyncHttpRequestParser>();
         RegisterClinicModules(services);
     }
 

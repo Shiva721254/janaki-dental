@@ -78,8 +78,44 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
         var patient = SyncPatientRequest();
         var request = new SyncOperationRequest(Guid.NewGuid(), identity.Account, identity.Device, new SyncPatientCreate(patient));
         var service = scope.ServiceProvider.GetRequiredService<ISyncOperationService>();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ProcessAsync(identity.Token, request, CancellationToken.None));
+        await Assert.ThrowsAsync<SyncReceiptProviderUnavailableException>(() => service.ProcessAsync(identity.Token, request, CancellationToken.None));
         Assert.Null(await scope.ServiceProvider.GetRequiredService<IPatientRepository>().FindAsync(patient.PatientId, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task FinalSyncAuditFailureRollsBackBusinessMutationAndSignedReceipt()
+    {
+        using var key = new SyntheticSyncKey();
+        using var provider = BuildProvider(keyProvider: key, failSyncAudit: true);
+        using var scope = provider.CreateScope();
+        var identity = await SeedSyncIdentityAsync(scope.ServiceProvider, ClinicRole.Receptionist);
+        var request = new SyncOperationRequest(Guid.NewGuid(), identity.Account, identity.Device, new SyncPatientCreate(SyncPatientRequest()));
+        var service = scope.ServiceProvider.GetRequiredService<ISyncOperationService>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ProcessAsync(identity.Token, request, CancellationToken.None));
+        Assert.Equal(1, key.SignCount);
+        await AssertNoSyncWriteAsync(scope, request);
+    }
+
+    private static async Task AssertNoSyncWriteAsync(IServiceScope scope, SyncOperationRequest request)
+    {
+        Assert.Null(await scope.ServiceProvider.GetRequiredService<IPatientRepository>().FindAsync(request.Mutation.ResourceId, CancellationToken.None));
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<IActivityAuditStore>().ListRecentAsync(20, CancellationToken.None));
+        var hash = await PrepareFingerprintAsync(scope, request.AuthorAccountId, request.Mutation);
+        var binding = new SyncOperationBinding(request.OperationId, request.AuthorAccountId, request.DeviceId, hash);
+        var result = await Transaction(scope).ExecuteAsync(ct => SyncStore(scope).ReadForReplayAsync(binding, ct), CancellationToken.None);
+        Assert.Equal(SyncReplayStatus.Missing, result.Status);
+    }
+
+    private sealed class FailingSyncAudit(IActivityAuditStore store, IClinicClock clock) : IActivityAuditPort
+    {
+        public Task RecordAsync(Guid? actorAccountId, string action, string resourceType, string resourceId, string outcome, CancellationToken ct)
+        {
+            if (action == "sync.operation") throw new InvalidOperationException("Synthetic sync audit failure.");
+            return store.AppendAsync(new ActivityAuditEntry(Guid.NewGuid(), clock.UtcNow, actorAccountId, actorAccountId,
+                action, resourceType, resourceId, outcome), ct);
+        }
+
+        public Task<IReadOnlyList<ActivityAuditEntry>> GetRecentAsync(int limit, CancellationToken ct) => store.ListRecentAsync(limit, ct);
     }
 
     [Fact]

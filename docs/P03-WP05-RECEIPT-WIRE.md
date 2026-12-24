@@ -21,7 +21,7 @@ The server signs the exact bytes and persists the entire envelope for identical 
 
 ## Client verification contract
 
-Use authenticated keyset distribution (WP05 API pending): `key_id`, `public_jwk` containing EC/P-256 `kty, crv, x, y` (32-byte coordinates), `not_before_utc`, and `expires_utc`. Reject unknown, ambiguous, malformed, not-yet-valid or expired keys. Retain historical public keys during the supported verification window; no private key is distributable.
+Use authenticated `GET /api/v1/sync/receipt-keys`: array of `key_id`, `public_jwk` containing EC/P-256 `kty, crv, x, y` (32-byte coordinates), `not_before_utc`, and `expires_utc`. Reject unknown, ambiguous, malformed, not-yet-valid or expired keys. Retain historical public keys during the supported verification window; no private key is distributable.
 
 Decode the payload to bytes, parse the untrusted metadata only to select the key, then verify the exact bytes via WebCrypto ECDSA/SHA-256 (P-256) with the decoded 64-byte signature. Never recreate the UTF-8 JSON via client object serialization. After successful verification, validate all required fields and bind operation ID, original actor account ID and device ID to the local outbox and current authorized identity. Check the key validity window and accepted/conflict outcome before changing outbox state. Keep sealed entries unchanged on any integrity error.
 
@@ -29,7 +29,7 @@ Decode the payload to bytes, parse the untrusted metadata only to select the key
 
 `ISyncReceiptSigner` depends on an opaque `ISyncReceiptKeyProvider` / `ISyncReceiptSigningKey`; the provider signs without exposing private material. The signer validates the public keyset, time window and returned signature against its advertised P-256 public key. Unit tests use ephemeral synthetic keys only.
 
-No default key, production key material, authenticated keyset endpoint or persistent rotation provider is configured by this foundation. Integrate with authenticated session/device and atomic idempotent sync in later WP05 increments. Retain production key wrapping and restore drills.
+No default key, production key material or persistent rotation provider is configured by this foundation. The authenticated endpoint returns 503 when no signing provider is configured. Retain production key wrapping and restore drills.
 
 
 ## Canonical operation fingerprint
@@ -50,4 +50,19 @@ The repository is server-internal infrastructure, not an authenticated endpoint 
 
 Patient create/update/deactivate and appointment create/reschedule/terminal-status operations reuse the existing authorized application service domain rules, persistence, version checks and audits through explicit transaction participants. Their typed normalization generates the fingerprint; the client cannot supply an authoritative hash. Patient notes now use NFC as well as existing trimming so persisted normalized data and the hash agree. No nested transaction is permitted. The coordinator signs accepted or conflict outcomes, persists the exact envelope and records the sync audit in the same transaction. Replay checks author/device and fingerprint before returning the original envelope. A signing failure aborts all business changes. No default private key is configured; the unavailable provider fails closed.
 
-This increment provides the application service, not the HTTP transport contract. Strict typed HTTP deserialization, authenticated CSRF-protected endpoint, configured durable signing key provider, keyset and offline-copy endpoints, detailed browser receipt reconciliation, and end-to-end evidence remain pending. A conflict receipt currently contains only the approved generic conflict outcome and nullable version; the client must not act on unsignable additional details as authoritative.
+## HTTP transport profile
+
+`POST /api/v1/sync/operations` requires the existing authenticated `janaki_session` cookie and `X-CSRF-TOKEN` plus the antiforgery cookie, with JSON content and a 16 KiB request body limit. Exactly seven case-sensitive envelope fields are required: `operation_id` (UUID), `author_account_id` (UUID), `device_id` (exact registered ID), `operation_type`, `resource_id` (UUID), `expected_row_version` (canonical nonnegative decimal **string**, zero only for create), `payload` (object). No client-supplied hash, extra, duplicate or omitted fields. A request represents one operation; queue entries retain their original author and device. UUID values use hyphenated D format; instants require an explicit Z or numeric offset and at most six fractional digits; row versions preserve the full PostgreSQL bigint range.
+
+| Operation type | Required payload fields (all names exact) |
+| --- | --- |
+| `patient.create` | `clinic_number`, `full_name`, `phone` (string/null), `date_of_birth` (YYYY-MM-DD string/null), `notes_non_clinical` (string/null), `confirm_duplicate` (boolean) |
+| `patient.update` | `full_name`, `phone`, `date_of_birth`, `notes_non_clinical`, `confirm_duplicate` |
+| `patient.deactivate` | Empty object |
+| `appointment.create` | `patient_id`, `dentist_account_id`, `treatment_id` (UUID/null), `chair_number` (integer), `start_utc`, `end_utc` |
+| `appointment.reschedule` | `dentist_account_id`, `treatment_id`, `chair_number`, `start_utc`, `end_utc` |
+| `appointment.status` | `status` (`cancelled`, `completed`, `no_show`) |
+
+HTTP 200 returns the exact signed envelope for a committed accepted or conflict result, including replay. Inspect the signed outcome only after cryptographic verification. This avoids treating unsigned HTTP status or extra text as the definitive mutation result. Online appointment endpoints retain their approved HTTP 409 chair-conflict response. HTTP 409 without a receipt means `payload_hash_mismatch` or `operation_identity_mismatch`; the local outbox remains unchanged and surfaces an integrity error. HTTP 400 is an invalid request or missing/invalid CSRF, 401 missing session, 403 forbidden/invalid existing session (including blocked or revoked device, without revealing session details), 503 signing provider unavailable. No API responses are cacheable. Other server/network failures are retryable only with the original immutable operation ID; do not convert failures into accepted/conflict state.
+
+Configured durable signing provider, offline-copy endpoint, browser receipt reconciliation and integrated end-to-end evidence remain pending. A conflict receipt contains only the approved generic conflict outcome and nullable version; the client must not act on unsigned additional details as authoritative.

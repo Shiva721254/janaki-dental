@@ -54,3 +54,5 @@ public interface ISyncReceiptKeyProvider
     Task<ISyncReceiptSigningKey> GetActiveAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<SyncReceiptVerificationKey>> GetVerificationKeysAsync(CancellationToken cancellationToken);
 }
+
+public sealed class SyncReceiptProviderUnavailableException() : InvalidOperationException("No synchronization receipt signing provider is configured.");
