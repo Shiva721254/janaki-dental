@@ -209,3 +209,12 @@ async function broadcastTransition(ctx, eventType, activeAccountId) {
   ctx.notifyLock(eventType, ctx.state.observedEpoch, activeAccountId);
   return await runWithWebLock(ctx.env.navigator, OFFLINE_MUTEX_NAME, () => commitLockMetadata(ctx, eventType, activeAccountId));
 }
+
+export async function broadcastBrowserLock() {
+  const coordinator = createCrossTabLockCoordinator(window, window.crypto.randomUUID(), () => {});
+  try {
+    await coordinator.lockNow();
+  } finally {
+    coordinator.dispose();
+  }
+}

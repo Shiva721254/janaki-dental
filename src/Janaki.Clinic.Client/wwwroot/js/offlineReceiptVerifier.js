@@ -217,3 +217,12 @@ export async function applyReceiptToOutboxEntry(subtle, outboxEntry, envelope, k
 function fail(reason) {
   return { ok: false, reason };
 }
+
+export async function verifyBrowserReceipt(envelope, keyset, binding, nowUtcMs) {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return { isValid: false, failureReason: "browser_crypto_unavailable" };
+  const result = await verifySyncReceipt(subtle, envelope, keyset, binding, nowUtcMs);
+  if (!result.ok) return { isValid: false, failureReason: result.reason };
+  const receipt = result.receipt;
+  return { isValid: true, outcome: receipt.outcome, serverRowVersion: receipt.server_row_version, syncReceiptId: receipt.sync_receipt_id, failureReason: null };
+}

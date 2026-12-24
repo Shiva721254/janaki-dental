@@ -1,0 +1,65 @@
+@using Janaki.Clinic.UI.Services
+@inject IClinicAuthUiService AuthService
+@inject IOfflineSyncUiService OfflineSyncService
+
+<a class="skip-link" href="#main-content">Skip to main content</a>
+
+<div class="clinic-shell">
+  <ClinicShellBanner Title="Janaki Dental Clinic" Subtitle="Staff PWA Workspace (P03 WP07)" />
+  <OfflineStatusBar State="_bannerState" OnLockRequested="LockAsync" />
+
+  @if (_bannerState.IsLocked || !_session.IsAuthenticated)
+  {
+    <main id="main-content" tabindex="-1">
+      <LockAndReauthPanel State="_bannerState" OnReauthenticateRequested="ReauthenticateAsync" />
+    </main>
+  }
+  else
+  {
+    <nav class="nav-tabs" aria-label="Clinic workspace sections">
+      @if (_session.CanReadPatients)
+      {
+        <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "patients" ? "page" : null)" @onclick='() => _activeTab = "patients"'>Patients</button>
+      }
+      <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "catalogue" ? "page" : null)" @onclick='() => _activeTab = "catalogue"'>Treatment Catalogue</button>
+      <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "schedule" ? "page" : null)" @onclick='() => _activeTab = "schedule"'>Schedule</button>
+      <button type="button" class="btn btn-secondary" aria-current="@(_activeTab == "sync" ? "page" : null)" @onclick='() => _activeTab = "sync"'>Sync &amp; Conflicts</button>
+    </nav>
+
+    <main id="main-content" tabindex="-1">
+      @if (_activeTab == "patients" && _session.CanReadPatients) { <PatientManagementPanel CanWrite="@_session.CanWritePatients" /> }
+      else if (_activeTab == "catalogue") { <TreatmentCataloguePanel CanWrite="@_session.HasPermission("catalogue.write")" /> }
+      else if (_activeTab == "schedule") { <AppointmentSchedulePanel CanWrite="@_session.HasPermission("appointments.write")" /> }
+      else { <PendingSyncConflictPanel OnSyncStateChanged="RefreshBannerAsync" /> }
+    </main>
+  }
+</div>
+
+@code {
+    private string _activeTab = "patients";
+    private ClinicSessionViewModel _session = ClinicSessionViewModel.Unauthenticated;
+    private OfflineBannerState _bannerState = new(false, IsLocked: true, false, false, 0, 0, "Locked — Verifying Session…");
+
+    protected override Task OnInitializedAsync() => RefreshBannerAsync();
+
+    private async Task RefreshBannerAsync()
+    {
+        _session = await AuthService.GetCurrentSessionAsync(CancellationToken.None);
+        var banner = await OfflineSyncService.GetBannerStateAsync(CancellationToken.None);
+        _bannerState = _session.IsAuthenticated ? banner : banner with { IsLocked = true };
+        if (_session.IsAuthenticated && !_session.CanReadPatients && _activeTab == "patients") _activeTab = "catalogue";
+        if (_session.IsAuthenticated) await OfflineSyncService.HydrateOfflineCopyAsync(CancellationToken.None);
+    }
+
+    private async Task LockAsync()
+    {
+        _session = ClinicSessionViewModel.Unauthenticated;
+        _bannerState = await OfflineSyncService.RequestLockAsync(CancellationToken.None);
+    }
+
+    private async Task ReauthenticateAsync()
+    {
+        await OfflineSyncService.RequestReauthenticateAsync(CancellationToken.None);
+        await RefreshBannerAsync();
+    }
+}

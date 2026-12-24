@@ -393,3 +393,51 @@ test("Independent lock metadata reset: recreating the same numeric epoch never r
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+function readReceiptFixture() {
+  return JSON.parse(fs.readFileSync(path.join(HARNESS_ROOT, "receipt-wire-dotnet-fixture.json"), "utf8"));
+}
+
+async function verifyBrowserBridgeReceiptCases(cdp, sessionId) {
+  const fixture = readReceiptFixture();
+  const expression = `import('/js/offlineReceiptVerifier.js').then(async m => { const f = ${JSON.stringify(fixture)}; return Promise.all(f.cases.map(c => m.verifyBrowserReceipt(c.envelope, f.keyset, c.binding, f.nowUtcMs))); })`;
+  const results = await cdp.evalAsync(sessionId, expression);
+  assert.equal(results.length, fixture.cases.length);
+  for (const [i, result] of results.entries()) {
+    assert.equal(result.isValid, true);
+    assert.equal(result.outcome, fixture.cases[i].outcome);
+    assert.equal(result.serverRowVersion, fixture.cases[i].version);
+    assert.equal(typeof result.syncReceiptId, "string");
+  }
+}
+
+async function verifyBrowserBridgeReceiptNegatives(cdp, sessionId) {
+  const fixture = readReceiptFixture();
+  const expression = `import('/js/offlineReceiptVerifier.js').then(async m => { const f = ${JSON.stringify(fixture)}; const c = f.cases[0]; const bad = {...c.envelope, signature: 'A' + c.envelope.signature.slice(1)}; return Promise.all([m.verifyBrowserReceipt(bad,f.keyset,c.binding,f.nowUtcMs),m.verifyBrowserReceipt(c.envelope,f.keyset,{...c.binding,deviceId:'wrong'},f.nowUtcMs)]); })`;
+  const results = await cdp.evalAsync(sessionId, expression);
+  assert.deepEqual(results.map(r => [r.isValid, r.failureReason]), [[false, "invalid_signature"], [false, "device_id_mismatch"]]);
+}
+
+async function verifyBrowserBridgeLock(cdp, sA, sB) {
+  const seeded = await evalScenario(cdp, sA, "seedLockoutReview");
+  assert.equal(seeded.queued, true);
+  const other = await evalScenario(cdp, sB, "unlockLockoutTabB");
+  assert.equal(other.recovered, true);
+  await cdp.evalAsync(sA, "import('/js/offlineLockCoordinator.js').then(m => m.broadcastBrowserLock())");
+  assert.equal(await waitForClearedSession(cdp, sB), true);
+  assert.equal(await waitForValue(() => cdp.evalAsync(sA, "window.__sessionA?.dek === null"), "initiating tab key clear"), true);
+}
+
+test("WP08 browser interop exports verify real .NET receipts without precision loss and globally lock both tabs", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA, sB } = await openTwoTabs(cdp, url);
+    await verifyBrowserBridgeReceiptCases(cdp, sA);
+    await verifyBrowserBridgeReceiptNegatives(cdp, sA);
+    await verifyBrowserBridgeLock(cdp, sA, sB);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});

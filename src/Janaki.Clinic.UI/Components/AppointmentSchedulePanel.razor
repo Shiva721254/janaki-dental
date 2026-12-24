@@ -1,0 +1,100 @@
+@using Janaki.Clinic.UI.Services
+@inject IAppointmentUiService AppointmentService
+
+<section class="panel" aria-labelledby="schedule-heading">
+  <h2 id="schedule-heading">Appointment Schedule (Asia/Kathmandu)</h2>
+  <div class="nav-tabs" role="group" aria-label="Schedule view mode">
+    <button type="button" class="btn btn-secondary" aria-pressed="@(_viewMode == "daily")" @onclick='() => SwitchViewAsync("daily")'>Daily View</button>
+    <button type="button" class="btn btn-secondary" aria-pressed="@(_viewMode == "weekly")" @onclick='() => SwitchViewAsync("weekly")'>Weekly View</button>
+  </div>
+
+  @if (_feedback is not null)
+  {
+    <div class="alert @(_feedback.IsConflict ? "alert-danger" : "alert-ok")" role="alert">@_feedback.Message</div>
+  }
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th scope="col">Date</th><th scope="col">Time</th><th scope="col">Chair</th><th scope="col">Patient</th><th scope="col">Treatment</th><th scope="col">Status / Conflicts</th>@if (CanWrite) { <th scope="col">Action</th> }</tr>
+      </thead>
+      <tbody>
+        @foreach (var a in _appointments)
+        {
+          <tr>
+            <td>@a.ClinicDate</td><td>@a.StartTimeLabel – @a.EndTimeLabel</td><td>Chair @a.ChairNumber</td>
+            <td>@a.PatientDisplayName</td><td>@a.TreatmentName</td>
+            <td>
+              <span class="badge @(a.HasConflict ? "badge-danger" : "badge-ok")">@(a.HasConflict ? "Conflict" : a.Status)</span>
+              @if (a.HasConflict && !string.IsNullOrWhiteSpace(a.ConflictReason))
+              {
+                <div role="alert">@a.ConflictReason</div>
+              }
+            </td>
+            @if (CanWrite)
+            {
+              <td><button type="button" class="btn btn-secondary" @onclick='() => UpdateStatusAsync(a, "cancelled")'>Cancel</button></td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (CanWrite)
+  {
+    <div class="grid-two" style="margin-top: 1rem;">
+      <div class="field"><label for="book-patient">Patient ID (UUID)</label><input id="book-patient" @bind="_patientIdText" /></div>
+      <div class="field"><label for="book-dentist">Dentist Account ID (UUID)</label><input id="book-dentist" @bind="_dentistIdText" /></div>
+      <div class="field"><label for="book-date">Clinic Date (YYYY-MM-DD)</label><input id="book-date" @bind="_clinicDate" /></div>
+      <div class="field"><label for="book-chair">Chair Number</label><input id="book-chair" type="number" min="1" max="8" @bind="_chairNumber" /></div>
+      <div class="field"><label for="book-start">Start Time (HH:mm)</label><input id="book-start" @bind="_startTime" /></div>
+      <div class="field"><label for="book-end">End Time (HH:mm)</label><input id="book-end" @bind="_endTime" /></div>
+    </div>
+    <button type="button" class="btn" @onclick="BookAppointmentAsync">Save Appointment</button>
+  }
+</section>
+
+@code {
+    [Parameter]
+    public bool CanWrite { get; set; }
+
+    private string _viewMode = "daily";
+    private string _patientIdText = string.Empty;
+    private string _dentistIdText = string.Empty;
+    private string _clinicDate = "2027-03-10";
+    private int _chairNumber = 1;
+    private string _startTime = "09:00";
+    private string _endTime = "09:30";
+    private IReadOnlyList<AppointmentViewModel> _appointments = [];
+    private UiActionFeedback? _feedback;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task SwitchViewAsync(string mode)
+    {
+        _viewMode = mode;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() =>
+        _appointments = await AppointmentService.ListScheduleAsync(_viewMode, CancellationToken.None);
+
+    private async Task BookAppointmentAsync()
+    {
+        if (!Guid.TryParse(_patientIdText, out var pid) || !Guid.TryParse(_dentistIdText, out var did))
+        {
+            _feedback = new UiActionFeedback(false, "Valid Patient ID and Dentist Account ID are required.");
+            return;
+        }
+        var input = new AppointmentBookingInput(pid, did, null, _chairNumber, _clinicDate, _startTime, _endTime);
+        _feedback = await AppointmentService.SubmitBookingAsync(input, CancellationToken.None);
+        await LoadAsync();
+    }
+
+    private async Task UpdateStatusAsync(AppointmentViewModel a, string status)
+    {
+        _feedback = await AppointmentService.ChangeStatusAsync(a.AppointmentId, a.RowVersion, status, CancellationToken.None);
+        await LoadAsync();
+    }
+}

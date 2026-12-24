@@ -11,6 +11,7 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="..\..\src\Janaki.Clinic.Api\Janaki.Clinic.Api.csproj" />
     <ProjectReference Include="..\..\src\Janaki.Clinic.Client\Janaki.Clinic.Client.csproj" />
+    <ProjectReference Include="..\..\src\Janaki.Clinic.UI\Janaki.Clinic.UI.csproj" />
     <ProjectReference Include="..\Janaki.Fixtures\Janaki.Fixtures.csproj" />
   </ItemGroup>
 </Project>
