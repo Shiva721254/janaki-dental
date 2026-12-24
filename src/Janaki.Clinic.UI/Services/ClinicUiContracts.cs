@@ -22,6 +22,8 @@ public sealed class PatientFormModel
 
     public string NonClinicalNotes { get; set; } = string.Empty;
 
+    public long ExpectedRowVersion { get; set; } = 1L;
+
     public bool ConfirmDuplicate { get; set; }
 }
 

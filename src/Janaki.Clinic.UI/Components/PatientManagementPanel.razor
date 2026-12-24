@@ -45,6 +45,9 @@
     <div class="field"><label for="p-phone">Phone</label><input id="p-phone" @bind="_form.Phone" /></div>
     <div class="field"><label for="p-dob">Date of Birth (YYYY-MM-DD)</label><input id="p-dob" @bind="_form.DateOfBirth" /></div>
     <div class="field"><label for="p-notes">Non-Clinical Notes</label><textarea id="p-notes" @bind="_form.NonClinicalNotes"></textarea></div>
+    <div style="margin-bottom: 0.75rem;">
+      <label><input type="checkbox" @bind="_form.ConfirmDuplicate" /> Confirm intentional duplicate patient entry</label>
+    </div>
     <button type="button" class="btn" @onclick="SaveAsync">Save Patient</button>
     <button type="button" class="btn btn-secondary" @onclick="ResetForm">Clear</button>
   </div>
@@ -65,7 +68,7 @@
     private void BeginEdit(PatientViewModel p)
     {
         _editingId = p.PatientId;
-        _form = new PatientFormModel { ClinicNumber = p.ClinicNumber, FullName = p.FullName, Phone = p.Phone ?? string.Empty, DateOfBirth = p.DateOfBirth ?? string.Empty, NonClinicalNotes = p.NonClinicalNotes ?? string.Empty };
+        _form = new PatientFormModel { ClinicNumber = p.ClinicNumber, FullName = p.FullName, Phone = p.Phone ?? string.Empty, DateOfBirth = p.DateOfBirth ?? string.Empty, NonClinicalNotes = p.NonClinicalNotes ?? string.Empty, ExpectedRowVersion = p.RowVersion };
     }
 
     private async Task SaveAsync()

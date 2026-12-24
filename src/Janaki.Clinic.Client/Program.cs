@@ -12,7 +12,15 @@ public static class Program
         builder.RootComponents.Add<App>("#app");
         builder.RootComponents.Add<HeadOutlet>("head::after");
         builder.Services.AddScoped(_ => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
-        builder.Services.AddClinicUiPreviewServices();
+        RegisterUiServices(builder);
         await builder.Build().RunAsync();
+    }
+
+    private static void RegisterUiServices(WebAssemblyHostBuilder builder)
+    {
+        var isExplicitPreview = !builder.HostEnvironment.IsProduction()
+            && string.Equals(builder.Configuration["JANAKI_UI_PREVIEW_MODE"], "synthetic", StringComparison.OrdinalIgnoreCase);
+        if (isExplicitPreview) builder.Services.AddClinicUiPreviewServices();
+        else builder.Services.AddClinicUiApiServices();
     }
 }
