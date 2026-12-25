@@ -1,5 +1,5 @@
 # P04 — Clinical management preparation and acceptance plan
-**Document:** JDC-P04-PREP-001, revision 0.3 (25 December 2026)  
+**Document:** JDC-P04-PREP-001, revision 0.4 (25 December 2026)  
 **Status:** Owner authorized preparation only; architect and specific qualified-review evidence pending; owner-reported D01–D06 confirmations recorded in §14. No P04 implementation or phase acceptance.
 
 ## 1. Baseline, scope and release gates
@@ -358,3 +358,11 @@ The consolidated review sheet completes the presently authorized documentation p
 5. The currently authorized work is documentation-only. No application source changes, real patient data, outreach, fieldwork, provider/recovery activation, gated tests/implementation, deployment, P03 acceptance or protected-branch merge. Reconcile against final accepted P03 SHA and obtain separate owner implementation authority under D08 only after the actual prerequisite outcomes are established.
 
 **Status summary:** 7/8 decisions reported confirmed (D01–D07), 1/8 decision closed on adequate supplied evidence (D07 scope only), 6 need decision-specific clarification and D08 is not authorized. No new clinical or technical gate is closed by the owner-reported general confirmations.
+
+## 15. Owner clarification of earlier dental discussion
+
+**Recorded:** 25 December 2026 (owner report). **Confirmed reported discussion date:** 26 November 2026; no correction requested. **Scope:** earlier general discussion, not a review of the detailed December P04 plan. **Reviewer qualification:** owner reports qualified dentists/dental surgeons (selected "dentists"). **Additional verbatim outcome:** "agreed".
+
+Assessment: This resolves the date/scope ambiguity and supplies owner-reported dental qualification; it does not independently verify qualifications or show which specific December decisions were agreed. Earlier clinical input is useful background and positive evidence of preliminary consultation. No D01–D06 specific gate is closed; neither D07 nor D08 changes. No evidence is supplied for clinical operations, owner, architect/security co-review or a current P04 acceptance review. Original reports in §14 remain unchanged for provenance; this supplement supersedes its unanswered date/scope/qualification questions only.
+
+Remaining work before D08: review the actual current proposed D01–D06 clinical decision checklist with the appropriate qualified functions when the owner arranges that review; record concrete outcomes or explicitly unresolved matters. Retain all conservative permissions, clinical design constraints, 68 planned acceptance scenarios, P03/E06 and SS-STD-001 gates. No outreach, fieldwork, implementation, provider or release authorization. No additional generic questions are required now; the blocker is decision-specific evidence, not another repetition of the same general confirmation.
