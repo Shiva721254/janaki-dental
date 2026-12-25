@@ -49,6 +49,8 @@ NOTFOUND_CODE=$(curl -sD /tmp/nf.hdrs -o /dev/null -w "%{http_code}" http://127.
 grep -iq "cache-control:.*no-store" /tmp/nf.hdrs
 
 echo "7. Independent Public Website (/)"
-curl -sf http://127.0.0.1:18081/ | grep -q "Public website foundation"
+PUBLIC_HOME=$(curl -sf http://127.0.0.1:18081/)
+grep -Fq "Plan your next dental visit." <<< "$PUBLIC_HOME"
+grep -Fq "Synthetic preview only." <<< "$PUBLIC_HOME"
 
 echo "All P01 container smoke tests PASSED."
