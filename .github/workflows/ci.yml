@@ -40,6 +40,7 @@ jobs:
           npm --prefix tools/js-quality run check
           node --test deploy/check-offline-browser-gate.test.mjs
           node deploy/check-offline-browser-gate.mjs
+          node --test deploy/check-wp08-live-gate.test.mjs
 
       - name: Restore dependencies
         run: dotnet restore JanakiDental.sln
@@ -49,6 +50,22 @@ jobs:
 
       - name: Build solution (0 warnings, Roslyn 10-line analyzer active)
         run: dotnet build JanakiDental.sln --configuration Release --no-restore
+
+      - name: Publish clinic client for required WP08 live integration
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          dotnet publish src/Janaki.Clinic.Client/Janaki.Clinic.Client.csproj --configuration Release --no-restore --output "$RUNNER_TEMP/jdc-wp08-client"
+          test -f "$RUNNER_TEMP/jdc-wp08-client/wwwroot/index.html"
+
+      - name: Run required WP08 live PG18, HTTPS API and Blazor integration gate
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          WP08_CLIENT_WEBROOT="$RUNNER_TEMP/jdc-wp08-client/wwwroot" node deploy/check-wp08-live-gate.mjs
 
       - name: Run all tests with coverage (Analyzer, Architecture, Unit, PG18 Integration)
         run: >
