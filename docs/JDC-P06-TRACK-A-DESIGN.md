@@ -11,7 +11,7 @@ Owner approved Track A and ChatGPT/Codex collaboration, not a new release.
 - Contact: no fabricated phone, email, street address, hours, map, or external provider.
 - Request: existing synthetic form and persistence controls unchanged. Privacy: existing preview disclosures retained.
 - Shared design tokens, responsive layout, visible keyboard focus and current-page navigation. Main landmark can receive skip-link focus; manual verification still required.
-- No external assets, fonts, trackers or scripts. Real clinic photography and approved logo deferred to WEB-01; media/TLS remeasurement remains open.
+- No external assets, fonts, trackers or scripts. One self-hosted AI-generated illustrative dental-room image is explicitly captioned as not the actual clinic. Real clinic photography and approved logo remain deferred to WEB-01; media/TLS remeasurement remains open.
 
 ## A06 verification to complete
 Exact candidate CI; six renders; mobile, tablet and desktop layout; keyboard/focus; approved contrast; request anti-forgery and disabled staging behavior; no external resources. Manual auditory screen-reader and real-media/TLS measurement still require evidence. This document does not mark checks passed.
@@ -23,3 +23,8 @@ Preserve P03 5/8 formal acceptance, E06, WP06-AT-04/full WP06-AT-12, V16/V18, WP
 
 ## WEB-01 content owner checklist
 Obtain clinic-approved name/logo, rights-cleared authentic media, verified address and landmark, phone, email, hours, clinical services and indicative NPR pricing, dentist names and verified qualifications/registration, approved privacy wording, accessibility and callback policy. No real personal or health information for staging tests. Owner and appropriate professional review precede publication.
+
+## Warm homepage refinement (2026-12-26)
+Owner requested warm mixed colours and a credible, meaningful homepage. Proposed cream, peach, sage, sand, deep teal and restrained terracotta; approachable editorial headline, clear patient questions and visit information; no fabricated ratings, specialist credentials, claims of outcomes or actual clinic photos. One AI-generated concept image (1200 × 800 JPEG, 117015 bytes) is purely illustrative and captioned accordingly. It is not approved production media and must be replaced with rights-cleared authentic media or explicitly accepted by the owner after WEB-01 review. Local asset only, no external requests. Exact candidate CI, visual/keyboard review and staging approval remain required.
+
+Prior candidate CI 51860463816 failed a rendered homepage heading assertion because inline markup interrupted the strict text-heading contract. Refinement keeps the single plain-text H1 and updates only the intended expected homepage title; all other regression assertions remain intact. Fresh CI required.

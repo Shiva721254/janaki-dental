@@ -62,3 +62,7 @@ Owner-authorized read-only inspection completed via STRATO dashboard and existin
 ### JDC-P06 Track A — design candidate (2026-12-25)
 
 Owner approved the public website design/content preparation track and ChatGPT/Codex collaboration. Review candidate only: shared typography, layout, navigation, responsive styling and synthetic content presentation plus two render regression assertions. See `docs/JDC-P06-TRACK-A-DESIGN.md`. Current restricted staging remains operational per PR #12 live evidence; no new deployment or gate acceptance. Exact candidate CI and review pending; no clinical, real-content, intake, production or DNS changes authorized.
+
+### JDC-P06 Track A — warm homepage refinement (2026-12-26)
+
+Owner requested a warmer and reassuring homepage. Proposed warm cream, peach, sage and teal palette; aspirational copy, patient questions, clear next steps and labelled self-hosted illustrative media. Real clinic claims/assets, clinical intake, release and DNS remain gated. See `docs/JDC-P06-TRACK-A-DESIGN.md`; exact new-head CI and visual review pending.

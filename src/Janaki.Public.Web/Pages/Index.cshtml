@@ -3,32 +3,42 @@
 @{
     ViewData["Title"] = "Home";
 }
-<section class="hero">
+<section class="hero home-hero" aria-labelledby="home-title">
   <div class="hero-copy">
-    <p class="eyebrow">Dental clinic website · Kathmandu</p>
-    <h1>Plan your next<br class="desktop-break" /> dental visit.</h1>
-    <p class="lede">Explore the proposed treatment information, clinic team and visit request journey in this development preview.</p>
+    <p class="eyebrow">Janaki Dental Clinic · Kathmandu</p>
+    <h1 id="home-title">Your smile deserves care.</h1>
+    <p class="lede">A dental visit starts with feeling informed. Explore treatment information, get to know the team, and take the first step towards planning your visit.</p>
     <div class="actions">
       <a asp-page="/Request" class="button">Request a visit</a>
       <a asp-page="/Treatments" class="secondary">Explore treatments</a>
     </div>
-    <p class="hero-note">Visits are never automatically booked.</p>
+    <p class="hero-note">Preview only. Visits are never automatically booked.</p>
   </div>
-  <aside class="visit-panel">
-    <h2>Before your visit</h2>
-    <dl class="visit-details">
-      <div><dt>Opening hours</dt><dd>Awaiting clinic approval</dd></div>
-      <div><dt>Location</dt><dd>Verified address pending</dd></div>
-      <div><dt>Contact</dt><dd>Approved phone and email pending</dd></div>
-    </dl>
-    <a asp-page="/Contact" class="secondary">View contact information</a>
-  </aside>
+  <figure class="hero-media">
+    <img src="/images/dental-room-concept.jpg" width="1200" height="800" alt="Illustrative warm dental room with a dental chair, natural wood and soft daylight" fetchpriority="high" />
+    <figcaption>AI-generated design concept, not a photograph of Janaki Dental Clinic.</figcaption>
+  </figure>
 </section>
-<section class="section-block" aria-labelledby="explore-title">
-  <h2 id="explore-title" class="section-title">Explore the clinic website</h2>
-  <div class="cards">
-    <article><h3>Treatment information</h3><p>Browse illustrative treatment categories and how prices could be presented.</p><a asp-page="/Treatments">View treatments</a></article>
-    <article><h3>Meet the team</h3><p>See how verified dental professional profiles will be displayed.</p><a asp-page="/Team">View team</a></article>
-    <article><h3>Appointment requests</h3><p>Explore a fictional request without reserving a clinic chair.</p><a asp-page="/Request">Try a visit request</a></article>
+<section class="section-block home-journey" aria-labelledby="explore-title">
+  <div class="section-heading">
+    <h2 id="explore-title" class="section-title">A little clarity before your visit.</h2>
+    <p class="lede">Start with the questions that matter to you.</p>
   </div>
+  <div class="cards journey-cards">
+    <article><h3>What are my options?</h3><p>Explore the illustrative treatment categories and how pricing information will be presented.</p><a asp-page="/Treatments">Explore treatments <span aria-hidden="true">→</span></a></article>
+    <article><h3>Who will I meet?</h3><p>Get a preview of how verified dentist profiles, qualifications and registration information will be displayed.</p><a asp-page="/Team">Meet the team <span aria-hidden="true">→</span></a></article>
+    <article><h3>How do I arrange a visit?</h3><p>Explore the fictional request process at your own pace. A request does not reserve a clinic chair.</p><a asp-page="/Request">See the request process <span aria-hidden="true">→</span></a></article>
+  </div>
+</section>
+<section class="visit-guide" aria-labelledby="visit-title">
+  <div>
+    <h2 id="visit-title" class="section-title">Planning your visit</h2>
+    <p>Verified clinic details will be added after approval.</p>
+    <a asp-page="/Contact" class="secondary">View contact information</a>
+  </div>
+  <dl class="visit-details">
+    <div><dt>Opening hours</dt><dd>Awaiting clinic approval</dd></div>
+    <div><dt>Location</dt><dd>Verified address pending</dd></div>
+    <div><dt>Contact</dt><dd>Approved phone and email pending</dd></div>
+  </dl>
 </section>
