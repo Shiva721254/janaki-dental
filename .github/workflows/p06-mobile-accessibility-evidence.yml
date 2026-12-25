@@ -123,7 +123,27 @@ jobs:
                 assert.equal((await active()).id,'main',name+' skip activation');
                 await tab();
                 assert(await evaluate("document.activeElement!==document.body && (document.querySelector('main').contains(document.activeElement)||document.querySelector('footer').contains(document.activeElement))"),name+' continuation after skip');
-                results.push({route,w,h,layout,keyboard:'PASS'});
+                await call('Page.navigate',{url:'about:blank'});
+                for(let retry=0;retry<60;retry++){if(await evaluate("location.href==='about:blank' && document.readyState==='complete'"))break;await sleep(100);}
+                await call('Page.navigate',{url:base+route});
+                for(let retry=0;retry<60;retry++){if(await evaluate("location.href==="+JSON.stringify(base+route)+" && document.readyState==='complete'"))break;await sleep(100);}
+                assert(await evaluate("location.href==="+JSON.stringify(base+route)+" && document.readyState==='complete'"),name+' full keyboard ready');
+                const expected=await evaluate("Array.from(document.querySelectorAll('a[href],button:not(:disabled),input:not([type=hidden]):not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex=\\\"0\\\"]')).filter(e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0).map((e,i)=>(e.dataset.reviewTabIndex=String(i),i))");
+                assert(expected.length>0,name+' expected controls');
+                const reached=[];
+                for(let i=0;i<expected.length*4+10;i++){
+                  await tab();
+                  const f=await evaluate("({index:document.activeElement?.dataset.reviewTabIndex,outline:getComputedStyle(document.activeElement).outlineStyle,focusVisible:document.activeElement.matches(':focus-visible')})");
+                  assert(f.index!==undefined,name+' unexpected focus outside expected controls');
+                  assert(f.focusVisible&&f.outline!=='none',name+' missing visible outline at '+f.index);
+                  const index=Number(f.index);
+                  if(reached.at(-1)!==index)reached.push(index);
+                  if(index===expected.at(-1))break;
+                }
+                assert.deepEqual(reached,expected,name+' full forward tab order');
+                await key('Tab','Tab',9,8);
+                assert.equal(Number(await evaluate('document.activeElement.dataset.reviewTabIndex')),expected.at(-2),name+' footer reverse tab');
+                results.push({route,w,h,layout,keyboard:'PASS',tabOrder:reached});
                 console.log(name, 'PASS', JSON.stringify(layout));
               }
             }
