@@ -44,6 +44,8 @@ public static class AccessModuleExtensions
         services.AddSingleton<IOfflineRecoveryEligibilityPolicy, OfflineRecoveryEligibilityPolicy>();
         services.AddScoped<IOfflineRecoveryEnrollmentIntentService, OfflineRecoveryEnrollmentIntentService>();
         services.AddScoped<IOfflineRecoveryStepUpVerifier, OfflineRecoveryStepUpVerifier>();
+        services.AddSingleton<IOfflineRecoveryRecipientKeyParser, OfflineRecoveryRecipientKeyParser>();
+        services.AddScoped<IOfflineRecoveryCandidateReservationService, OfflineRecoveryCandidateReservationService>();
         return services;
     }
 

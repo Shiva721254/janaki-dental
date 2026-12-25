@@ -4,7 +4,7 @@ using Npgsql;
 namespace Janaki.Infrastructure.Persistence;
 
 // No key material is persisted. Consumption must commit with its eventual audit before any release.
-internal sealed class PostgresOfflineRecoveryChallengeStore(PostgresClinicTransactionScope scope) : IOfflineRecoveryChallengeStore
+internal sealed partial class PostgresOfflineRecoveryChallengeStore(PostgresClinicTransactionScope scope) : IOfflineRecoveryChallengeStore
 {
     private const string CreateSql = """
         INSERT INTO access.offline_recovery_challenge
@@ -126,4 +126,16 @@ internal sealed class UnavailableOfflineRecoveryChallengeStore : IOfflineRecover
 
     public Task<bool> TryConsumeAsync(OfflineRecoveryChallenge expected, CancellationToken ct) =>
         Task.FromException<bool>(new InvalidOperationException(Failure));
+
+    public Task<bool> TryRecordStepUpAsync(OfflineRecoveryStepUpEvidence evidence, SessionValidationResult verifiedSession, CancellationToken ct) =>
+        Task.FromException<bool>(new InvalidOperationException(Failure));
+
+    public Task<OfflineRecoveryStepUpEvidence?> FindStepUpAsync(Guid challengeId, CancellationToken ct) =>
+        Task.FromException<OfflineRecoveryStepUpEvidence?>(new InvalidOperationException(Failure));
+
+    public Task<bool> TryReserveEvidenceAsync(OfflineRecoveryReservationAttempt attempt, SessionValidationResult verifiedSession, CancellationToken ct) =>
+        Task.FromException<bool>(new InvalidOperationException(Failure));
+
+    public Task<OfflineRecoveryCandidateReservation?> FindReservationAsync(Guid challengeId, CancellationToken ct) =>
+        Task.FromException<OfflineRecoveryCandidateReservation?>(new InvalidOperationException(Failure));
 }

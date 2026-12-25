@@ -53,8 +53,8 @@ SYNC_TABLE=$($COMPOSE exec -T clinic-db psql -U janaki_migrator -d janaki_clinic
   "SELECT count(*) FROM information_schema.tables WHERE table_schema='access' AND table_name='sync_operation_log';")
 [ "$SYNC_TABLE" = "1" ]
 RECOVERY_TABLES=$($COMPOSE exec -T clinic-db psql -U janaki_migrator -d janaki_clinic_dev -tAc \
-  "SELECT count(*) FROM information_schema.tables WHERE table_schema='access' AND table_name IN ('offline_recovery_challenge','offline_recovery_consumption','offline_recovery_enrollment_intent');")
-[ "$RECOVERY_TABLES" = "3" ]
+  "SELECT count(*) FROM information_schema.tables WHERE table_schema='access' AND table_name IN ('offline_recovery_challenge','offline_recovery_consumption','offline_recovery_enrollment_intent','offline_recovery_step_up','offline_recovery_candidate_reservation');")
+[ "$RECOVERY_TABLES" = "5" ]
 
 echo "7. Verifying append-only immutability on access.activity for janaki_clinic_app..."
 if $COMPOSE exec -T -e PGPASSWORD=synthetic-dev-clinic-app clinic-db \

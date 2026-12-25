@@ -523,3 +523,21 @@ test("WP08 adapter status expiry and concurrent lock during list must expose no 
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function verifyPassiveStatusReview(cdp, sessionId) {
+  const result = await evalScenario(cdp, sessionId, "inspectPassiveStatusReview");
+  console.log("Passive offline status review:", JSON.stringify(result));
+  assert.deepEqual(result, { listCount: 1, decrypted: true, checked: true, pendingCount: 1, activityUnchanged: true, expiryReason: "inactivity_timeout", unlockedAfterExpiry: false, keyCleared: true });
+}
+
+test("Passive offline status and list reads never extend inactivity and expose only owned entries", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyPassiveStatusReview(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});

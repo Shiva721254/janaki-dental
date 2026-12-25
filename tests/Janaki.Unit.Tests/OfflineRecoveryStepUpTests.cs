@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Janaki.Contracts;
 using Janaki.Infrastructure;
 using Janaki.Modules.Access;
@@ -20,6 +21,7 @@ public sealed class OfflineRecoveryStepUpTests
         Assert.NotNull(evidence);
         Assert.Equal(harness.Challenges.Challenge, evidence.Challenge);
         Assert.Equal(1, evidence.LiveBinding.DeviceCredentialVersion);
+        Assert.Equal(evidence, harness.Challenges.Evidence);
         Assert.Null(await harness.VerifyAsync(login.Token, code));
     }
 
@@ -82,6 +84,71 @@ public sealed class OfflineRecoveryStepUpTests
             new(challenge.Binding, "synthetic-provider", "candidate", "opaque-synthetic-envelope"), new(challenge.RecipientThumbprint, "synthetic-public-material"));
         await Assert.ThrowsAsync<OfflineRecoveryProviderUnavailableException>(() => provider.RewrapAsync(request, CancellationToken.None));
         Assert.DoesNotContain("opaque-synthetic-envelope", request.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RecordedChallengeCannotCreateSecondEvidenceWithFreshTotp()
+    {
+        using var harness = new StepUpHarness();
+        var login = await harness.LoginAsync(useRecoveryCode: true);
+        var evidence = await harness.VerifyAsync(login.Token, harness.NextTotp(login.TotpSeed));
+        Assert.NotNull(evidence);
+        var next = harness.NextTotp(login.TotpSeed);
+        Assert.Null(await harness.VerifyAsync(login.Token, next));
+        harness.Challenges.Challenge = harness.Challenges.Challenge! with { ChallengeId = Guid.NewGuid() };
+        Assert.NotNull(await harness.VerifyAsync(login.Token, next));
+    }
+
+    [Fact]
+    public async Task EvidencePersistenceFailureDoesNotReturnProofOrUnconsumeTotp()
+    {
+        using var harness = new StepUpHarness();
+        var login = await harness.LoginAsync(useRecoveryCode: true);
+        harness.Challenges.RejectEvidence = true;
+        var code = harness.NextTotp(login.TotpSeed);
+        Assert.Null(await harness.VerifyAsync(login.Token, code));
+        Assert.Null(harness.Challenges.Evidence);
+        harness.Challenges.RejectEvidence = false;
+        Assert.Null(await harness.VerifyAsync(login.Token, code));
+    }
+
+    [Fact]
+    public void RecipientParserAcceptsOnlyCanonicalCandidateRsaPublicSpki()
+    {
+        using var candidate = RSA.Create(3072);
+        var spki = candidate.ExportSubjectPublicKeyInfo();
+        using var harness = new StepUpHarness();
+        var parser = harness.Provider.GetRequiredService<IOfflineRecoveryRecipientKeyParser>();
+        var canonical = Convert.ToBase64String(spki);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(spki)), parser.Thumbprint(canonical));
+        Assert.Null(parser.Thumbprint(canonical + " "));
+        Assert.Null(parser.Thumbprint(Convert.ToBase64String([.. spki, 0])));
+        Assert.Null(parser.Thumbprint(new string('!', 500)));
+    }
+
+    [Fact]
+    public void RecipientParserRejectsWeakAndPrivateKeyMaterial()
+    {
+        using var harness = new StepUpHarness();
+        var parser = harness.Provider.GetRequiredService<IOfflineRecoveryRecipientKeyParser>();
+        using var weak = RSA.Create(2048);
+        using var candidate = RSA.Create(3072);
+        Assert.Null(parser.Thumbprint(Convert.ToBase64String(weak.ExportSubjectPublicKeyInfo())));
+        Assert.Null(parser.Thumbprint(Convert.ToBase64String(candidate.ExportPkcs8PrivateKey())));
+    }
+
+    [Fact]
+    public async Task CandidateServiceRequiresVerifiedEvidenceAndExactRecipientWithoutInvokingProvider()
+    {
+        using var harness = new StepUpHarness();
+        var login = await harness.LoginAsync(useRecoveryCode: true);
+        using var recipient = RSA.Create(3072);
+        var spki = Convert.ToBase64String(recipient.ExportSubjectPublicKeyInfo());
+        harness.Challenges.Challenge = harness.Challenges.Challenge! with { RecipientThumbprint = Convert.ToHexString(SHA256.HashData(Convert.FromBase64String(spki))) };
+        Assert.Null(await harness.ReserveAsync(login.Token, spki));
+        Assert.NotNull(await harness.VerifyAsync(login.Token, harness.NextTotp(login.TotpSeed)));
+        Assert.Null(await harness.ReserveAsync(login.Token, "invalid-spki"));
+        Assert.NotNull(await harness.ReserveAsync(login.Token, spki));
     }
 
     private static OfflineRecoveryChallenge BuildSyntheticChallenge()
@@ -148,6 +215,9 @@ public sealed class OfflineRecoveryStepUpTests
         public Task<OfflineRecoveryStepUpEvidence?> VerifyAsync(string token, string code) =>
             Provider.GetRequiredService<IOfflineRecoveryStepUpVerifier>().VerifyAsync(token, Challenges.Challenge!.ChallengeId, code, CancellationToken.None);
 
+        public Task<Guid?> ReserveAsync(string token, string spki) =>
+            Provider.GetRequiredService<IOfflineRecoveryCandidateReservationService>().ReserveAsync(token, Challenges.Challenge!.ChallengeId, spki, CancellationToken.None);
+
         public Task BlockDeviceAsync(string deviceId) =>
             Provider.GetRequiredService<IDeviceStore>().SetBlockedAsync(deviceId, true, CancellationToken.None);
 
@@ -163,6 +233,18 @@ public sealed class OfflineRecoveryStepUpTests
     {
         public OfflineRecoveryChallenge? Challenge { get; set; }
         public OfflineRecoveryChallenge? ReplaceAfterRead { get; set; }
+        public OfflineRecoveryStepUpEvidence? Evidence { get; private set; }
+        public bool RejectEvidence { get; set; }
+
+        public Task<OfflineRecoveryStepUpEvidence?> FindStepUpAsync(Guid challengeId, CancellationToken ct) =>
+            Task.FromResult(Evidence?.Challenge.ChallengeId == challengeId ? Evidence : null);
+
+        public Task<bool> TryRecordStepUpAsync(OfflineRecoveryStepUpEvidence evidence, SessionValidationResult verifiedSession, CancellationToken ct)
+        {
+            if (RejectEvidence || Evidence?.Challenge.ChallengeId == evidence.Challenge.ChallengeId) return Task.FromResult(false);
+            Evidence = evidence;
+            return Task.FromResult(true);
+        }
 
         public Task<OfflineRecoveryChallenge?> FindAsync(Guid challengeId, CancellationToken ct)
         {
@@ -172,6 +254,10 @@ public sealed class OfflineRecoveryStepUpTests
             return Task.FromResult(result);
         }
 
+        public Task<bool> TryReserveEvidenceAsync(OfflineRecoveryReservationAttempt attempt, SessionValidationResult verifiedSession, CancellationToken ct) =>
+            Task.FromResult(Evidence is not null && Evidence.EvidenceId == attempt.EvidenceId && Evidence.Challenge.ChallengeId == attempt.ChallengeId &&
+                Evidence.Challenge.RecipientThumbprint == attempt.VerifiedRecipientThumbprint && verifiedSession.IsValid);
+        public Task<OfflineRecoveryCandidateReservation?> FindReservationAsync(Guid challengeId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> TryCreateAsync(OfflineRecoveryChallenge challenge, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<bool> TryConsumeAsync(OfflineRecoveryChallenge expected, CancellationToken ct) => throw new NotSupportedException();

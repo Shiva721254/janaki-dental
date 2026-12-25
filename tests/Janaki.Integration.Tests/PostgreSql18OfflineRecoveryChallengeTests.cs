@@ -77,6 +77,12 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
     [InlineData("UPDATE access.offline_recovery_consumption SET consumed_utc = clock_timestamp();")]
     [InlineData("DELETE FROM access.offline_recovery_consumption;")]
     [InlineData("TRUNCATE access.offline_recovery_consumption;")]
+    [InlineData("UPDATE access.offline_recovery_step_up SET verified_utc = clock_timestamp();")]
+    [InlineData("DELETE FROM access.offline_recovery_step_up;")]
+    [InlineData("TRUNCATE access.offline_recovery_step_up;")]
+    [InlineData("UPDATE access.offline_recovery_candidate_reservation SET reserved_utc = clock_timestamp();")]
+    [InlineData("DELETE FROM access.offline_recovery_candidate_reservation;")]
+    [InlineData("TRUNCATE access.offline_recovery_candidate_reservation;")]
     public async Task RuntimeRoleCannotRewriteRecoveryChallengeOrConsumption(string sql)
     {
         await using var connection = new NpgsqlConnection(RuntimeConnectionString());

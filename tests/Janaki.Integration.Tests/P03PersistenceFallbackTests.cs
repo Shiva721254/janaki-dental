@@ -69,6 +69,18 @@ public sealed class P03PersistenceFallbackTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.FindAsync(binding.RecordId, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task SyntheticAccessFallbackCannotRecordOrReadRecoveryStepUpEvidence()
+    {
+        using var provider = BuildProvider();
+        using var scope = provider.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IOfflineRecoveryChallengeStore>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.FindStepUpAsync(Guid.NewGuid(), CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryRecordStepUpAsync(null!, null!, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.FindReservationAsync(Guid.NewGuid(), CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.TryReserveEvidenceAsync(null!, null!, CancellationToken.None));
+    }
+
     private static ServiceProvider BuildProvider()
     {
         var services = new ServiceCollection();

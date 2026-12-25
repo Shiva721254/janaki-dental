@@ -13,6 +13,8 @@ internal static class P03MigrationFixture
         await ApplyModuleAsync(migrator, root, "Access", "0003_sync_operation_log.sql");
         await ApplyModuleAsync(migrator, root, "Access", "0004_offline_recovery_challenge.sql");
         await ApplyModuleAsync(migrator, root, "Access", "0005_offline_recovery_enrollment_intent.sql");
+        await ApplyModuleAsync(migrator, root, "Access", "0006_offline_recovery_step_up.sql");
+        await ApplyModuleAsync(migrator, root, "Access", "0007_offline_recovery_candidate_reservation.sql");
     }
 
     private static async Task ApplyModuleAsync(ClinicDatabaseMigrator migrator, string root, string module, string file)
