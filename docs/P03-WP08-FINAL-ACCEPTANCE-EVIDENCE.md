@@ -57,3 +57,24 @@ A failure remains a blocker until assessed, corrected and rerun. Automated check
 - Obtain owner bulk acceptance and explicit develop merge authorization; keep main/release/production untouched. No P04 implementation approval inferred.
 
 Retain V16, V18, OP-02, OFF-02, OFF-05, production recovery provider and key lifecycle, restore and operational drills, breached-password screening and P00 proof-server analyzer cleanup. No real patient records, field activity, production credentials or deployment.
+
+
+## Final contributor candidate and owner observations — 25 December 2026
+
+**Candidate:** `feature/p03-wp08-final-candidate` at `4753b344fd089fb7dc1e6adc56958b6d2111d582`. Remote independently reconfirmed identical. It is one descendant commit of the unified baseline, changing three test files and adding the contributor handover only. No application, CI, module or deployment code changes. Reconciled catalogue reactivation and appointment cancellation assertions; added partial eviction failure-boundary regression.
+
+**Independent hosted CI:** [51806597131](https://github.com/Shiva721254/janaki-dental/actions/runs/51806597131) completed/success, jobs 160161726293 and 160161726485. Logs confirm 413/413 .NET (20 analyzer, 12 architecture, 208 unit, 173 integration); 47/47 offline gate (18 real Chromium, none skipped); 28 JS files, 974 functions, zero violations; 9 matching migration scripts; live umbrella E2E 1/1 no skips; Access 96.41%, Patients 94.51%, Catalogue 88.61%, Appointments 97.54%. All configured jobs/steps passed including reviewed action runtime policy, formatting, build, dependency audit, Gitleaks and Docker/Compose PG18 verification. The new E06 regression observed `storage_evicted_or_missing`, `recovery_key_required`, one preserved sealed entry and absent test plaintext. It proves the tested fail-closed boundary and record retention/count, not byte-for-byte identity of the pre/post record or controlled release. No external provider is enabled.
+
+**Owner-reported human evidence:** five checks performed in the temporary synthetic clinic reported as running at https://localhost:5199. Owner has reported Chrome, but its version was not recorded; Windows Narrator version and desktop viewport were not recorded. Exact running source SHA should be confirmed by environment contributor before associating manual evidence with the final candidate; application source identical between the reviewed unified and final contributor candidate. No independent human observations by the reviewer are claimed.
+
+| Check | Owner-reported actual result | Disposition |
+| --- | --- | --- |
+| M01 | Skip link works; forward/back Tab order logical; no keyboard traps. | Passed, owner-reported |
+| M02 | Input/button focus indicators visible, forward/back navigation preserves visible focus, focused controls not obscured. | Passed, owner-reported |
+| M03 | Windows Narrator announced field labels, button names, headings and search result status correctly. Exact utterances not recorded. | Supplemental Narrator pass; documented NVDA/VoiceOver verification still open |
+| M04 | Validation feedback visible and announced with Windows Narrator; no false success message. Exact message and separate return-to-field observation not explicitly recorded. | Owner-reported feedback pass; retain unrecorded details |
+| M05 | Mobile 375 × 812 px and desktop 200% zoom usable; essential controls accessible; normal layout restored. | Passed, owner-reported |
+
+Do not infer a comprehensive accessibility conformance claim or substitute an unrecorded screen-reader test. E07 remains partial pending the documented supported-reader evidence or a properly reviewed equivalence decision under the approved requirements, plus environment/evidence metadata reconciliation. E06 remains partial pending the controlled-recovery scope/evidence distinction above. E08 is verified green on the exact final contributor SHA, not on this documentation review branch or any future combined SHA. The candidate and unified branches remain separate; no develop/main merge, deployment, provider activation or phase acceptance.
+
+Next: confirm exact running candidate and browser/screen-reader evidence, complete remaining accessibility details, resolve controlled recovery acceptance scope without bypassing a required gate, reconcile reviewed documentation and candidate with fresh exact-SHA CI, obtain explicit owner bulk acceptance and develop merge authorization. Retained operational obligations unchanged.
