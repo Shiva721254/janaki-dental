@@ -42,6 +42,11 @@ jobs:
           node deploy/check-offline-browser-gate.mjs
           node --test deploy/check-wp08-live-gate.test.mjs
 
+      - name: Verify clinic migration inventory parity
+        run: |
+          node --test tools/js-quality/check-clinic-migration-inventory.test.mjs
+          node tools/js-quality/check-clinic-migration-inventory.mjs
+
       - name: Restore dependencies
         run: dotnet restore JanakiDental.sln
 
