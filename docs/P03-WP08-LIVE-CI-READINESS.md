@@ -1,0 +1,30 @@
+# P03 WP08 - live integration gate preparation
+
+25 December 2026 | Readiness-only work, separate from the contributor's R06 remediation. Core baseline `4c6c17736818aec4647a7c0d6c11fa3e9a80a2d6` (develop ancestor `46f559dcc6d3f6fbdf040cf426e10a3935ff70ef`). No clinical, production or release scope is added. No acceptance or merge to the unified branch, develop or main is authorized by this record.
+
+## Why a separate gate is needed
+
+The R06 candidate `0eea3204b8ad5b6a3cdaac5bdb07683efc1d8d74` passed push CI `51782555025`: 412 .NET tests; 45 offline browser tests, no skips; 24 JS files and 870 functions with zero method-length violations; all four module coverage floors passed. This run does **not** invoke `tests/Janaki.Unit.Tests/E2E/wp08LiveApplicationE2e.mjs`. The contributor's live workflow report is not independently verified by that CI run, and the isolated candidate is not the final combined SHA. The existing offline browser gate must remain mandatory.
+
+The separate `deploy/check-wp08-live-gate.mjs` delegates TAP-count validation to the existing `assertCompleteTap`. It additionally requires the named live harness and infrastructure file, executes the actual named suite, rejects subprocess error, signal, nonzero exit, absent/ambiguous TAP evidence or missing/ambiguous named live pass, and enforces a 15-minute process timeout. The R06 harness currently wraps multiple workflows in one TAP test: the wrapper's TAP count is **not** the number of staff workflows. Review the actual scenario assertions and evidence; do not infer E01-E08 or accessibility certification from a single passing umbrella test.
+
+## Activation only after reviewed integration
+
+1. Reconcile R06 onto the unchanged reviewed core using an isolated integration branch. Preserve all prior tests, module constraints and quality floors. Require independent source review, including the verified offline identity/role context and stale asynchronous state handling. Review the live harness migration inventory against the complete current schema, including the later recovery evidence/reservation migrations; an incomplete schema is not an integrated proof.
+2. Verify a clean synthetic runner with .NET 10 SDK, Node 22+, supported Chromium, Docker/PostgreSQL 18, Release API binary, and a published Blazor WASM webroot corresponding to the same checked-out SHA. Use existing immutable JDC-CI-001 action pins; do not add provider credentials, production data or external services. Use a disposable runner and a bounded CI job timeout. The E2E harness must own and clean up its synthetic resources.
+3. Keep the existing `build-test-and-gates` and `secrets-scan` jobs unchanged in scope. Add the wrapper self-test after the existing offline gate and a required live E2E invocation **after** the Release build/client publish, without `continue-on-error`, test name filters, skip conditions or substitute mocks. The exact publish output path must be checked against the real project/harness; the harness's `WP08_CLIENT_WEBROOT` must refer to the matching output. Recording a passing self-test is not live E2E evidence.
+4. On the integrated SHA, run:
+
+```text
+node --test deploy/check-wp08-live-gate.test.mjs
+node deploy/check-wp08-live-gate.mjs
+```
+
+5. Record the exact checked-out SHA, workflow/job IDs, actual test results, scenario evidence, and E01-E08 disposition. If the run is unavailable, blocked, fails or is skipped, hold final acceptance; do not weaken either gate. Obtain applicable owner acceptance separately before integration into develop.
+
+## Local verification and limitations
+
+- 10/10 wrapper self-tests passed on Node 25.6.0; negative cases cover missing files, process failure/signals/timeouts, skipped/failed/cancelled/todo transcripts, unrelated/ambiguous test names and duplicate summary lines.
+- The CLI returned 1 when executed without the live harness, as expected. A local syntax check passed; the repository's pinned syntax-aware analyzer checked the two new JS files, 27 functions, maximum 6 implementation lines, zero violations.
+- This review branch deliberately does not activate the live gate on the incomplete core branch. The full live server/browser suite was not executed: local Docker API access is denied. No CI pass, application acceptance or actual recovery release is claimed for this readiness work.
+- Retain V16, V18, OP-02, OFF-02, OFF-05, provider/key lifecycle/restore, manual accessibility evidence and breached-password screening obligations; no production escrow, real patient data, fieldwork or deployment.
