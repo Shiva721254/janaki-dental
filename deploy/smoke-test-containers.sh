@@ -50,7 +50,9 @@ grep -iq "cache-control:.*no-store" /tmp/nf.hdrs
 
 echo "7. Independent Public Website (/)"
 PUBLIC_HOME=$(curl -sf http://127.0.0.1:18081/)
-grep -Fq "Plan your next dental visit." <<< "$PUBLIC_HOME"
+grep -Fq "Your smile deserves care." <<< "$PUBLIC_HOME"
 grep -Fq "Synthetic preview only." <<< "$PUBLIC_HOME"
+grep -Fq "not a photograph of Janaki Dental Clinic" <<< "$PUBLIC_HOME"
+curl -sf -o /dev/null http://127.0.0.1:18081/images/dental-room-concept.jpg
 
 echo "All P01 container smoke tests PASSED."

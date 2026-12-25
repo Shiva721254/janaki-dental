@@ -2,6 +2,19 @@
 @{
     ViewData["Title"] = "Team";
 }
-<h1>Our dental team</h1>
-<p>Verified names, photos, qualifications and Nepal Medical Council registration details are pending approval.</p>
-<section class="info-panel"><h2>Dentist profile preview</h2><p>No real profile or registration number is displayed. The approved council lookup link will be added before publication.</p></section>
+<header class="page-intro">
+  <h1>Our dental team</h1>
+  <p class="lede">Verified names, photos, qualifications and Nepal Medical Council registration details are pending approval.</p>
+</header>
+<section class="info-panel profile-panel" aria-labelledby="profile-title">
+  <div class="profile-placeholder" aria-hidden="true">Photo pending</div>
+  <div>
+    <h2 id="profile-title">Dentist profile preview</h2>
+    <dl class="visit-details">
+      <div><dt>Name</dt><dd>Pending verification</dd></div>
+      <div><dt>Qualifications</dt><dd>Pending verification</dd></div>
+      <div><dt>Registration</dt><dd>Pending verification</dd></div>
+    </dl>
+    <p>No real profile or registration number is displayed. The approved council lookup link will be added before publication.</p>
+  </div>
+</section>

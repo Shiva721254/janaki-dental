@@ -10,7 +10,7 @@ public sealed class PublicWebsiteRenderedRegressionTests
     private const string HeadingPattern = @"<h1\b[^>]*>([^<]+)</h1>";
 
     [Theory]
-    [InlineData("/", "Home", "Plan your next dental visit.")]
+    [InlineData("/", "Home", "Your smile deserves care.")]
     [InlineData("/Treatments", "Treatments", "Treatments and pricing")]
     [InlineData("/Team", "Team", "Our dental team")]
     [InlineData("/Contact", "Contact", "Contact and opening hours")]

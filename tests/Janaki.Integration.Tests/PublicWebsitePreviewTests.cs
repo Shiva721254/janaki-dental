@@ -31,6 +31,21 @@ public sealed class PublicWebsitePreviewTests
         Assert.Contains("Synthetic preview only", html, StringComparison.Ordinal);
         Assert.Contains("noindex", response.Headers.GetValues("X-Robots-Tag").Single(), StringComparison.Ordinal);
         Assert.Contains("Skip to content", html, StringComparison.Ordinal);
+        Assert.Contains("id=\"main\" class=\"container\" tabindex=\"-1\"", html, StringComparison.Ordinal);
+        Assert.Contains("aria-current=\"page\"", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HomepageLabelsIllustrativeMediaAndKeepsNavigation()
+    {
+        await using var factory = new WebApplicationFactory<Janaki.Public.Web.Program>();
+        using var client = factory.CreateClient();
+        var html = await client.GetStringAsync("/");
+        Assert.Contains("Your smile deserves", html, StringComparison.Ordinal);
+        Assert.Contains("not a photograph of Janaki Dental Clinic", html, StringComparison.Ordinal);
+        Assert.Contains("/images/dental-room-concept.jpg", html, StringComparison.Ordinal);
+        using var image = await client.GetAsync("/images/dental-room-concept.jpg");
+        Assert.Equal(HttpStatusCode.OK, image.StatusCode);
     }
 
     [Theory]
