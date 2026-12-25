@@ -582,6 +582,25 @@ test("Cold-start offline unlock rejects empty/unknown roles and expired window w
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function verifyE06RecoveryBoundaryReview(cdp, sessionId) {
+  const expression = "import('/harness/browserHarnessScenarios.mjs').then(m => m.inspectE06RecoveryBoundaryReview())";
+  const result = await cdp.evalAsync(sessionId, expression);
+  console.log("E06 recovery boundary review:", JSON.stringify(result));
+  assert.deepEqual(result, { coldReason: "storage_evicted_or_missing", rebootReason: "recovery_key_required", sealedCount: 1, plaintextAbsent: true });
+}
+
+test("E06 evicted partition fails closed on cold-start and rehydrate without discarding sealed outbox", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyE06RecoveryBoundaryReview(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
 async function verifyAdapterCacheIdentityReview(cdp, sessionId) {
   const result = await evalScenario(cdp, sessionId, "inspectAdapterCacheIdentityReview");
   console.log("WP08 adapter cache identity review:", JSON.stringify(result));

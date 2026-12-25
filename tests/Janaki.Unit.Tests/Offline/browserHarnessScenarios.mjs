@@ -598,6 +598,45 @@ export async function inspectColdStartNegativeRoleAndExpiryReview() {
   const dentist = await tryColdCase(adapter, "cold-dentist", ["Dentist"], 3600000, now);
   return { emptyRole, unknownRole, expired, dentist };
 }
+
+async function evictKeyPartitionRecord(accountId) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  await new Promise((res, rej) => {
+    const tx = db.transaction("key_partitions", "readwrite");
+    tx.objectStore("key_partitions").delete(`${accountId}:${store.PARTITION_RECEPTION}`);
+    tx.oncomplete = res;
+    tx.onerror = () => rej(tx.error);
+  });
+  return db;
+}
+
+async function readSealedOutboxRaw(db) {
+  return await new Promise((res, rej) => {
+    const tx = db.transaction("sealed_outbox", "readonly");
+    const req = tx.objectStore("sealed_outbox").getAll();
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+  });
+}
+
+async function seedE06SealedEntry(adapter, id, now) {
+  const copy = { account_id: id, device_id: "e06-dev", roles: ["Receptionist"], last_online_auth_utc: new Date(now).toISOString(), unlock_expires_utc: new Date(now + 3600000).toISOString(), patients: [] };
+  await adapter.bootstrapOfflinePartition({ accountId: id, deviceId: "e06-dev", roles: ["Receptionist"], passphrase: "E06Pin#2026!", serverLastOnlineAuthUtcMs: now, nowUtcMs: now, offlineCopyPayload: copy });
+  await adapter.enqueueDurableOperation({ authorAccountId: id, deviceId: "e06-dev", operationId: crypto.randomUUID(), expectedRowVersion: "1", operationType: "patient.update", resourceId: crypto.randomUUID(), summaryLabel: "E06 Sealed Op", payload: { secretNote: "e06-plaintext-check" }, nowUtcMs: now });
+  return copy;
+}
+
+export async function inspectE06RecoveryBoundaryReview() {
+  const adapter = await import("/js/clinicOfflineWorkspaceAdapter.js");
+  const now = Date.now();
+  const id = "e06-recovery-account";
+  const copy = await seedE06SealedEntry(adapter, id, now);
+  const db = await evictKeyPartitionRecord(id);
+  const cold = await adapter.unlockColdStartOfflineWorkspace({ accountId: id, passphrase: "E06Pin#2026!", nowUtcMs: now + 1000 });
+  const reboot = await adapter.bootstrapOfflinePartition({ accountId: id, deviceId: "e06-dev", roles: ["Receptionist"], passphrase: "E06NewPin#2026!", serverLastOnlineAuthUtcMs: now + 2000, nowUtcMs: now + 2000, offlineCopyPayload: copy });
+  const raw = await readSealedOutboxRaw(db);
+  return { coldReason: cold.reason, rebootReason: reboot.reason, sealedCount: raw.length, plaintextAbsent: !JSON.stringify(raw).includes("e06-plaintext-check") };
+}
 async function probeCacheWrite(adapter, payload, nowUtcMs) {
   const write = await adapter.updateEncryptedOfflineCache(payload, nowUtcMs);
   const read = await adapter.readCachedOfflineCopy(nowUtcMs);

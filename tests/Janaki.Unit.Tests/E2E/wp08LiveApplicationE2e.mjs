@@ -142,14 +142,22 @@ async function editAndToggleCatalogueTreatment(cdp, sid) {
   await waitForText(cdp, sid, "Updated treatment.");
   await clickButton(cdp, sid, "Deactivate");
   await waitForText(cdp, sid, "Deactivated treatment.");
+  await cdp.evalAsync(sid, `document.querySelector('input[type="checkbox"]').click()`);
+  await waitForText(cdp, sid, "Reactivate");
+  await clickButton(cdp, sid, "Reactivate");
+  await waitForText(cdp, sid, "Reactivated treatment.");
 }
 
-async function verifyRescheduleAndRefreshCache(cdp, sid) {
+async function verifyRescheduleAndRefreshCache(cdp, sid, data, patient) {
   await clickButton(cdp, sid, "Reschedule");
   await setInput(cdp, sid, "book-start", "10:00");
   await setInput(cdp, sid, "book-end", "10:30");
   await clickButton(cdp, sid, "Save Reschedule");
   await waitForText(cdp, sid, "Saved Chair 1 at 10:00.");
+  await fillAndSubmitAppointment(cdp, sid, patient.patientId, data.den.accountId, "11:00", "11:30");
+  await waitForText(cdp, sid, "Saved Chair 1 at 11:00.");
+  await clickButton(cdp, sid, "Cancel");
+  await waitForText(cdp, sid, "Appointment marked cancelled.");
   await refreshOfflineCacheAndReturnToPatients(cdp, sid);
 }
 
@@ -162,7 +170,7 @@ async function scenario03AppointmentAndConflict(cdp, sid, data, patient) {
   await waitForText(cdp, sid, "Saved Chair 1 at 09:00.");
   await fillAndSubmitAppointment(cdp, sid, patient.patientId, data.den.accountId, "09:15", "09:45");
   await waitForText(cdp, sid, "Visible chair conflict (409)");
-  await verifyRescheduleAndRefreshCache(cdp, sid);
+  await verifyRescheduleAndRefreshCache(cdp, sid, data, patient);
 }
 
 async function fillAndSubmitAppointment(cdp, sid, patientId, dentistId, startTime, endTime) {
