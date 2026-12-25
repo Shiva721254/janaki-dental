@@ -1,5 +1,5 @@
 # P04 — Clinical management preparation and acceptance plan
-**Document:** JDC-P04-PREP-001, revision 0.5 (25 December 2026)  
+**Document:** JDC-P04-PREP-001, revision 0.6 (25 December 2026)  
 **Status:** Owner authorized preparation only; architect and specific qualified-review evidence pending; owner-reported D01–D06 confirmations recorded in §14. No P04 implementation or phase acceptance.
 
 ## 1. Baseline, scope and release gates
@@ -419,3 +419,11 @@ These 12 supplemental scenarios tighten interface compatibility and evidence exp
 - D01–D06 remain owner-reported earlier discussion only. No new clinical decision is inferred. Do not ask the owner to answer on behalf of qualified clinicians/architect/security reviewer. Collect actual specific outcomes, including explicit unknowns or conditions, through the existing consolidated checklist.
 - D07 closed; billing P05, prescriptions excluded. D08 closed to implementation until exact P03 acceptance/E06 disposition, qualified current decision review and explicit authorization.
 - No further owner decision is needed purely to record these design findings. The blocker is qualified current-plan evidence and P03 gate completion; do not repeat generic confirmation questions. No changes to contracts, source, migrations, tests, CI, provider, or deployment authorized by this supplement.
+
+## 17. P03 dependency checkpoint (read-only verification, 25 December 2026)
+
+GitHub reference inspection observed isolated candidate `feature/p03-wp08-final-acceptance-integration` at `a9b4d4eb39fa95f3c83b2c27d2ef64377011417f` and unified `feature/p03-patients-catalogue-appointments-offline` at its expected previous `933bf9a3c0083b6e90230a6b72b3b40cfcd9160e`. Comparison showed candidate descends from the previous unified head and both exact authorized sources `4753b344fd089fb7dc1e6adc56958b6d2111d582` and `ecffbb890e1a3915f7ad8d0735cf0e48de784640` (each behind_by 0 and merge base equal to source). Observations are point-in-time, not a future lease.
+
+Candidate push CI [51809138960](https://github.com/Shiva721254/janaki-dental/actions/runs/51809138960) completed/success. Both jobs 160169822964 and 160169823063 and all listed required steps successful. Build job logs independently show 413/413 .NET (20 analyzer, 12 architecture, 208 unit, 173 integration; zero skipped), 47 offline browser tests none skipped, required live PG18/HTTPS/WASM 1 TAP none skipped, 974 JS functions zero violations, 9 matched migration scripts, 0 build warnings/errors, four coverage floors met (Access 96.41%, Patients 94.51%, Catalogue 88.61%, Appointments 97.54%), no reported vulnerable NuGet packages, and successful Docker Compose/role isolation checks. Docker build and runtime smoke plus Gitleaks steps completed/success. This is candidate CI, not post-update unified CI.
+
+Antigravity owns the already authorized P03 integration track; no integration mutation was performed here. Recheck exact refs and gate evidence immediately before the conditional non-force update; if unified already at candidate, do not update again. If drift, hold and report. Post-update exact-SHA push CI remains required. E06 and formal P03 acceptance remain separate; no develop/main merge, recovery release implementation or provider authorization. Do not treat this read-only checkpoint as D08 authorization. P04 preparation is otherwise at its review gate; 80 planned scenarios remain, not executed. No new P04 application or CI changes.
