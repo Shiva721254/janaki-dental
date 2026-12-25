@@ -252,13 +252,14 @@ async function scenario09And10CrossTabLockAndResponsiveA11y(cdp, sidA, baseUrl) 
 
 async function verifyRenderedA11y(cdp, sid) {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: true }, sid);
-  const m = await cdp.evalAsync(sid, `({ overflow: document.documentElement.scrollWidth > 375, minBtn: Math.min(...[...document.querySelectorAll("button")].map(b => b.getBoundingClientRect().height)), skip: !!document.querySelector(".skip-link"), main: !!document.querySelector("main#main-content"), status: !!document.querySelector('[role="status"]') })`);
+  const m = await cdp.evalAsync(sid, `({ overflow: document.documentElement.scrollWidth > 375, minBtn: Math.min(...[...document.querySelectorAll("button")].map(b => b.getBoundingClientRect().height)), skip: !!document.querySelector(".skip-link"), main: !!document.querySelector("main#main-content"), status: !!document.querySelector('[role="status"]'), unlabeled: [...document.querySelectorAll("input:not([type=checkbox]),textarea")].filter(i => !i.id || !document.querySelector('label[for="' + i.id + '"]')).length })`);
   assert.equal(m.overflow, false);
   assert.equal(m.minBtn >= 44, true);
-  assert.equal(m.skip && m.main && m.status, true);
+  assert.equal(m.skip && m.main && m.status && m.unlabeled === 0, true);
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, sid);
-  const d = await cdp.evalAsync(sid, `({ overflow: document.documentElement.scrollWidth > 1280 })`);
+  const d = await cdp.evalAsync(sid, `({ overflow: document.documentElement.scrollWidth > 1280, focusable: (() => { const f = document.querySelector(".skip-link"); f?.focus(); return document.activeElement === f; })() })`);
   assert.equal(d.overflow, false);
+  assert.equal(d.focusable, true);
 }
 
 async function setupLiveStack(tempDir, stack) {
