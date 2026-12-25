@@ -19,6 +19,9 @@
 - **Hard 10-line method limit (`SS-STD-001` §4):** Every handwritten method, function, constructor, accessor, local function, and handwritten test MUST contain at most **10 physical implementation lines** (excluding signatures, blank lines, comment-only lines, and standalone braces; counting control lines, multiline expressions, and inline-commented lines; no statement packing or artificial micro-helpers). Generated/vendor paths excluded only via documented allowlists.
 - Business rules server-side. Design offline writes with explicit versions, immutable operation IDs (with payload-hash mismatch rejection), encrypted sync receipts, retry receipts, and visible conflicts. Every clinic `/api/*` endpoint MUST emit `Cache-Control: no-store, no-cache, must-revalidate` and `Pragma: no-cache`.
 
+## CI action lifecycle
+- Follow JDC-CI-001 in `docs/ARCHITECTURE.md`: use only reviewed immutable action pins and supported upstream runtimes, keep `.github/action-runtime-lock.json` synchronized, run the policy tests, and review Dependabot updates before merge. Never suppress runtime deprecation warnings or bypass existing security/quality gates.
+
 ## Security and verification
 - Synthetic data only. No real patient information, credentials, keys, or production snapshots in repository, CI logs, or AI prompts.
 - Deny-by-default server permissions, record-level checks, audited corrections/reversals, exact-decimal billing, PostgreSQL 18 `btree_gist` enforcement for overlapping active chairs.
