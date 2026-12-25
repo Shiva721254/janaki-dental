@@ -1,5 +1,5 @@
 # P04 — Clinical management preparation and acceptance plan
-**Document:** JDC-P04-PREP-001, revision 0.1 (25 December 2026)  
+**Document:** JDC-P04-PREP-001, revision 0.2 (25 December 2026)  
 **Status:** Owner authorized preparation only; architect, dentist and owner review pending. No P04 implementation or phase acceptance.
 
 ## 1. Baseline, scope and release gates
@@ -8,7 +8,7 @@
 - Preparation reference: isolated P03 combined candidate `a9b4d4eb39fa95f3c83b2c27d2ef64377011417f`. This SHA is a planning input, not a declaration of successful final CI, unified integration or P03 acceptance. Reconcile this plan against the exact subsequently approved baseline before branching for implementation.
 - P03 formal acceptance remains WP01–WP05 (5/8); E06 partial (AT-04/full AT-12); scoped E07 pass. Do not edit the P03 integration, recovery design or protected branches. No recovery release implementation, key/provider activation, production credentials, real records, deployment, outreach or live pilot.
 - P04 covers clinical records, charting, history, corrections and imaging. R10–R13, R20, R23 directly; R6, R15, R17–R19 and R16 operational obligations affect it. No diagnosis automation or clinical recommendations; staff record their own findings.
-- Roadmap assigns billing to P05; the older P03 scope separation text lumps Billing with P04 deferrals. Treat billing as out of P04 pending owner confirmation of this interpretation. Prescriptions appear as a P03 deferral but are not explicitly specified in the approved core R10–R13/R20/R23 requirements: excluded pending a separately approved scope clarification. No SMS, patient portal, lab accounts, stock, SaaS, native apps or translation rollout.
+- Roadmap assigns billing to P05; the older P03 scope separation text lumps Billing with P04 deferrals. Owner confirmed D07 on 25 December 2026: billing remains P05; the older P03 wording does not move it to P04. Prescriptions appear as a P03 deferral but are not explicitly specified in the approved core R10–R13/R20/R23 requirements: excluded per owner-approved D07 pending separate requirements and approval. No SMS, patient portal, lab accounts, stock, SaaS, native apps or translation rollout.
 - English first; Western dates first. No additional unapproved product features. Clinical correctness conventions, record-level staff policy and imaging limits must be validated by qualified clinic representatives before implementation. This preparation contains no medical advice or clinical decision rules.
 
 ## 2. Traceability and work packages
@@ -231,7 +231,7 @@ Coverage of permission matrix: parameterize each route by each role and record c
 | D04 | Dentist + owner | Confirm draft/finalization rules, correction lineage and paper provenance/date, no deletion of finalized notes, approved retention approach. | WP04/06 |
 | D05 | Dentist + owner | Confirm X-ray/photo formats, sizes, diagnostic fidelity, authorized retrieval/retention. Synthetic adapter only; managed provider obligations separate. | WP07 |
 | D06 | Owner + architect/security reviewer + dentist | Confirm P04 offline scope (minimum authorized visit-note draft, no old images); E06 resolution prerequisite and V18/OFF-02/OFF-05 obligations; no recovery provider/release authorization. | WP08 |
-| D07 | Owner/architect | Confirm billing remains P05; prescriptions excluded until separately specified and approved. | Scope sign-off |
+| D07 | Owner/architect | **Owner-approved (25 December 2026):** billing remains P05; prescriptions excluded pending separate approval. | D07 closed; respect scope in all packages |
 | D08 | Owner | Confirm approved exact P03 baseline, formal P03 status, independent architect review, and explicit P04 implementation authorization after decisions. | Before any P04 code |
 
 Do not ask owner to settle clinical decisions alone; dentist input is necessary. No contact or fieldwork authorized by this preparation. No legal sufficiency conclusion. Retained V16, V18, OP-02, OFF-02, OFF-05, production key/KMS/backup and password-screening obligations are not closed by this report. If any gate is blocked, record it; do not bypass by narrowing an accepted requirement without owner/architect review.
@@ -244,9 +244,92 @@ Do not ask owner to settle clinical decisions alone; dentist input is necessary.
 - [x] 68 planned acceptance scenarios plus mandatory parameterized coverage.
 - [x] SS-STD-001 and existing CI preservation specified.
 - [ ] Independent architect review of this preparation.
-- [ ] Qualified dentist/owner confirmation of D01–D07 (no outreach implied).
+- [x] D07 owner scope confirmation recorded (25 December 2026).
+- [ ] Qualified dentist/owner confirmation of D01–D06 (no outreach implied).
 - [ ] Final P03 integration and formal acceptance; E06 resolved or explicitly approved architecture decision without gate weakening.
 - [ ] Rebase/reconcile planning against final accepted baseline and existing source contracts.
 - [ ] D08 explicit owner authorization of P04 implementation.
 
 No application source, migration, test implementation, workflow, provider or release change is part of this document. Preparation only. No changes to PROJECT_STATE on active integration branch. The subsequent implementation plan must be reviewed and finalized as a separate gate.
+
+## 13. Consolidated qualified clinical and architecture review checklist
+
+**Review status:** All D01–D06 below are pending. D07 is confirmed by owner. D08 is not authorized. This is a question sheet for owner-arranged review, not evidence that a clinician was consulted. No outreach, clinical workflow observation, recordings, real patient data, or implementation is authorized. Use fictional cases only and collect non-identifying outcomes. Record disagreements, constraints, or conditions explicitly; do not infer acceptance from silence.
+
+### D01 — Clinical permissions and assignment (V16)
+**Review participants:** qualified dentist, clinic operations representative, owner; architect/security reviewer reconciles the decision with existing assignment and audit policies.
+- For each capability (read history, read chart/visit, create/edit draft, finalize, correct, record paper history, image read/write, clinical offline access), confirm allowed roles and denied roles.
+- Should assistant access be read-only for a particular assigned patient, or remain denied? Confirm what assistant can see and whether there is an operational reason for any additional capability.
+- Specify which assignment establishes access, when access starts/ends, how prior visits are accessed, and what happens after reassignment. Is any exceptional access necessary? Do not assume emergency override.
+- Can reception see a minimal treatment-plan summary; if so, which exact fields and for what purpose? No diagnosis, note or medical-history information in reception datasets.
+- Confirm what admin/owner may see in audit metadata without gaining clinical content, and multi-role policy. Record allowed/denied expectations for each role and record condition.
+- Evidence: a non-identifying role/capability/record-condition matrix, reason for any extra grant, reviewer role/date, and unresolved V16 matters. Default deny disputed or unspecified grants.
+- **Outcome:** [ ] confirmed [ ] conditional [ ] changes needed [ ] pending. Summary: ______
+
+### D02 — Medical history
+**Review participant:** qualified dentist.
+- Who records and updates medical history; which fields are essential for allergies, illnesses and medicines?
+- Which terms accurately distinguish not asked, unknown, none reported, and known/reported? Confirm whether additional states are necessary.
+- How should current history be presented before a visit and how should uncertainty be indicated without inventing a medical warning or recommendation?
+- Confirm who can correct a history entry, how changes should be visible, and whether prior revisions need explanation.
+- Evidence: approved field/state vocabulary, fictional examples and presentation constraints; any required alerts described by dentist, not generated as clinical advice.
+- **Outcome:** [ ] confirmed [ ] conditional [ ] changes needed [ ] pending. Summary: ______
+
+### D03 — Adult and primary tooth chart
+**Review participant:** qualified dentist.
+- Which tooth notation and labeling system should be used? Confirm adult/primary chart organization and mixed-dentition needs within approved R10. Confirm exact terminology and valid surface/finding/procedure codes.
+- What is the distinction between an observed finding and a recorded completed treatment? What does a later update mean for the previous chart event?
+- Confirm tooth history, correction semantics, absent/unknown tooth handling, and keyboard-accessible alternatives to visual tooth selection.
+- Evidence: clinician-approved example notation and fictional chart cases covering adult, primary, historical event and correction; any scope expansion isolated for separate owner approval.
+- **Outcome:** [ ] confirmed [ ] conditional [ ] changes needed [ ] pending. Summary: ______
+
+### D04 — Visit and note lifecycle, corrections, paper provenance
+**Review participants:** qualified dentist and owner.
+- Confirm what makes a visit/note a draft versus finalized, who may finalize, and whether a visit can be finalized while required notes remain incomplete.
+- Confirm correction author, reason, date and linkage; original finalized notes are retained and cannot be overwritten/deleted in the normal workflow. Explain any clinical need for a different correction presentation, without silently changing that invariant.
+- For historical paper entries, record original date separately from actual transcription date/author, and mark as from paper; determine how unknown or uncertain original date is represented.
+- Confirm record retention requirements and escalation to qualified privacy/legal review if needed; no unreviewed purge or retention deadline.
+- Evidence: state diagram or written lifecycle, fictional finalized/corrected example, paper-source example, retention constraints and unresolved matters.
+- **Outcome:** [ ] confirmed [ ] conditional [ ] changes needed [ ] pending. Summary: ______
+
+### D05 — Clinical image records
+**Review participants:** qualified dentist, owner, architect where needed.
+- Confirm required X-ray and photo formats, whether DICOM is actually necessary in v1, acceptable file/size limits, image integrity and viewing requirements. Preserve originals; no diagnostic pixel changes without explicit approval.
+- Which staff may attach, view and correct attachment metadata? Confirm patient/visit linkage and handling of incorrectly associated images without automatic destruction.
+- Confirm whether preview/thumbnail is needed and what is permissible to store; old image bytes remain unavailable offline.
+- Confirm retention and backup expectations, and what a failed upload or unavailable image must communicate. Only synthetic/provider-neutral preparation or test adapter after implementation authorization; no real provider selected or activated here.
+- Evidence: format/size policy, viewing and privacy constraints, and pending OP-02/provider matters. No real clinical images collected.
+- **Outcome:** [ ] confirmed [ ] conditional [ ] changes needed [ ] pending. Summary: ______
+
+### D06 — Clinical offline boundaries
+**Review participants:** qualified dentist, owner, architect/security reviewer.
+- Confirm minimum eligible offline dataset for assigned patients and whether authorized **draft visit-note entry** is sufficient for R17; otherwise document required additions for separate architecture/security review. Finalizing/corrections and other clinical writes offline remain denied unless expressly agreed and proven.
+- Confirm no old image bytes offline, how users recognize stale records, pending state, conflict, expiration, or unavailable history, and acceptable online-only actions.
+- Confirm who can transmit another author's queued change under approved identity/permission policy; do not expand beyond established P03 rules by implication. Keep authorship distinct from authenticated transmitting identity.
+- Require explicit E06/AT-04/full AT-12 resolution before enabling dependent recovery functionality; V18, OFF-02, OFF-05 and production key/backup obligations remain open until actual evidence. No recovery release/provider activation is authorized.
+- Evidence: offline capability/role matrix, synthetic workflow acceptance criteria, residual risks and dependencies (not claims that the devices or recovery provider have been tested).
+- **Outcome:** [ ] confirmed [ ] conditional [ ] changes needed [ ] pending. Summary: ______
+
+### D07 — Owner scope confirmation (closed)
+- Owner confirmed on 25 December 2026: **billing and payments belong to P05; prescriptions remain excluded from P04 pending separate approval.**
+- This decision resolves the planning interpretation of the earlier P03 deferral wording without changing any accepted source requirement, P03 implementation, or ADR.
+- It does not grant authority for P04 coding, production, E06 release, provider activation, or other scope changes.
+
+### D08 — Separate implementation entry gate (not requested yet)
+Require the owner-reviewed exact P03 accepted baseline and CI provenance; documented E06 disposition without bypassing existing gates; D01–D06 qualified review outcomes; independent architecture review and reconciled P04 plan; explicit P04 implementation authorization. All conditions must be evidenced before coding begins. Gate remains closed.
+
+### Review submission format
+Submit the eight decision identifiers with a non-identifying status and short outcome. For D01–D06, include reviewer qualification/function (not identity), review date, constraints and requested changes. D07 can be carried forward as already confirmed. D08 remains pending until prerequisites. A conditional result does not equal approval and shall identify responsible reviewer and next action.
+
+| Decision | Status | Reviewer function/date | Non-identifying outcome and conditions |
+|---|---|---|---|
+| D01 | Pending | — | — |
+| D02 | Pending | — | — |
+| D03 | Pending | — | — |
+| D04 | Pending | — | — |
+| D05 | Pending | — | — |
+| D06 | Pending | — | — |
+| D07 | Confirmed | Owner / 2026-12-25 | Billing P05; prescriptions excluded pending separate approval |
+| D08 | Pending | — | No P04 implementation authorization |
+
+The consolidated review sheet completes the presently authorized documentation preparation. It cannot replace independent qualified review or final phase authorization.
