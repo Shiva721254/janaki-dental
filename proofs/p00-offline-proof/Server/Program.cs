@@ -63,8 +63,7 @@ app.MapPut("/api/v1/appointments/{id:guid}", (Guid id, AppointmentWriteRequest r
     if (user is null) return Results.Unauthorized();
     if (user.Role is not ("reception" or "admin")) return Results.StatusCode(StatusCodes.Status403Forbidden);
     var receipt = store.PutAppointment(id, req, user);
-    if (ShouldDropResponse(ctx)) { ctx.Abort(); return Results.Empty; }
-    return receipt.State is "conflict" or "operation_id_payload_mismatch" ? Results.Conflict(receipt) : Results.Ok(receipt);
+    return CompleteWrite(ctx, receipt, conflictOnChair: true);
 });
 
 app.MapPut("/api/v1/clinical/notes/{id:guid}", (Guid id, ClinicalNoteWriteRequest req, SyntheticStore store, HttpContext ctx) =>
@@ -73,8 +72,7 @@ app.MapPut("/api/v1/clinical/notes/{id:guid}", (Guid id, ClinicalNoteWriteReques
     if (user is null) return Results.Unauthorized();
     if (user.Role != "dentist") return Results.StatusCode(StatusCodes.Status403Forbidden);
     var receipt = store.PutClinicalNote(id, req, user);
-    if (ShouldDropResponse(ctx)) { ctx.Abort(); return Results.Empty; }
-    return receipt.State == "operation_id_payload_mismatch" ? Results.Conflict(receipt) : Results.Ok(receipt);
+    return CompleteWrite(ctx, receipt, conflictOnChair: false);
 });
 
 app.MapPut("/api/v1/billing/payments/{id:guid}", (Guid id, PaymentWriteRequest req, SyntheticStore store, HttpContext ctx) =>
@@ -83,8 +81,7 @@ app.MapPut("/api/v1/billing/payments/{id:guid}", (Guid id, PaymentWriteRequest r
     if (user is null) return Results.Unauthorized();
     if (user.Role != "reception") return Results.StatusCode(StatusCodes.Status403Forbidden);
     var receipt = store.PutPayment(id, req, user);
-    if (ShouldDropResponse(ctx)) { ctx.Abort(); return Results.Empty; }
-    return receipt.State == "operation_id_payload_mismatch" ? Results.Conflict(receipt) : Results.Ok(receipt);
+    return CompleteWrite(ctx, receipt, conflictOnChair: false);
 });
 
 app.MapPost("/api/v1/recovery-key", (RecoveryKeyRegistration reg, SyntheticStore store, HttpContext ctx) =>
@@ -122,25 +119,19 @@ static StaffUser? GetSessionUser(HttpContext ctx, SyntheticStore store)
     return string.IsNullOrEmpty(username) ? null : store.FindUser(username);
 }
 
+static IResult CompleteWrite(HttpContext ctx, OperationReceipt receipt, bool conflictOnChair)
+{
+    if (ShouldDropResponse(ctx))
+    {
+        ctx.Abort();
+        return Results.Empty;
+    }
+    var isConflict = receipt.State == "operation_id_payload_mismatch" || (conflictOnChair && receipt.State == "conflict");
+    return isConflict ? Results.Conflict(receipt) : Results.Ok(receipt);
+}
+
 static bool ShouldDropResponse(HttpContext ctx) =>
     ctx.Request.Headers["X-Fault-Drop-Response"].ToString() == "true";
 
-static string BuildServiceWorkerJs(string version) => $$"""
-const CACHE_NAME = 'p00-proof-cache-v{{version}}';
-const ASSETS = ['/', '/index.html', '/crypto-store.js', '/app.js', '/manifest.json'];
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
-});
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || e.request.url.includes('/api/')) return;
-  e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
-});
-""";
-
-public sealed record LoginRequest(string Username, string Password);
+static string BuildServiceWorkerJs(string version) =>
+    ServiceWorkerAssets.Template.Replace("__VERSION__", version, StringComparison.Ordinal);

@@ -91,3 +91,26 @@ public sealed record OperationReceipt(
     decimal? RemainingBalanceNpr,
     object? ConflictWith,
     bool IdempotentReplay);
+
+public sealed record LoginRequest(string Username, string Password);
+
+internal static class ServiceWorkerAssets
+{
+    public const string Template = """
+const CACHE_NAME = 'p00-proof-cache-v__VERSION__';
+const ASSETS = ['/', '/index.html', '/crypto-store.js', '/app.js', '/manifest.json'];
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(
+    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET' || e.request.url.includes('/api/')) return;
+  e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+});
+""";
+}
