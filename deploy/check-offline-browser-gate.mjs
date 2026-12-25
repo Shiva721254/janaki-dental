@@ -12,7 +12,7 @@ const REQUIRED = new Map([
   ["browserSecurityTests.mjs", 12],
   ["receiptWireInterop.test.mjs", 7],
   ["wp07ResponsiveA11yTest.mjs", 1],
-  ["offlineRecoveryCrypto.test.mjs", 1]
+  ["offlineRecoveryCrypto.test.mjs", 3]
 ]);
 const TIMEOUT_MS = 120_000;
 

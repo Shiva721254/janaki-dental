@@ -8,7 +8,7 @@ const subtle = webcrypto.subtle;
 const encoder = new TextEncoder();
 const AES = { name: "AES-GCM", length: 256 };
 const RSA = { name: "RSA-OAEP", modulusLength: 3072, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" };
-const BINDING = ["synthetic-account", "synthetic-device", "reception_schedule", "synthetic-recovery-record"];
+const BINDING = ["synthetic-account", "synthetic-device", "reception_schedule", "synthetic-recovery-record", "1"];
 
 function envelopeAlgorithm(binding, purpose, challenge = null) {
   return { name: "RSA-OAEP", label: encoder.encode(JSON.stringify([purpose, ...binding, challenge])) };
@@ -65,5 +65,63 @@ test("Synthetic recovery cryptographic feasibility: bound enrollment and release
   const { escrow, originalCiphertext } = await enrollFixture(server.publicKey, BINDING);
   const release = await rewrapForRecovery(escrow, server.privateKey, recipient.publicKey, BINDING, challenge);
   await assertRecoveryBinding(escrow, server, recipient, challenge, release);
+  await assertOriginalCiphertextRecovered(recipient, release, challenge, originalCiphertext);
+});
+
+function unwrapFixtureEnvelope(wrapped, privateKey, algorithm) {
+  return subtle.unwrapKey("raw", wrapped, privateKey, algorithm, AES, false, ["encrypt", "decrypt"]);
+}
+
+async function assertEmptyLabelsRejected(wrapped, privateKey) {
+  const defaultLabel = { name: "RSA-OAEP" };
+  const emptyLabel = { name: "RSA-OAEP", label: new Uint8Array() };
+  for (const algorithm of [defaultLabel, emptyLabel]) {
+    await assert.rejects(() => unwrapFixtureEnvelope(wrapped, privateKey, algorithm), { name: "OperationError" });
+  }
+}
+
+function changedBinding(index, value) {
+  return BINDING.map((part, position) => position === index ? value : part);
+}
+
+async function assertRecordBindingRejected(wrapped, privateKey, purpose, challenge = null) {
+  const variants = [
+    changedBinding(2, "another-partition"),
+    changedBinding(3, "another-recovery-record"),
+    changedBinding(4, "2")
+  ];
+  for (const binding of variants) {
+    const algorithm = envelopeAlgorithm(binding, purpose, challenge);
+    await assert.rejects(() => unwrapFixtureEnvelope(wrapped, privateKey, algorithm), { name: "OperationError" });
+  }
+}
+
+async function assertReleaseDomainRejected(release, server, recipient, challenge) {
+  const enrollment = envelopeAlgorithm(BINDING, "enrollment");
+  const releaseAlgorithm = envelopeAlgorithm(BINDING, "release", challenge);
+  await assert.rejects(() => unwrapFixtureEnvelope(release, recipient.privateKey, enrollment), { name: "OperationError" });
+  await assert.rejects(() => unwrapFixtureEnvelope(release, server.privateKey, releaseAlgorithm), { name: "OperationError" });
+}
+
+test("Synthetic recovery envelopes cannot be unwrapped with omitted or empty OAEP labels", async () => {
+  const server = await generateWrappingPair();
+  const recipient = await generateWrappingPair();
+  const challenge = webcrypto.randomUUID();
+  const { escrow, originalCiphertext } = await enrollFixture(server.publicKey, BINDING);
+  const release = await rewrapForRecovery(escrow, server.privateKey, recipient.publicKey, BINDING, challenge);
+  await assertEmptyLabelsRejected(escrow, server.privateKey);
+  await assertEmptyLabelsRejected(release, recipient.privateKey);
+  await assertOriginalCiphertextRecovered(recipient, release, challenge, originalCiphertext);
+});
+
+test("Synthetic recovery envelopes reject changed record versions, partitions, purposes and recipients", async () => {
+  const server = await generateWrappingPair();
+  const recipient = await generateWrappingPair();
+  const challenge = webcrypto.randomUUID();
+  const { escrow, originalCiphertext } = await enrollFixture(server.publicKey, BINDING);
+  const release = await rewrapForRecovery(escrow, server.privateKey, recipient.publicKey, BINDING, challenge);
+  await assertRecordBindingRejected(escrow, server.privateKey, "enrollment");
+  await assertRecordBindingRejected(release, recipient.privateKey, "release", challenge);
+  await assertReleaseDomainRejected(release, server, recipient, challenge);
   await assertOriginalCiphertextRecovered(recipient, release, challenge, originalCiphertext);
 });
