@@ -1,0 +1,56 @@
+@page
+@model Janaki.Public.Web.Pages.RequestModel
+@using Janaki.Public.Web.Domain
+@{
+    ViewData["Title"] = "Request a visit";
+}
+<h1>Request a visit</h1>
+<p>This synthetic test does not book an appointment. Select only the provided fictional values.</p>
+@if (!Model.IsAvailable)
+{
+    <p class="status" role="status">Request submission is disabled until an isolated development database is configured.</p>
+}
+@if (Model.Outcome is RequestOutcome.Received or RequestOutcome.Replayed)
+{
+    <section class="status" role="status"><h2>Example request received</h2><p>No appointment is confirmed, and no contact will be made.</p><a asp-page="/Request">Start another example</a></section>
+}
+else
+{
+    @if (Model.Outcome == RequestOutcome.Invalid)
+    {
+        <p class="error" role="alert">Please select a valid demo treatment, date, contact and request type.</p>
+    }
+    else if (Model.Outcome == RequestOutcome.Conflict)
+    {
+        <p class="error" role="alert">This request ID already has different answers. Start a new example to change an already submitted request. <a asp-page="/Request">Start new</a>.</p>
+    }
+    else if (Model.Outcome == RequestOutcome.Unavailable)
+    {
+        <p class="error" role="alert">Receipt could not be confirmed. Retry with unchanged answers; no appointment has been booked.</p>
+    }
+    <form method="post" class="request-form">
+        <input asp-for="RequestId" type="hidden" />
+        <label asp-for="Treatment">Example treatment</label>
+        <select asp-for="Treatment" required>
+            <option value="">Select a category</option>
+            <option value="exam-demo">Consultation (demo)</option>
+            <option value="cleaning-demo">Cleaning (demo)</option>
+        </select>
+        <label asp-for="PreferredDate">Preferred date</label>
+        <input asp-for="PreferredDate" type="date" min="2026-01-01" max="2099-12-31" required />
+        <label asp-for="Contact">Fictional contact number</label>
+        <select asp-for="Contact" required>
+            <option value="">Select a test number</option>
+            <option value="0000000000">0000000000 (demo)</option>
+            <option value="0000000001">0000000001 (demo)</option>
+        </select>
+        <label asp-for="OnBehalf">Request for</label>
+        <select asp-for="OnBehalf" required>
+            <option value="">Select request type</option>
+            <option value="self">Myself (demo)</option>
+            <option value="other">Another person (demo)</option>
+        </select>
+        <p class="form-note">Only fictional information is stored. Read our <a asp-page="/Privacy">preview privacy notice</a>.</p>
+        <button type="submit" disabled="@(!Model.IsAvailable)">Submit example request</button>
+    </form>
+}
