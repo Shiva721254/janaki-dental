@@ -1,5 +1,6 @@
 @using Janaki.Clinic.UI.Services
 @inject IClinicAuthUiService AuthService
+@inject IOfflineSyncUiService OfflineSyncService
 
 <section class="panel" role="region" aria-labelledby="lock-heading">
   <h2 id="lock-heading">Session Locked — Reauthentication Required</h2>
@@ -21,6 +22,7 @@
     <div class="field"><label for="auth-mfa">MFA Code (TOTP)</label><input id="auth-mfa" inputmode="numeric" autocomplete="one-time-code" @bind="_form.MfaCode" /></div>
     <div class="field"><label for="auth-dev">Registered Device ID</label><input id="auth-dev" @bind="_form.DeviceId" /></div>
     <div class="field"><label for="auth-dev-cred">Registered Device Credential</label><input id="auth-dev-cred" type="password" autocomplete="off" @bind="_form.DeviceCredential" /></div>
+    <div class="field"><label for="auth-offline-pass">Offline Vault Passphrase (optional)</label><input id="auth-offline-pass" type="password" autocomplete="off" @bind="_offlinePassphrase" /></div>
   </div>
   <div style="margin-top: 1rem;">
     <button type="button" class="btn" @onclick="SubmitLoginAsync">Sign In &amp; Unlock</button>
@@ -32,16 +34,19 @@
     public OfflineBannerState State { get; set; } = default!;
 
     [Parameter]
-    public EventCallback OnReauthenticateRequested { get; set; }
+    public EventCallback<string?> OnReauthenticateRequested { get; set; }
 
     private readonly LoginFormModel _form = new();
+    private string _offlinePassphrase = string.Empty;
     private UiActionFeedback? _feedback;
 
     private async Task SubmitLoginAsync()
     {
+        var vaultPass = _offlinePassphrase;
+        await OfflineSyncService.ClearLocalIdentityStateAsync(CancellationToken.None);
         _feedback = await AuthService.LoginAsync(_form, CancellationToken.None);
         ClearSensitiveFields();
-        if (_feedback.Succeeded) await OnReauthenticateRequested.InvokeAsync();
+        if (_feedback.Succeeded) await OnReauthenticateRequested.InvokeAsync(vaultPass);
     }
 
     private void ClearSensitiveFields()
@@ -49,5 +54,6 @@
         _form.Password = string.Empty;
         _form.MfaCode = string.Empty;
         _form.DeviceCredential = string.Empty;
+        _offlinePassphrase = string.Empty;
     }
 }

@@ -211,6 +211,45 @@ public sealed class ClinicUiApiAdapterTests
     private static HttpResponseMessage JsonResponse(HttpStatusCode code, string json) =>
         new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
+    [Fact]
+    public async Task R04BootstrapRequiresFreshOfflineCopyAndClearsStaleIdentityOnFailure()
+    {
+        var allowCopy = true;
+        var store = new SpyOfflineWorkspaceStore();
+        var svc = new ApiOfflineSyncUiService(BuildClient(new StubHttpHandler(req => RouteOfflineCopyToggle(req, allowCopy))), null, () => FixedNow, null, store);
+        Assert.NotNull(await svc.HydrateOfflineCopyAsync(CancellationToken.None));
+        allowCopy = false;
+        var failed = await svc.BootstrapDurableOfflineAsync(AccountId, "VaultPin#2026!", ["Receptionist"], CancellationToken.None);
+        Assert.False(failed.Succeeded);
+        Assert.Equal(0, store.BootstrapCalls);
+    }
+
+    private static HttpResponseMessage RouteOfflineCopyToggle(HttpRequestMessage req, bool allowCopy) =>
+        req.RequestUri!.AbsolutePath == "/api/v1/offline-copy" && allowCopy
+            ? JsonResponse(HttpStatusCode.OK, $$"""{"account_id":"{{AccountId:D}}","device_id":"Desk-01","last_online_auth_utc":"2027-03-10T08:00:00Z","unlock_expires_utc":"2027-03-11T08:00:00Z","patients":[],"appointments":[],"treatments":[],"receipt_keys":[]}""")
+            : new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+    private sealed class SpyOfflineWorkspaceStore : IClinicOfflineWorkspaceStore
+    {
+        public int BootstrapCalls { get; private set; }
+        public Task InitializeCrossTabLockAsync(Func<Task> onExternalLockAsync, CancellationToken ct) => Task.CompletedTask;
+        public Task<UiActionFeedback> BootstrapOfflinePartitionAsync(Guid accountId, string deviceId, IReadOnlyList<string> roles, string passphrase, DateTimeOffset authUtc, object? copy, CancellationToken ct)
+        {
+            BootstrapCalls++;
+            return Task.FromResult(new UiActionFeedback(true, "ok"));
+        }
+        public Task<UiActionFeedback> UnlockOfflineWorkspaceAsync(Guid accountId, IReadOnlyList<string> roles, string passphrase, CancellationToken ct) => Task.FromResult(new UiActionFeedback(true, "ok"));
+        public Task<CachedOfflineCopyResult> ReadCachedOfflineCopyAsync(CancellationToken ct) => Task.FromResult(new CachedOfflineCopyResult(false, "locked", null));
+        public Task<bool> UpdateOfflineCacheAsync(object copy, CancellationToken ct) => Task.FromResult(true);
+        public Task<UiActionFeedback> EnqueueDurableOperationAsync(SyncOperationEnvelopeInput input, string label, CancellationToken ct) => Task.FromResult(new UiActionFeedback(true, "ok"));
+        public Task<IReadOnlyList<DurableOutboxEntryMetadata>> ListDurableOperationsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<DurableOutboxEntryMetadata>>([]);
+        public Task<DecryptedDurableOperationResult> DecryptDurableOperationAsync(Guid opId, CancellationToken ct) => Task.FromResult(new DecryptedDurableOperationResult(false, "locked", Guid.Empty, null, null, Guid.Empty, null, null));
+        public Task<ReceiptVerificationResult> ApplyVerifiedReceiptAsync(Guid opId, SignedReceiptEnvelopeViewModel env, IReadOnlyList<SyncReceiptKeyViewModel> keys, DateTimeOffset nowUtc, CancellationToken ct) => Task.FromResult(new ReceiptVerificationResult(false, null, null, null, "locked"));
+        public Task<bool> MarkConflictReviewedAsync(Guid opId, CancellationToken ct) => Task.FromResult(false);
+        public Task<OfflineWorkspaceSecurityState> GetSecurityStateAsync(CancellationToken ct) => Task.FromResult(new OfflineWorkspaceSecurityState(false, 0, 0, false, false, null));
+        public Task<bool> LockWorkspaceAsync(CancellationToken ct) => Task.FromResult(true);
+    }
+
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         public List<string> CapturedBodies { get; } = [];

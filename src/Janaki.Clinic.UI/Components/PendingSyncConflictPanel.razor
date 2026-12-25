@@ -3,9 +3,18 @@
 
 <section class="panel" aria-labelledby="sync-heading">
   <h2 id="sync-heading">Pending Synchronization &amp; Conflict Resolution</h2>
+  <div style="margin-bottom: 0.75rem;">
+    <button type="button" class="btn" @onclick="SyncPendingAsync">Sync Pending Now</button>
+    <button type="button" class="btn btn-secondary" @onclick="RefreshAsync">Refresh</button>
+  </div>
+  <div class="field" style="margin-bottom: 0.75rem;">
+    <label for="vault-unlock-pass">Local Offline Vault Passphrase</label>
+    <input id="vault-unlock-pass" type="password" autocomplete="off" @bind="_vaultPassphrase" />
+    <button type="button" class="btn btn-secondary" style="margin-top: 0.5rem;" @onclick="UnlockVaultAsync">Unlock Offline Vault</button>
+  </div>
   @if (_feedback is not null)
   {
-    <div class="alert alert-ok" role="status">@_feedback.Message</div>
+    <div class="alert @(_feedback.IsConflict ? "alert-danger" : "alert-ok")" role="status">@_feedback.Message</div>
   }
   @if (_items.Count == 0)
   {
@@ -24,10 +33,10 @@
             <tr>
               <td>@item.OperationType</td>
               <td>@item.SummaryLabel</td>
-              <td><span class="badge @(item.State == "conflict" ? "badge-danger" : "badge-warn")">@item.State</span></td>
+              <td><span class="badge @(item.State is "conflict" or "recovery_required" ? "badge-danger" : "badge-warn")">@(item.State == "conflict" && item.ConflictReviewed ? "conflict (reviewed)" : item.State)</span></td>
               <td>@(item.ConflictDetail ?? "Awaiting verified ES256 receipt") @(item.ServerRowVersion is null ? "" : $"(v{item.ServerRowVersion})")</td>
               <td>
-                @if (item.State == "conflict")
+                @if (item.State == "conflict" && !item.ConflictReviewed)
                 {
                   <button type="button" class="btn btn-secondary" @onclick="() => ReviewConflictAsync(item.OperationId)">Mark Reviewed</button>
                 }
@@ -42,8 +51,15 @@
 
 @code {
     [Parameter]
+    public Guid AccountId { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<string> Roles { get; set; } = [];
+
+    [Parameter]
     public EventCallback OnSyncStateChanged { get; set; }
 
+    private string _vaultPassphrase = string.Empty;
     private IReadOnlyList<PendingSyncItemViewModel> _items = [];
     private UiActionFeedback? _feedback;
 
@@ -51,6 +67,29 @@
 
     private async Task LoadAsync() =>
         _items = await OfflineSyncService.ListPendingAndConflictsAsync(CancellationToken.None);
+
+    private async Task RefreshAsync()
+    {
+        await LoadAsync();
+        await OnSyncStateChanged.InvokeAsync();
+        _feedback = new(true, "Sync status and offline cache refreshed.");
+    }
+
+    private async Task UnlockVaultAsync()
+    {
+        var pass = _vaultPassphrase;
+        _vaultPassphrase = string.Empty;
+        _feedback = await OfflineSyncService.UnlockOfflineVaultAsync(AccountId, Roles, pass, CancellationToken.None);
+        await LoadAsync();
+        await OnSyncStateChanged.InvokeAsync();
+    }
+
+    private async Task SyncPendingAsync()
+    {
+        _feedback = await OfflineSyncService.SyncAllPendingAsync(CancellationToken.None);
+        await LoadAsync();
+        await OnSyncStateChanged.InvokeAsync();
+    }
 
     private async Task ReviewConflictAsync(Guid operationId)
     {

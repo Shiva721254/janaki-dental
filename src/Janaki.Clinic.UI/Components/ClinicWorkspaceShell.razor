@@ -1,6 +1,7 @@
 @using Janaki.Clinic.UI.Services
 @inject IClinicAuthUiService AuthService
 @inject IOfflineSyncUiService OfflineSyncService
+@inject IServiceProvider Services
 
 <a class="skip-link" href="#main-content">Skip to main content</a>
 
@@ -27,39 +28,62 @@
     </nav>
 
     <main id="main-content" tabindex="-1">
-      @if (_activeTab == "patients" && _session.CanReadPatients) { <PatientManagementPanel CanWrite="@_session.CanWritePatients" /> }
+      @if (_activeTab == "patients" && _session.CanReadPatients)
+      {
+        <PatientManagementPanel CanWrite="@_session.CanWritePatients" AccountId="@_session.AccountId" DeviceId="@(_deviceId ?? _session.DeviceId ?? string.Empty)" OnOfflineQueued="RefreshBannerAsync" />
+      }
       else if (_activeTab == "catalogue") { <TreatmentCataloguePanel CanWrite="@_session.HasPermission("catalogue.write")" /> }
       else if (_activeTab == "schedule") { <AppointmentSchedulePanel CanWrite="@_session.HasPermission("appointments.write")" /> }
-      else { <PendingSyncConflictPanel OnSyncStateChanged="RefreshBannerAsync" /> }
+      else { <PendingSyncConflictPanel AccountId="@_session.AccountId" Roles="@_session.Roles" OnSyncStateChanged="RefreshBannerAsync" /> }
     </main>
   }
 </div>
 
 @code {
     private string _activeTab = "patients";
+    private string? _deviceId;
     private ClinicSessionViewModel _session = ClinicSessionViewModel.Unauthenticated;
     private OfflineBannerState _bannerState = new(false, IsLocked: true, false, false, 0, 0, "Locked — Verifying Session…");
 
-    protected override Task OnInitializedAsync() => RefreshBannerAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        if (Services.GetService(typeof(IClinicOfflineWorkspaceStore)) is IClinicOfflineWorkspaceStore store)
+            await store.InitializeCrossTabLockAsync(HandleExternalLockAsync, CancellationToken.None);
+        await RefreshBannerAsync();
+    }
+
+    private Task HandleExternalLockAsync()
+    {
+        _session = ClinicSessionViewModel.Unauthenticated;
+        _deviceId = null;
+        _bannerState = _bannerState with { IsLocked = true, StatusMessage = "Session Locked — Reauthentication Required" };
+        return InvokeAsync(StateHasChanged);
+    }
 
     private async Task RefreshBannerAsync()
     {
-        _session = await AuthService.GetCurrentSessionAsync(CancellationToken.None);
         var banner = await OfflineSyncService.GetBannerStateAsync(CancellationToken.None);
+        if (banner.IsOnline) _session = await AuthService.GetCurrentSessionAsync(CancellationToken.None);
+        else if (banner.IsLocked) _session = ClinicSessionViewModel.Unauthenticated;
         _bannerState = _session.IsAuthenticated ? banner : banner with { IsLocked = true };
         if (_session.IsAuthenticated && !_session.CanReadPatients && _activeTab == "patients") _activeTab = "catalogue";
-        if (_session.IsAuthenticated) await OfflineSyncService.HydrateOfflineCopyAsync(CancellationToken.None);
+        if (banner.IsOnline && _session.IsAuthenticated) _deviceId = (await OfflineSyncService.HydrateOfflineCopyAsync(CancellationToken.None))?.DeviceId ?? _deviceId;
+        if (!_session.IsAuthenticated) _deviceId = null;
     }
 
     private async Task LockAsync()
     {
         _session = ClinicSessionViewModel.Unauthenticated;
+        _deviceId = null;
         _bannerState = await OfflineSyncService.RequestLockAsync(CancellationToken.None);
     }
 
-    private async Task ReauthenticateAsync()
+    private async Task ReauthenticateAsync(string? offlinePassphrase)
     {
         await OfflineSyncService.RequestReauthenticateAsync(CancellationToken.None);
+        await RefreshBannerAsync();
+        if (_session.IsAuthenticated && !string.IsNullOrWhiteSpace(offlinePassphrase))
+            await OfflineSyncService.BootstrapDurableOfflineAsync(_session.AccountId, offlinePassphrase, _session.Roles, CancellationToken.None);
         await RefreshBannerAsync();
     }
 }

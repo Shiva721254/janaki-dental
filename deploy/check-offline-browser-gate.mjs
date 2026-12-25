@@ -9,7 +9,7 @@ const REQUIRED = new Map([
   ["offlineLockCoordinator.test.mjs", 7],
   ["offlineCryptoAndStore.test.mjs", 3],
   ["offlineReceiptVerifier.test.mjs", 8],
-  ["browserSecurityTests.mjs", 12],
+  ["browserSecurityTests.mjs", 14],
   ["receiptWireInterop.test.mjs", 7],
   ["wp07ResponsiveA11yTest.mjs", 1],
   ["offlineRecoveryCrypto.test.mjs", 3]

@@ -1,5 +1,6 @@
 @using Janaki.Clinic.UI.Services
 @inject IPatientUiService PatientService
+@inject IOfflineSyncUiService OfflineSyncService
 
 <section class="grid-two" aria-labelledby="patients-heading">
   <div class="panel">
@@ -10,6 +11,10 @@
       <small id="patient-search-help">Demographics only; clinical diagnoses remain role-restricted.</small>
     </div>
     <button type="button" class="btn btn-secondary" @onclick="SearchAsync">Search Patients</button>
+    @if (_offlineCacheUsed)
+    {
+      <p class="badge badge-warn" role="status" style="margin-top: 0.5rem;">Offline encrypted cache active</p>
+    }
 
     <div class="table-wrap" style="margin-top: 1rem;">
       @if (_patients.Count == 0)
@@ -56,6 +61,10 @@
         <label><input type="checkbox" @bind="_form.ConfirmDuplicate" /> Confirm intentional duplicate patient entry</label>
       </div>
       <button type="button" class="btn" @onclick="SaveAsync">Save Patient</button>
+      @if (_editingId is not null)
+      {
+        <button type="button" class="btn btn-secondary" @onclick="QueueOfflineUpdateAsync">Queue Offline Update</button>
+      }
       <button type="button" class="btn btn-secondary" @onclick="ResetForm">Clear</button>
     </div>
   }
@@ -65,7 +74,17 @@
     [Parameter]
     public bool CanWrite { get; set; }
 
+    [Parameter]
+    public Guid AccountId { get; set; }
+
+    [Parameter]
+    public string DeviceId { get; set; } = string.Empty;
+
+    [Parameter]
+    public EventCallback OnOfflineQueued { get; set; }
+
     private string _query = string.Empty;
+    private bool _offlineCacheUsed;
     private IReadOnlyList<PatientViewModel> _patients = [];
     private PatientFormModel _form = new();
     private Guid? _editingId;
@@ -73,8 +92,19 @@
 
     protected override Task OnInitializedAsync() => SearchAsync();
 
-    private async Task SearchAsync() =>
-        _patients = await PatientService.SearchAsync(_query, CancellationToken.None);
+    private async Task SearchAsync()
+    {
+        try
+        {
+            _patients = await PatientService.SearchAsync(_query, CancellationToken.None);
+            _offlineCacheUsed = false;
+        }
+        catch (HttpRequestException)
+        {
+            _patients = await OfflineSyncService.ReadCachedOfflinePatientsAsync(_query, CancellationToken.None);
+            _offlineCacheUsed = true;
+        }
+    }
 
     private void BeginEdit(PatientViewModel p)
     {
@@ -84,10 +114,45 @@
 
     private async Task SaveAsync()
     {
-        _feedback = await PatientService.SaveAsync(_form, _editingId, CancellationToken.None);
-        if (_feedback.Succeeded) ResetForm();
-        await SearchAsync();
+        try
+        {
+            _feedback = await PatientService.SaveAsync(_form, _editingId, CancellationToken.None);
+            if (_feedback.Succeeded) ResetForm();
+            await SearchAsync();
+        }
+        catch (HttpRequestException)
+        {
+            if (_editingId is not null) await QueueOfflineUpdateAsync();
+            else _feedback = new(false, "Online connectivity is required to register a new patient.");
+        }
     }
+
+    private async Task QueueOfflineUpdateAsync()
+    {
+        if (_editingId is null || string.IsNullOrWhiteSpace(_form.FullName))
+        {
+            _feedback = new(false, "Select a patient and provide full name before queueing offline.");
+            return;
+        }
+        var input = new SyncOperationEnvelopeInput(Guid.NewGuid(), AccountId, DeviceId, "patient.update", _editingId.Value, _form.ExpectedRowVersion, BuildOfflinePayload(_form));
+        _feedback = await OfflineSyncService.EnqueueOfflineOperationAsync(input, $"Update {_form.ClinicNumber} ({_form.FullName.Trim()})", CancellationToken.None);
+        if (_feedback.Succeeded) await CompleteOfflineQueueAsync();
+    }
+
+    private Task CompleteOfflineQueueAsync()
+    {
+        ResetForm();
+        return OnOfflineQueued.InvokeAsync();
+    }
+
+    private static object BuildOfflinePayload(PatientFormModel f) => new
+    {
+        full_name = f.FullName.Trim(),
+        phone = string.IsNullOrWhiteSpace(f.Phone) ? null : f.Phone.Trim(),
+        date_of_birth = string.IsNullOrWhiteSpace(f.DateOfBirth) ? null : f.DateOfBirth.Trim(),
+        notes_non_clinical = string.IsNullOrWhiteSpace(f.NonClinicalNotes) ? null : f.NonClinicalNotes.Trim(),
+        confirm_duplicate = f.ConfirmDuplicate
+    };
 
     private void ResetForm()
     {

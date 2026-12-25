@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 
@@ -33,7 +34,7 @@ public sealed class JsOfflineSecurityBridge(IJSRuntime jsRuntime) : ISyncReceipt
             envelope, keys.Select(MapPublicKey).ToArray(), BuildBinding(operation), nowUtc.ToUnixTimeMilliseconds());
     }
 
-    private static object MapPublicKey(SyncReceiptKeyViewModel key) => new
+    internal static object MapPublicKey(SyncReceiptKeyViewModel key) => new
     {
         key_id = key.KeyId,
         public_jwk = new { kty = key.PublicJwk.Kty, crv = key.PublicJwk.Crv, x = key.PublicJwk.X, y = key.PublicJwk.Y },
@@ -72,6 +73,134 @@ public sealed class JsOfflineSecurityBridge(IJSRuntime jsRuntime) : ISyncReceipt
     private static ReceiptVerificationResult Fail(string reason) => new(false, null, null, null, reason);
 }
 
+public sealed class JsOfflineWorkspaceStore(IJSRuntime jsRuntime) : IClinicOfflineWorkspaceStore, IAsyncDisposable
+{
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<ExternalLockCallbackProxy>? _callbackRef;
+
+    public async Task InitializeCrossTabLockAsync(Func<Task> onExternalLockAsync, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        _callbackRef?.Dispose();
+        _callbackRef = DotNetObjectReference.Create(new ExternalLockCallbackProxy(onExternalLockAsync));
+        await mod.InvokeVoidAsync("initWorkspaceLock", cancellationToken, _callbackRef, $"tab-{Guid.NewGuid():N}");
+    }
+
+    public async Task<UiActionFeedback> BootstrapOfflinePartitionAsync(
+        Guid accountId, string deviceId, IReadOnlyList<string> roles, string passphrase,
+        DateTimeOffset serverLastOnlineAuthUtc, object? offlineCopyPayload, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        var opts = new JsBootstrapArgs(accountId.ToString("D"), deviceId, roles, passphrase, serverLastOnlineAuthUtc.ToUnixTimeMilliseconds(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), offlineCopyPayload);
+        var res = await mod.InvokeAsync<JsOpResult>("bootstrapOfflinePartition", cancellationToken, opts);
+        return new UiActionFeedback(res.Ok, res.Ok ? "Encrypted offline partition ready." : $"Offline bootstrap failed ({res.Reason}).");
+    }
+
+    public async Task<UiActionFeedback> UnlockOfflineWorkspaceAsync(
+        Guid accountId, IReadOnlyList<string> roles, string passphrase, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        var opts = new JsUnlockArgs(accountId.ToString("D"), roles, passphrase, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var res = await mod.InvokeAsync<JsOpResult>("unlockOfflineWorkspace", cancellationToken, opts);
+        return new UiActionFeedback(res.Ok, res.Ok ? "Encrypted offline vault unlocked." : $"Offline unlock failed ({res.Reason}).");
+    }
+
+    public async Task<CachedOfflineCopyResult> ReadCachedOfflineCopyAsync(CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        return await mod.InvokeAsync<CachedOfflineCopyResult>("readCachedOfflineCopy", cancellationToken, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+            ?? new CachedOfflineCopyResult(false, "invalid_cache_result", null);
+    }
+
+    public async Task<bool> UpdateOfflineCacheAsync(object offlineCopyPayload, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        var res = await mod.InvokeAsync<JsOpResult>("updateEncryptedOfflineCache", cancellationToken, offlineCopyPayload, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        return res.Ok;
+    }
+
+    public async Task<UiActionFeedback> EnqueueDurableOperationAsync(
+        SyncOperationEnvelopeInput input, string summaryLabel, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        var versionText = input.ExpectedRowVersion.ToString(CultureInfo.InvariantCulture);
+        var opts = new JsEnqueueArgs(input.OperationId.ToString("D"), input.AuthorAccountId.ToString("D"), input.DeviceId, input.OperationType, input.ResourceId.ToString("D"), versionText, summaryLabel, input.Payload, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var res = await mod.InvokeAsync<JsOpResult>("enqueueDurableOperation", cancellationToken, opts);
+        return new UiActionFeedback(res.Ok, res.Ok ? "Encrypted offline operation queued." : $"Offline enqueue rejected ({res.Reason}).");
+    }
+
+    private sealed record JsBootstrapArgs(string AccountId, string DeviceId, IReadOnlyList<string> Roles, string Passphrase, long ServerLastOnlineAuthUtcMs, long NowUtcMs, object? OfflineCopyPayload);
+
+    private sealed record JsUnlockArgs(string AccountId, IReadOnlyList<string> Roles, string Passphrase, long NowUtcMs);
+
+    private sealed record JsEnqueueArgs(string OperationId, string AuthorAccountId, string DeviceId, string OperationType, string ResourceId, string ExpectedRowVersion, string SummaryLabel, object Payload, long NowUtcMs);
+
+    public async Task<IReadOnlyList<DurableOutboxEntryMetadata>> ListDurableOperationsAsync(CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        return await mod.InvokeAsync<DurableOutboxEntryMetadata[]>("listDurableOperations", cancellationToken, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) ?? [];
+    }
+
+    public async Task<DecryptedDurableOperationResult> DecryptDurableOperationAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        return await mod.InvokeAsync<DecryptedDurableOperationResult>(
+            "decryptDurableOperation", cancellationToken, operationId.ToString("D"), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    }
+
+    public async Task<ReceiptVerificationResult> ApplyVerifiedReceiptAsync(
+        Guid operationId, SignedReceiptEnvelopeViewModel envelope, IReadOnlyList<SyncReceiptKeyViewModel> keys,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        var args = new
+        {
+            operationId = operationId.ToString("D"),
+            envelope,
+            keyset = keys.Select(JsOfflineSecurityBridge.MapPublicKey).ToArray(),
+            nowUtcMs = nowUtc.ToUnixTimeMilliseconds()
+        };
+        return await mod.InvokeAsync<ReceiptVerificationResult>("applyVerifiedReceiptToDurableOperation", cancellationToken, args);
+    }
+
+    public async Task<bool> MarkConflictReviewedAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        return await mod.InvokeAsync<bool>("markDurableConflictReviewed", cancellationToken, operationId.ToString("D"), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    }
+
+    public async Task<OfflineWorkspaceSecurityState> GetSecurityStateAsync(CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        return await mod.InvokeAsync<OfflineWorkspaceSecurityState>("getWorkspaceSecurityState", cancellationToken);
+    }
+
+    public async Task<bool> LockWorkspaceAsync(CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        return await mod.InvokeAsync<bool>("lockWorkspaceNow", cancellationToken);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _callbackRef?.Dispose();
+        var mod = _module;
+        _module = null;
+        if (mod is not null) await mod.DisposeAsync();
+    }
+
+    private async Task<IJSObjectReference> GetModuleAsync(CancellationToken ct) =>
+        _module ??= await jsRuntime.InvokeAsync<IJSObjectReference>("import", ct, "/js/clinicOfflineWorkspaceAdapter.js");
+
+    private sealed record JsOpResult(bool Ok, string? Reason);
+
+    public sealed class ExternalLockCallbackProxy(Func<Task> onLockAsync)
+    {
+        [JSInvokable]
+        public Task OnExternalLockTriggeredAsync() => onLockAsync();
+    }
+}
+
 public static class ClinicBrowserUiServiceExtensions
 {
     public static IServiceCollection AddClinicUiBrowserServices(this IServiceCollection services)
@@ -80,6 +209,7 @@ public static class ClinicBrowserUiServiceExtensions
         services.AddScoped<JsOfflineSecurityBridge>();
         services.AddScoped<ISyncReceiptVerifier>(provider => provider.GetRequiredService<JsOfflineSecurityBridge>());
         services.AddScoped<IClinicUiOfflineLock>(provider => provider.GetRequiredService<JsOfflineSecurityBridge>());
+        services.AddScoped<IClinicOfflineWorkspaceStore, JsOfflineWorkspaceStore>();
         return services;
     }
 }

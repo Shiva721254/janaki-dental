@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Janaki.Clinic.UI.Services;
 
 public sealed record ClinicSessionViewModel(
@@ -158,7 +160,8 @@ public sealed record PendingSyncItemViewModel(
     string SummaryLabel,
     string State,
     string? ConflictDetail,
-    string? ServerRowVersion);
+    string? ServerRowVersion,
+    bool ConflictReviewed = false);
 
 public sealed record OfflineBannerState(
     bool IsOnline,
@@ -217,9 +220,75 @@ public interface IAppointmentUiService
     Task<UiActionFeedback> ChangeStatusAsync(Guid appointmentId, long expectedRowVersion, string status, CancellationToken cancellationToken);
 }
 
+public sealed record DurableOutboxEntryMetadata(
+    Guid OperationId,
+    Guid AuthorAccountId,
+    string DeviceId,
+    string OperationType,
+    Guid ResourceId,
+    string ExpectedRowVersion,
+    string SummaryLabel,
+    string State,
+    string? ConflictDetail,
+    string? ServerRowVersion,
+    bool ConflictReviewed = false);
+
+public sealed record DecryptedDurableOperationResult(
+    bool Ok,
+    string? Reason,
+    Guid AuthorAccountId,
+    string? DeviceId,
+    string? OperationType,
+    Guid ResourceId,
+    string? ExpectedRowVersion,
+    object? Payload);
+
+public sealed record OfflineWorkspaceSecurityState(
+    bool HasUnlockedSession,
+    int PendingCount,
+    int ConflictCount,
+    bool OfflineWindowExpired,
+    bool NewWritesBlocked,
+    string? BannerMessage);
+
+public sealed record CachedOfflineCopyResult(bool Ok, string? Reason, JsonElement? Payload);
+
 public interface IClinicUiOfflineLock
 {
     Task<bool> BroadcastCrossTabLockAsync(CancellationToken cancellationToken);
+}
+
+public interface IClinicOfflineWorkspaceStore
+{
+    Task InitializeCrossTabLockAsync(Func<Task> onExternalLockAsync, CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> BootstrapOfflinePartitionAsync(
+        Guid accountId, string deviceId, IReadOnlyList<string> roles, string passphrase,
+        DateTimeOffset serverLastOnlineAuthUtc, object? offlineCopyPayload, CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> UnlockOfflineWorkspaceAsync(
+        Guid accountId, IReadOnlyList<string> roles, string passphrase, CancellationToken cancellationToken);
+
+    Task<CachedOfflineCopyResult> ReadCachedOfflineCopyAsync(CancellationToken cancellationToken);
+
+    Task<bool> UpdateOfflineCacheAsync(object offlineCopyPayload, CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> EnqueueDurableOperationAsync(
+        SyncOperationEnvelopeInput input, string summaryLabel, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<DurableOutboxEntryMetadata>> ListDurableOperationsAsync(CancellationToken cancellationToken);
+
+    Task<DecryptedDurableOperationResult> DecryptDurableOperationAsync(Guid operationId, CancellationToken cancellationToken);
+
+    Task<ReceiptVerificationResult> ApplyVerifiedReceiptAsync(
+        Guid operationId, SignedReceiptEnvelopeViewModel envelope, IReadOnlyList<SyncReceiptKeyViewModel> keys,
+        DateTimeOffset nowUtc, CancellationToken cancellationToken);
+
+    Task<bool> MarkConflictReviewedAsync(Guid operationId, CancellationToken cancellationToken);
+
+    Task<OfflineWorkspaceSecurityState> GetSecurityStateAsync(CancellationToken cancellationToken);
+
+    Task<bool> LockWorkspaceAsync(CancellationToken cancellationToken);
 }
 
 public interface IOfflineSyncUiService
@@ -233,6 +302,20 @@ public interface IOfflineSyncUiService
     Task<OfflineBannerState> RequestReauthenticateAsync(CancellationToken cancellationToken);
 
     Task<OfflineCopySummary?> HydrateOfflineCopyAsync(CancellationToken cancellationToken);
+
+    Task ClearLocalIdentityStateAsync(CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> BootstrapDurableOfflineAsync(
+        Guid expectedAccountId, string passphrase, IReadOnlyList<string> roles, CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> UnlockOfflineVaultAsync(
+        Guid accountId, IReadOnlyList<string> roles, string passphrase, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<PatientViewModel>> ReadCachedOfflinePatientsAsync(string? query, CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> EnqueueOfflineOperationAsync(SyncOperationEnvelopeInput input, string summaryLabel, CancellationToken cancellationToken);
+
+    Task<UiActionFeedback> SyncAllPendingAsync(CancellationToken cancellationToken);
 
     Task<UiActionFeedback> SubmitSyncOperationAsync(SyncOperationEnvelopeInput input, CancellationToken cancellationToken);
 
