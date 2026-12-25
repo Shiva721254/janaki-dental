@@ -1,17 +1,26 @@
 @page
 @model Janaki.Public.Web.Pages.IndexModel
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>@Model.ClinicName — Kathmandu</title>
-</head>
-<body>
-  <main>
-    <h1>@Model.ClinicName</h1>
-    <p>Public website foundation (isolated from clinical data).</p>
-    <p><a href="/Privacy">How we use your data</a></p>
-  </main>
-</body>
-</html>
+@{
+    ViewData["Title"] = "Home";
+}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Kathmandu · Dental clinic website</p>
+    <h1>Plan your next dental visit.</h1>
+    <p class="lede">Explore the proposed clinic information and try the synthetic appointment request journey. Visits are never automatically booked.</p>
+    <div class="actions">
+      <a asp-page="/Request" class="button">Request a visit</a>
+      <a asp-page="/Treatments" class="secondary">Explore treatments</a>
+    </div>
+  </div>
+  <aside class="info-panel">
+    <h2>Before your visit</h2>
+    <p>Opening hours, location and contact details are awaiting clinic approval.</p>
+    <a asp-page="/Contact">View contact information</a>
+  </aside>
+</section>
+<section class="cards" aria-label="Explore the site">
+  <article><h2>Treatment information</h2><p>Browse illustrative categories and price display examples.</p><a asp-page="/Treatments">Treatments</a></article>
+  <article><h2>Meet the team</h2><p>See how approved dentist profiles will be displayed.</p><a asp-page="/Team">Team</a></article>
+  <article><h2>Appointment requests</h2><p>Choose a preferred date without reserving a clinic chair.</p><a asp-page="/Request">Request a visit</a></article>
+</section>
