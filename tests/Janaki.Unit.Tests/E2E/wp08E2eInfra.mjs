@@ -68,7 +68,9 @@ const PG_MIGRATIONS = [
   ["src/Janaki.Modules.Appointments/Migrations/0003_appointments.sql", "04-appointments.sql"],
   ["src/Janaki.Modules.Access/Migrations/0003_sync_operation_log.sql", "05-sync.sql"],
   ["src/Janaki.Modules.Access/Migrations/0004_offline_recovery_challenge.sql", "06-recovery-challenge.sql"],
-  ["src/Janaki.Modules.Access/Migrations/0005_offline_recovery_enrollment_intent.sql", "07-recovery-intent.sql"]
+  ["src/Janaki.Modules.Access/Migrations/0005_offline_recovery_enrollment_intent.sql", "07-recovery-intent.sql"],
+  ["src/Janaki.Modules.Access/Migrations/0006_offline_recovery_step_up.sql", "08-recovery-step-up.sql"],
+  ["src/Janaki.Modules.Access/Migrations/0007_offline_recovery_candidate_reservation.sql", "09-recovery-reservation.sql"]
 ];
 
 function buildPgDockerArgs(repoRoot, name, port) {
@@ -85,7 +87,7 @@ export async function startPostgres18(repoRoot, port = 55432) {
   execFileSync("docker", buildPgDockerArgs(repoRoot, name, port), { stdio: "pipe" });
   for (let i = 0; i < 40; i++) {
     try {
-      execFileSync("docker", ["exec", name, "psql", "-U", "janaki_clinic_app", "-d", "janaki_clinic_dev", "-c", "SELECT 1 FROM patients.patient LIMIT 0"], { stdio: "pipe" });
+      execFileSync("docker", ["exec", name, "psql", "-U", "janaki_clinic_app", "-d", "janaki_clinic_dev", "-c", "SELECT 1 FROM patients.patient LIMIT 0; SELECT 1 FROM access.offline_recovery_candidate_reservation LIMIT 0;"], { stdio: "pipe" });
       return { name, connStr: `Host=127.0.0.1;Port=${port};Database=janaki_clinic_dev;Username=janaki_clinic_app;Password=synthetic-dev-clinic-app` };
     } catch { await sleep(500); }
   }
