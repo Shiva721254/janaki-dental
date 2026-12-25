@@ -10,7 +10,7 @@
 - **Reviewer Name / Role / Date:** `____________________________`
 
 1. **`V16` (Two-Source Role Confirmation):** Confirm the exact operational permissions for each of the 5 clinic roles (`Receptionist`, `Dentist`, `Dental Assistant`, `Administrator`, `Owner`) across Patients, Appointments, Clinical Records, and Billing. Explicitly note any restricted/denied actions.
-2. **`V18` (Connectivity & Shared-Device Field Data):** Record typical Kathmandu clinic internet outage duration/frequency, whether front-desk PCs are shared across shifts, and whether the default 24-hour offline unlock cap (configurable `[12h, 7d]`) fits clinic operations.
+2. **`V18` (Connectivity & Shared-Device Field Data):** Record typical Kathmandu clinic internet outage duration/frequency, whether front-desk PCs are shared across shifts, and whether the default 24-hour offline unlock cap (configurable `[12h, 7d]`) fits clinic operations. Use the [V18 field evidence capture form](JDC-V18-FIELD-EVIDENCE-FORM.md) for the actual two-source connectivity, outage and device evidence before review.
 3. **`OFF-02` & `OFF-05` (Clinic PC Field Checks):** Confirm which real clinic workstation(s) (Chrome & Edge) will run (a) installed-PWA `navigator.storage.persist()` verification (`OFF-02`) and (b) full OS reboot outbox durability verification (`OFF-05`).
 4. **`WEB-01` (Public Website Content):** Provide verified clinic display name, phone, email, address/landmark, map link, weekly opening hours, callback policy, public treatment categories, and written consent for any photos.
 5. **Phase Authorization Gates (`D08`, `B10`):** Confirm that no P04 or P05 application code begins until specialist questionnaires (Parts B–D) and prerequisite phase acceptances are formally closed.
