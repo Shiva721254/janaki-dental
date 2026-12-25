@@ -114,12 +114,14 @@ jobs:
           echo "PASS: anonymous requests denied across all preview routes and health"
           for route in / /Treatments /Team /Contact /Request /Privacy; do
             status=$(curl "${tls[@]}" "${auth[@]}" --dump-header "$work/headers" --output "$work/body" --write-out '%{http_code}' "$base$route")
-            test "$status" = 200
-            grep -iEq '^x-robots-tag:[[:space:]]*noindex, nofollow' "$work/headers"
-            grep -iEq '^cache-control:[[:space:]]*no-store' "$work/headers"
-            grep -Fq 'Synthetic preview only.' "$work/body"
+            echo "Checking $route: HTTP $status"
+            test "$status" = 200 || { echo "FAIL: expected HTTP 200 on $route"; exit 1; }
+            grep -iE '^(x-robots-tag|cache-control):' "$work/headers"
+            grep -iEq '^x-robots-tag:[[:space:]]*noindex, nofollow' "$work/headers" || { echo "FAIL: robots header on $route"; exit 1; }
+            grep -iEq '^cache-control:.*[[:space:],]no-store([,[:space:]]|$)' "$work/headers" || { echo "FAIL: no-store directive on $route"; exit 1; }
+            grep -Fq 'Synthetic preview only.' "$work/body" || { echo "FAIL: synthetic notice on $route"; exit 1; }
             if [[ "$route" == /Request ]]; then
-              grep -Fq 'Request submission is disabled' "$work/body"
+              grep -Fq 'Request submission is disabled' "$work/body" || { echo "FAIL: intake disabled message"; exit 1; }
             fi
           done
           echo "PASS: six authenticated TLS routes, preview headers and disabled intake"
