@@ -499,3 +499,32 @@ export async function inspectDurableCoreReceiptReview(fixture) {
   coordinator.dispose();
   return { transitions, isolation };
 }
+
+async function seedPassiveScope(db, coord, nowUtcMs, accountId) {
+  const session = await store.provisionPartition(db, window, reviewOptions(nowUtcMs, coord, accountId));
+  const operationId = crypto.randomUUID();
+  const enqueued = await store.enqueueEncryptedOutbox(db, window, session, { operationId, createdUtcMs: nowUtcMs, nowUtcMs, expectedRowVersion: "1", payload: { synthetic: true } });
+  if (!enqueued.ok) throw new Error(enqueued.reason);
+  return { session, operationId };
+}
+
+async function probePassiveReads(db, seeded, baseUtc) {
+  const { session, operationId } = seeded;
+  const nowUtcMs = baseUtc + 9 * 60000;
+  const listed = await store.listOutboxEntries(db, window, session, { nowUtcMs, touchActivity: false });
+  const decrypted = await store.decryptOutboxEntry(db, window, session, { operationId, nowUtcMs, touchActivity: false });
+  const checked = await store.inspectOfflineSession(db, window, session, { nowUtcMs });
+  const status = await store.inspectOfflineOutboxStatus(db, window, session, { nowUtcMs });
+  return { listCount: listed.entries.length, decrypted: decrypted.ok, checked: checked.ok, pendingCount: status.pendingCount, activityUnchanged: session.lastActivityUtcMs === baseUtc };
+}
+
+export async function inspectPassiveStatusReview(baseUtc) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const coord = lock.createCrossTabLockCoordinator(window, "passive-status-review", () => {});
+  await seedPassiveScope(db, coord, baseUtc, "other-synthetic-passive-account");
+  const seeded = await seedPassiveScope(db, coord, baseUtc, "current-synthetic-passive-account");
+  const reads = await probePassiveReads(db, seeded, baseUtc);
+  const expired = await store.inspectOfflineOutboxStatus(db, window, seeded.session, { nowUtcMs: baseUtc + 10 * 60000 });
+  coord.dispose();
+  return { ...reads, expiryReason: expired.reason, unlockedAfterExpiry: seeded.session.isUnlocked, keyCleared: seeded.session.dek === null };
+}

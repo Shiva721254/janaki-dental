@@ -358,22 +358,23 @@ function lockSessionAndReturn(session, reason, broadcastGlobal = false) {
   return reason;
 }
 
-async function assertSessionActive(db, session, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS) {
+async function assertSessionActive(db, session, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS, touchActivity = true) {
   if (!session || !session.isUnlocked || !session.dek) return "session_locked";
   assertValidLockCoordinator(session.lockCoordinator);
   if (session.lockEpoch !== session.lockCoordinator.getObservedEpoch() || session.lockGeneration !== session.lockCoordinator.getObservedGeneration()) return lockSessionAndReturn(session, "session_locked");
   if (!session.lockCoordinator.verifyEpoch(session.accountId)) return lockSessionAndReturn(session, "session_locked");
   if (nowUtcMs - session.lastActivityUtcMs >= IDLE_TIMEOUT_MS) return lockSessionAndReturn(session, "inactivity_timeout", true);
-  return await verifyPartitionAndAdvanceClock(db, session, nowUtcMs, unlockWindowMs);
+  return await verifyPartitionAndAdvanceClock(db, session, nowUtcMs, unlockWindowMs, touchActivity);
 }
 
-async function verifyPartitionAndAdvanceClock(db, session, nowUtcMs, unlockWindowMs) {
+async function verifyPartitionAndAdvanceClock(db, session, nowUtcMs, unlockWindowMs, touchActivity) {
   const { record, anchor } = await readPartitionAndAnchor(db, `${session.accountId}:${session.partition}`);
   if (record && record.deviceId !== session.deviceId) return lockSessionAndReturn(session, "corrupt_auth_metadata");
   const policyErr = record ? evaluatePartitionPolicy(record, anchor, nowUtcMs, validateUnlockWindowMs(unlockWindowMs)) : "storage_evicted_or_missing";
   if (policyErr) return lockSessionAndReturn(session, policyErr);
   await persistPartitionAndClock(db, record, nowUtcMs);
-  session.lastActivityUtcMs = nowUtcMs;
+  if (!session.isUnlocked || !session.dek) return "session_locked";
+  if (touchActivity) session.lastActivityUtcMs = Math.max(session.lastActivityUtcMs, nowUtcMs);
   return null;
 }
 
@@ -465,14 +466,15 @@ async function addOutboxInTx(tx, record, nowUtcMs) {
   return { ok: true, record };
 }
 
-export async function decryptOutboxEntry(db, env, session, { operationId, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
+export async function decryptOutboxEntry(db, env, session, { operationId, nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS, touchActivity = true }) {
   return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
-    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs);
+    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs, touchActivity);
     if (err) return { ok: false, reason: err };
     const rec = await runIdbTx(db, ["sealed_outbox"], "readonly", (tx) => readOne(tx, "sealed_outbox", operationId));
     if (!rec || rec.authorAccountId !== session.accountId || rec.deviceId !== session.deviceId || rec.partition !== session.partition) return { ok: false, reason: "outbox_entry_not_accessible" };
     const aad = `outbox|${rec.operationId}|${rec.authorAccountId}|${rec.deviceId}|${rec.partition}|v${rec.expectedRowVersion}|t${rec.createdUtcMs}`;
     const dec = await tryDecryptRecord(env.crypto.subtle, session.dek, rec, aad);
+    if (!session.isUnlocked || !session.dek) return { ok: false, reason: "session_locked" };
     return dec.ok ? { ok: true, status: rec.status, deviceId: rec.deviceId, expectedRowVersion: rec.expectedRowVersion, payload: dec.payload } : dec;
   });
 }
@@ -530,11 +532,12 @@ function outboxMetadata(entry) {
   return { operationId, authorAccountId, deviceId, expectedRowVersion: String(expectedRowVersion), createdUtcMs, status, syncReceiptId: syncReceiptId ?? null, serverRowVersion: serverRowVersion ?? null, conflictReviewed: conflictReviewed === true };
 }
 
-export async function listOutboxEntries(db, env, session, { nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
+export async function listOutboxEntries(db, env, session, { nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS, touchActivity = true }) {
   return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
-    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs);
+    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs, touchActivity);
     if (err) return { ok: false, reason: err, entries: [] };
     const entries = await runIdbTx(db, ["sealed_outbox"], "readonly", (tx) => readAll(tx, "sealed_outbox"));
+    if (!session.isUnlocked || !session.dek) return { ok: false, reason: "session_locked", entries: [] };
     return { ok: true, entries: entries.filter((entry) => ownsOutboxEntry(entry, session)).map(outboxMetadata) };
   });
 }
@@ -584,5 +587,34 @@ export async function markOutboxConflictReviewed(db, env, session, opts) {
     const entry = await readOwnedOutboxEntry(db, session, opts.operationId);
     if (!entry || entry.status !== "conflict" || !entry.syncReceiptId) return { ok: false, reason: "verified_conflict_required" };
     return await replaceUnchangedOutboxEntry(db, entry, { ...entry, conflictReviewed: true });
+  });
+}
+// Passive validation advances only the anti-rollback clock, never the inactivity deadline.
+export async function inspectOfflineSession(db, env, session, { nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs, false);
+    return err ? { ok: false, reason: err } : { ok: true };
+  });
+}
+
+// Counts and expiry information are scoped; the global write block is deliberate and exposes no foreign count.
+function scopedOutboxStatus(entries, session, nowUtcMs) {
+  const owned = entries.filter((entry) => ownsOutboxEntry(entry, session));
+  const pending = owned.filter((entry) => entry.status === "pending");
+  const conflicts = owned.filter((entry) => entry.status === "conflict");
+  const ownedError = checkPendingOutboxTimestamps(owned, nowUtcMs);
+  const globalError = checkPendingOutboxTimestamps(entries, nowUtcMs);
+  return { ok: true, pendingCount: pending.length, conflictCount: conflicts.length,
+    offlineWindowExpired: ownedError?.reason === "offline_window_expired_sync_required",
+    newWritesBlocked: Boolean(globalError), bannerMessage: ownedError?.bannerMessage ?? (globalError ? "Offline writes unavailable until retained operations are resolved." : null) };
+}
+
+export async function inspectOfflineOutboxStatus(db, env, session, { nowUtcMs, unlockWindowMs = DEFAULT_UNLOCK_MS }) {
+  return await runWithWebLock(env.navigator, OFFLINE_MUTEX_NAME, async () => {
+    const err = await assertSessionActive(db, session, nowUtcMs, unlockWindowMs, false);
+    if (err) return { ok: false, reason: err };
+    const entries = await runIdbTx(db, ["sealed_outbox"], "readonly", (tx) => readAll(tx, "sealed_outbox"));
+    if (!session.isUnlocked || !session.dek) return { ok: false, reason: "session_locked" };
+    return scopedOutboxStatus(entries, session, nowUtcMs);
   });
 }
