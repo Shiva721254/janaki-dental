@@ -1,12 +1,12 @@
 # JDC-P06-STG-001 — STRATO restricted synthetic staging preparation
 
 Date: 2026-12-25 | Status: PROPOSED / NOT DEPLOYED
-Target: janaki-dev.sannasoft.com (temporary hostname; ownership/DNS not verified).
+Target: janaki-dev.sannasoft.com (temporary hostname; SannaSoft domain verified in STRATO PowerWeb, subdomain not listed; no DNS modifications).
 Baseline: develop @ cbf147328399a53bbac5b7fdd1383d981ea0cada (PR #11 merge); push CI 51841198293 reported completed/success.
-Owner selected STRATO and approved the seven-step preparation sequence. This does not constitute a release or DNS change approval: step 6 remains a distinct gate. No infrastructure access, purchase, provisioning or credentials requested or performed.
+Owner selected STRATO and approved the seven-step preparation sequence. This does not constitute a release or DNS change approval: step 6 remains a distinct gate. Read-only VPS/STRATO inventory completed with owner approval; no infrastructure changes, purchase, provisioning, credentials or activation performed.
 
 ## 1. Scope and source reconciliation
-P06 WP01–WP07 standalone synthetic slice is already merged conditionally. WP02/06 partial; WP08/R9 held. PR #11 adds rendered preview regression coverage. Keep the existing application and CI untouched. Production-like runtime below is a restricted *preview*, not a production release. The code at src/Janaki.Public.Web/Infrastructure/PublicPersistence.cs allows fixture persistence only in Development/Testing and only with a local approved connection; all other environments use the unavailable repository. Do not bypass these guards. In Staging the request form is disabled; the website can be navigated, but no requests are stored. No clinic API, bridge, database or credentials are needed or permitted for this initial preview.
+P06 WP01–WP07 standalone synthetic slice is already merged conditionally. WP02/06 partial; WP08/R9 held. PR #11 adds rendered preview regression coverage. Keep the existing application and existing CI gates untouched; isolated rehearsal is a separate additive CI workflow. Production-like runtime below is a restricted *preview*, not a production release. The code at src/Janaki.Public.Web/Infrastructure/PublicPersistence.cs allows fixture persistence only in Development/Testing and only with a local approved connection; all other environments use the unavailable repository. Do not bypass these guards. In Staging the request form is disabled; the website can be navigated, but no requests are stored. No clinic API, bridge, database or credentials are needed or permitted for this initial preview.
 
 ## 2. Domain-independent configuration
 - Use Staging as the ASP.NET Core environment. Keep the hostname in the separately managed reverse proxy/DNS configuration; no hardcoded application hostname.
@@ -14,11 +14,11 @@ P06 WP01–WP07 standalone synthetic slice is already merged conditionally. WP02
 - No PublicSynthetic connection string, ConnectionStrings variables, provider keys, external services, clinical data or intake. No real clinic factual content pending WEB-01.
 - Future domain migration changes only authorized DNS/proxy/certificate and associated environment-specific values; reverify all links, assets, access control, TLS and redirect behavior. Production content/SEO/intake is separate approval.
 
-## 3. Proposed Docker Compose configuration (review sample only)
-Existing deploy/docker-compose.yml is explicitly local/CI-only, contains both clinic and public services and synthetic credentials; do NOT transfer it to STRATO. Use a dedicated standalone project with a reviewed immutable public artifact built from the approved exact revision. CI currently builds for verification only, not publication; artifact provenance, transfer route and deployment approval remain pending.
+## 3. Revised staging design (review only)
+The existing deploy/docker-compose.yml is local/CI-only; do not transfer it to STRATO. The existing Caddy is containerized, so the earlier host-loopback proposal is superseded. Proposed live arrangement: a dedicated internal Docker network containing only the existing proxy and Janaki public preview. The application must have no host port, no DB, no clinic services, no deployment credentials and no persistent volumes. The existing Caddy's other connections remain unchanged. Review the existing Caddy configuration and management workflow, network names and rollback path before any modification; do not use an ad-hoc live container command to attach the network.
 
 ```yaml
-# candidate only — not installed or tested
+# candidate only — dedicated network must be explicitly approved and provisioned
 name: janaki-public-preview
 services:
   public-web:
@@ -26,25 +26,33 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Staging
       ASPNETCORE_URLS: http://+:8081
-    ports:
-      - "127.0.0.1:${JANAKI_PREVIEW_PORT:?Allocate unused loopback port}:8081"
+    networks:
+      preview:
+        aliases:
+          - janaki-public-preview
     restart: unless-stopped
+    mem_limit: 512m
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+networks:
+  preview:
+    external: true
+    name: ${JANAKI_PREVIEW_NETWORK:?Supply approved dedicated internal network}
 ```
 
-This draft assumes a host-based reverse proxy; if STRATO has a containerized proxy, revise network binding design before deployment instead of exposing an app port publicly. Require a verified digest or equivalent immutable image evidence, not a floating tag. Confirm actual runtime permissions, restart behavior, memory limits, log retention and port availability in the isolated rehearsal. Existing Dockerfile uses non-root APP_UID. No database or persistent volume. Ephemeral data protection keys intentionally remain unchanged; no real form processing or persistent sessions. No automated deploy workflow.
+512 MiB is a provisional preview limit, not a validated production capacity. No public backend port. The Caddy route must enforce reviewer authentication before proxying to the isolated alias and use trusted publicly valid TLS on the final temporary hostname. Keep all secrets/hashes outside Git and existing provider configuration changes behind the owner gate. Preserve immutable image identity; CI image is only for verification and not a published deployment artifact.
 
-## 4. STRATO and TLS preparation (no provider modifications)
-Required read-only inventory after separate authorization/access: which existing VPS; OS and supported Docker/Compose; proxy type and version; active vhosts/ports, free CPU/RAM/storage; DNS control of sannasoft.com, certificate management; existing backups and change/rollback process. Do not expose credentials or unrelated tenant configurations.
-- Allocate a dedicated isolated service and loopback port with no collision. Keep all existing vhosts and services unchanged.
-- Create a dedicated vhost for janaki-dev.sannasoft.com, route only to the preview service, enforce HTTPS and authenticated access before forwarding any request; no anonymous preview, no public direct backend address.
-- Keep access credentials outside source, preferably via existing approved access-control mechanism; no plaintext credential in logs, tickets or CI.
-- Preserve noindex headers and synthetic-only notices. Restrict access to approved reviewers and do not use noindex as access control.
-- Select DNS record type and certificate process only after inventory. Do not change apex/www, mail records or other domains.
-- Record intended and previous DNS values, backup proxy configuration, confirm rollback and verify existing services before/after any future change.
+Separate isolated CI rehearsal: a disposable Caddy and public image built from the exact candidate; internal Docker network, proxy bound only to runner loopback, synthetic one-use reviewer access, internal TLS with explicitly trusted test CA, no provider/remote access; check authentication, six routes, noindex/no-store, disabled request intake, no direct app port, memory limit and disposable cleanup. Caddy tag is a rehearsal dependency, not an accepted live artifact; record resolved image digest. Existing build/security gates remain untouched. Rehearsal success must be evidenced before any live approval.
+
+## 4. STRATO inventory and TLS preparation (2026-12-25)
+Verified via STRATO account and already-authenticated provider remote console (read-only):
+- VPS Linux M, Ubuntu 26.04, running; 2 cores, 4 GB assigned RAM, 120 GB assigned disk. Snapshot: 3852 MiB usable, 1482 MiB used, 2369 MiB available, no swap; root filesystem 116 GiB, 17 GiB used, 100 GiB available, 14% used. Load 0.60/0.30/0.21, uptime 12 days. These are point-in-time values, not capacity/load acceptance.
+- Docker and Compose present. Eleven running containers include main website, assist, rescue, bookkeeping app/database, DevOps Manager services, and containerized Caddy. Caddy already serves the host HTTP/HTTPS ingress. Preserve all services. Do not copy their credentials, configuration or data into this repository.
+- STRATO PowerWeb domain list confirms sannasoft.com; SSL not active in that package, no Janaki subdomain listed. This is not a public TLS/DNS test. Use a separately approved subdomain-only DNS change; leave apex, www, mail and unrelated records untouched. Actual hostname/TLS and DNS behavior require verification after a separate approval.
+- VPS looks plausible for restricted DB-free preview only; no recommendation for clinical production on this shared host. Recheck resources and actual preview load before activation. Exact proxy config/change mechanism, collision checks, immutable artifact transfer, approved reviewer credentials, current DNS values, backup and rollback remain open.
+- No changes were made to provider, server, DNS or existing containers during inspection.
 
 ## 5. Verification matrix
 | Check | Evidence now | Required before activation |
