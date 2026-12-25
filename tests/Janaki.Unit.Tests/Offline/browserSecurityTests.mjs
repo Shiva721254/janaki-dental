@@ -560,6 +560,28 @@ test("Cold-start offline reload fails closed while locked and restores scoped en
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function verifyColdStartNegativeRoleAndExpiryReview(cdp, sessionId) {
+  const expression = "import('/harness/browserHarnessScenarios.mjs').then(m => m.inspectColdStartNegativeRoleAndExpiryReview())";
+  const result = await cdp.evalAsync(sessionId, expression);
+  console.log("Cold-start negative role/expiry review:", JSON.stringify(result));
+  assert.deepEqual(result.emptyRole, { ok: false, reason: "invalid_offline_roles", roles: [], unlocked: false, lockState: "locked" });
+  assert.deepEqual(result.unknownRole, { ok: false, reason: "invalid_offline_roles", roles: [], unlocked: false, lockState: "locked" });
+  assert.deepEqual(result.expired, { ok: false, reason: "offline_window_expired", roles: [], unlocked: false, lockState: "locked" });
+  assert.deepEqual(result.dentist, { ok: true, reason: "ok", roles: ["Dentist"], unlocked: true, lockState: "unlocked" });
+}
+
+test("Cold-start offline unlock rejects empty/unknown roles and expired window while preserving verified Dentist role", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyColdStartNegativeRoleAndExpiryReview(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
 async function verifyAdapterCacheIdentityReview(cdp, sessionId) {
   const result = await evalScenario(cdp, sessionId, "inspectAdapterCacheIdentityReview");
   console.log("WP08 adapter cache identity review:", JSON.stringify(result));

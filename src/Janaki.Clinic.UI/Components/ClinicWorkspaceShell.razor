@@ -86,16 +86,27 @@
         if (seq != _refreshSeq) return;
         _bannerState = _session.IsAuthenticated ? banner : banner with { IsLocked = true };
         if (_session.IsAuthenticated && !_session.CanReadPatients && _activeTab == "patients") _activeTab = "catalogue";
-        if (banner.IsOnline && _session.IsAuthenticated) _deviceId = (await OfflineSyncService.HydrateOfflineCopyAsync(CancellationToken.None))?.DeviceId ?? _deviceId;
+        if (banner.IsOnline && _session.IsAuthenticated) await HydrateFencedDeviceAsync(seq);
+    }
+
+    private async Task HydrateFencedDeviceAsync(long seq)
+    {
+        var copy = await OfflineSyncService.HydrateOfflineCopyAsync(CancellationToken.None);
+        if (seq != _refreshSeq) return;
+        _deviceId = copy is not null && copy.AccountId == _session.AccountId ? copy.DeviceId : null;
     }
 
     private async Task ReconcileOnlineSessionAsync(long seq)
     {
         var next = await AuthService.GetCurrentSessionAsync(CancellationToken.None);
         if (seq != _refreshSeq) return;
-        if (!next.IsAuthenticated || IdentityChanged(_session, next)) await OfflineSyncService.ClearLocalIdentityStateAsync(CancellationToken.None);
+        if (!next.IsAuthenticated || IdentityChanged(_session, next))
+        {
+            _deviceId = null;
+            await OfflineSyncService.ClearLocalIdentityStateAsync(CancellationToken.None);
+        }
+        if (seq != _refreshSeq) return;
         _session = next;
-        if (!_session.IsAuthenticated) _deviceId = null;
     }
 
     private static bool IdentityChanged(ClinicSessionViewModel prev, ClinicSessionViewModel next) =>

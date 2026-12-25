@@ -149,6 +149,7 @@ function validateVerifiedOfflineCopy(payload, session, nowUtcMs) {
 async function failColdUnlock(session, reason) {
   session?.clear();
   clearLocalSession(false);
+  if (state.coordinator) await state.coordinator.lockNow();
   return { ok: false, reason, accountId: null, deviceId: null, roles: [] };
 }
 

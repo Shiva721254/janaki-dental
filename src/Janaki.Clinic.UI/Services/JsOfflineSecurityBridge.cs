@@ -111,10 +111,18 @@ public sealed class JsOfflineWorkspaceStore(IJSRuntime jsRuntime) : IClinicOffli
         var mod = await GetModuleAsync(cancellationToken);
         var opts = new JsColdUnlockArgs(accountId.ToString("D"), passphrase, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         var res = await mod.InvokeAsync<JsColdUnlockResult>("unlockColdStartOfflineWorkspace", cancellationToken, opts);
-        if (res is null || !res.Ok || !Guid.TryParse(res.AccountId, out var id) || string.IsNullOrWhiteSpace(res.DeviceId) || res.Roles is null || res.Roles.Length == 0)
+        if (!IsValidColdUnlock(res, accountId, out var id))
             return new(false, $"Offline unlock failed ({res?.Reason ?? "unverified_offline_identity"}).", null);
-        var session = new ClinicSessionViewModel(true, id, $"offline:{id:D}"[..16], res.Roles, [], res.DeviceId, IsOfflineLocalSession: true);
+        var session = new ClinicSessionViewModel(true, id, $"offline:{id:D}"[..16], res!.Roles!, [], res.DeviceId, IsOfflineLocalSession: true);
         return new(true, "Offline local vault unlocked from verified encrypted copy.", session);
+    }
+
+    private static bool IsValidColdUnlock(JsColdUnlockResult? res, Guid expectedAccountId, out Guid parsedId)
+    {
+        parsedId = Guid.Empty;
+        if (res is null || !res.Ok || !Guid.TryParse(res.AccountId, out parsedId) || parsedId != expectedAccountId) return false;
+        if (string.IsNullOrWhiteSpace(res.DeviceId) || res.Roles is null || res.Roles.Length == 0) return false;
+        return res.Roles.All(r => r is "Receptionist" or "Dentist" or "DentalAssistant" or "Administrator" or "Owner");
     }
 
     public async Task<CachedOfflineCopyResult> ReadCachedOfflineCopyAsync(CancellationToken cancellationToken)

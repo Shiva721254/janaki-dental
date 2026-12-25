@@ -579,6 +579,25 @@ export async function inspectColdStartOfflineReloadReview() {
   const restored = await adapter.readCachedOfflineCopy(now + 2000);
   return { bootOk: boot.ok, lockedReason: lockedRead.reason, unlockOk: unlocked.ok, restoredAccount: restored.payload?.account_id, restoredCount: restored.payload?.patients?.length ?? 0 };
 }
+
+async function tryColdCase(adapter, accountId, roles, expOffsetMs, now) {
+  const copy = { account_id: accountId, device_id: "cold-neg-dev", roles, last_online_auth_utc: new Date(now).toISOString(), unlock_expires_utc: new Date(now + expOffsetMs).toISOString(), patients: [] };
+  await adapter.bootstrapOfflinePartition({ accountId, deviceId: "cold-neg-dev", roles: ["Receptionist"], passphrase: "ColdNegPin#2026!", serverLastOnlineAuthUtcMs: now, nowUtcMs: now, offlineCopyPayload: copy });
+  await adapter.lockWorkspaceNow();
+  const res = await adapter.unlockColdStartOfflineWorkspace({ accountId, passphrase: "ColdNegPin#2026!", nowUtcMs: now + 1000 });
+  const state = await adapter.getWorkspaceSecurityState(now + 1000);
+  return { ok: res.ok, reason: res.reason, roles: res.roles, unlocked: state.hasUnlockedSession, lockState: localStorage.getItem("janaki.lock.state") };
+}
+
+export async function inspectColdStartNegativeRoleAndExpiryReview() {
+  const adapter = await import("/js/clinicOfflineWorkspaceAdapter.js");
+  const now = Date.now();
+  const emptyRole = await tryColdCase(adapter, "cold-empty-role", [], 3600000, now);
+  const unknownRole = await tryColdCase(adapter, "cold-bad-role", ["SuperAdmin"], 3600000, now);
+  const expired = await tryColdCase(adapter, "cold-expired", ["Dentist"], 500, now);
+  const dentist = await tryColdCase(adapter, "cold-dentist", ["Dentist"], 3600000, now);
+  return { emptyRole, unknownRole, expired, dentist };
+}
 async function probeCacheWrite(adapter, payload, nowUtcMs) {
   const write = await adapter.updateEncryptedOfflineCache(payload, nowUtcMs);
   const read = await adapter.readCachedOfflineCopy(nowUtcMs);

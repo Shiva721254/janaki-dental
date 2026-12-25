@@ -267,9 +267,22 @@ public sealed class ClinicUiApiAdapterTests
         return new ApiOfflineSyncUiService(BuildClient(handler), null, () => FixedNow);
     }
 
+    [Fact]
+    public async Task R06UnauthorizedBannerLocksDurableVaultAndClearsCachedIdentity()
+    {
+        var allow = true;
+        var store = new SpyOfflineWorkspaceStore();
+        var svc = new ApiOfflineSyncUiService(BuildClient(new StubHttpHandler(req => RouteOfflineCopyToggle(req, allow))), null, () => FixedNow, null, store);
+        Assert.NotNull(await svc.HydrateOfflineCopyAsync(CancellationToken.None));
+        allow = false;
+        var banner = await svc.GetBannerStateAsync(CancellationToken.None);
+        Assert.True(banner.IsLocked && store.LockCalls >= 1);
+    }
+
     private sealed class SpyOfflineWorkspaceStore : IClinicOfflineWorkspaceStore
     {
         public int BootstrapCalls { get; private set; }
+        public int LockCalls { get; private set; }
         public Task InitializeCrossTabLockAsync(Func<Task> onExternalLockAsync, CancellationToken ct) => Task.CompletedTask;
         public Task<UiActionFeedback> BootstrapOfflinePartitionAsync(Guid accountId, string deviceId, IReadOnlyList<string> roles, string passphrase, DateTimeOffset authUtc, object? copy, CancellationToken ct)
         {
@@ -286,7 +299,11 @@ public sealed class ClinicUiApiAdapterTests
         public Task<ReceiptVerificationResult> ApplyVerifiedReceiptAsync(Guid opId, SignedReceiptEnvelopeViewModel env, IReadOnlyList<SyncReceiptKeyViewModel> keys, DateTimeOffset nowUtc, CancellationToken ct) => Task.FromResult(new ReceiptVerificationResult(false, null, null, null, "locked"));
         public Task<bool> MarkConflictReviewedAsync(Guid opId, CancellationToken ct) => Task.FromResult(false);
         public Task<OfflineWorkspaceSecurityState> GetSecurityStateAsync(CancellationToken ct) => Task.FromResult(new OfflineWorkspaceSecurityState(false, 0, 0, false, false, null));
-        public Task<bool> LockWorkspaceAsync(CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> LockWorkspaceAsync(CancellationToken ct)
+        {
+            LockCalls++;
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
