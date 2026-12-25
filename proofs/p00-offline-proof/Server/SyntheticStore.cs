@@ -41,27 +41,17 @@ public sealed class SyntheticStore
 
     public object GetOfflineCopy(StaffUser user)
     {
-        lock (_gate)
-        {
-            var receptionPart = new
-            {
-                patients = _patients,
-                appointments = _appointments,
-                bills = _bills.Values.ToList()
-            };
-            var clinicalPart = user.AllowedParts.Contains("clinical")
-                ? new { notes = _notes }
-                : null;
-            return new
-            {
-                generatedUtc = DateTimeOffset.UtcNow,
-                timezone = "Asia/Kathmandu",
-                allowedParts = user.AllowedParts,
-                reception = receptionPart,
-                clinical = clinicalPart
-            };
-        }
+        lock (_gate) return BuildOfflineCopyPayload(user);
     }
+
+    private object BuildOfflineCopyPayload(StaffUser user) => new
+    {
+        generatedUtc = DateTimeOffset.UtcNow,
+        timezone = "Asia/Kathmandu",
+        allowedParts = user.AllowedParts,
+        reception = new { patients = _patients, appointments = _appointments, bills = _bills.Values.ToList() },
+        clinical = user.AllowedParts.Contains("clinical") ? new { notes = _notes } : null
+    };
 
     public OperationReceipt PutAppointment(Guid appointmentId, AppointmentWriteRequest req, StaffUser sender)
     {
@@ -69,20 +59,17 @@ public sealed class SyntheticStore
         {
             var hash = HashPayload(appointmentId, req);
             if (TryGetIdempotent(req.OperationId, hash, out var existing)) return existing;
-
             var clash = FindChairOverlap(appointmentId, req.ChairNumber, req.StartUtc, req.EndUtc);
-            if (clash is not null)
-                return RecordConflict(req.OperationId, appointmentId, clash);
-
-            var appt = new SyntheticAppointment(
-                appointmentId, req.PatientId, req.PatientName, req.ChairNumber,
-                req.DentistName, req.StartUtc, req.EndUtc, req.TreatmentSummary,
-                "confirmed", req.ExpectedVersion + 1);
-            _appointments.Add(appt);
+            if (clash is not null) return RecordConflict(req.OperationId, appointmentId, clash);
+            _appointments.Add(CreateAppointment(appointmentId, req));
             RecordAudit("APPOINTMENT_PUT", req.OfflineAuthor, sender.Username, appointmentId.ToString());
             return SaveReceipt(req.OperationId, hash, "accepted", appointmentId.ToString(), null, null);
         }
     }
+
+    private static SyntheticAppointment CreateAppointment(Guid id, AppointmentWriteRequest req) =>
+        new(id, req.PatientId, req.PatientName, req.ChairNumber, req.DentistName,
+            req.StartUtc, req.EndUtc, req.TreatmentSummary, "confirmed", req.ExpectedVersion + 1);
 
     public OperationReceipt PutClinicalNote(Guid noteId, ClinicalNoteWriteRequest req, StaffUser sender)
     {
@@ -168,7 +155,7 @@ public sealed class SyntheticStore
             a.StartUtc < end &&
             start < a.EndUtc);
 
-    private OperationReceipt RecordConflict(Guid opId, Guid apptId, SyntheticAppointment clash) =>
+    private static OperationReceipt RecordConflict(Guid opId, Guid apptId, SyntheticAppointment clash) =>
         new(opId, "conflict", apptId.ToString(), null, null, clash, false);
 
     private bool TryGetIdempotent(Guid opId, string payloadHash, out OperationReceipt receipt)
@@ -212,38 +199,46 @@ public sealed class SyntheticStore
     private void SeedSevenDaySyntheticData()
     {
         var baseDay = new DateTimeOffset(2026, 12, 23, 3, 15, 0, TimeSpan.Zero); // 09:00 Asia/Kathmandu
+        SeedPatients();
+        for (var day = 0; day < 7; day++) SeedDayAppointments(baseDay.AddDays(day), day);
+        SeedClinicalNotes(baseDay);
+        SeedInitialBill();
+    }
+
+    private void SeedPatients()
+    {
         for (var i = 1; i <= 200; i++)
         {
             var pid = Guid.Parse($"00000000-0000-0000-0000-{i:D12}");
             _patients.Add(new SyntheticPatient(pid, $"Test Patient {i:D3}", $"980000{i:D4}"));
         }
+    }
 
-        for (var day = 0; day < 7; day++)
+    private void SeedDayAppointments(DateTimeOffset dayStart, int day)
+    {
+        for (var slot = 0; slot < 30; slot++)
         {
-            for (var slot = 0; slot < 30; slot++)
-            {
-                var idx = (day * 30 + slot) % 200;
-                var patient = _patients[idx];
-                var chair = (slot % 3) + 1;
-                var start = baseDay.AddDays(day).AddMinutes((slot / 3) * 30);
-                _appointments.Add(new SyntheticAppointment(
-                    Guid.NewGuid(), patient.PatientId, patient.Name, chair,
-                    chair == 1 ? "Dr. Synthetic A" : "Dr. Synthetic B",
-                    start, start.AddMinutes(30), "Root canal, visit 1 of 3", "confirmed", 1));
-            }
+            var patient = _patients[(day * 30 + slot) % 200];
+            var chair = (slot % 3) + 1;
+            var start = dayStart.AddMinutes((slot / 3) * 30);
+            _appointments.Add(new SyntheticAppointment(Guid.NewGuid(), patient.PatientId, patient.Name, chair,
+                chair == 1 ? "Dr. Synthetic A" : "Dr. Synthetic B", start, start.AddMinutes(30), "Root canal, visit 1 of 3", "confirmed", 1));
         }
+    }
 
+    private void SeedClinicalNotes(DateTimeOffset baseDay)
+    {
         for (var i = 0; i < 40; i++)
         {
             var p = _patients[i];
-            _notes.Add(new SyntheticClinicalNote(
-                Guid.NewGuid(), p.PatientId, "dentist1",
-                i % 3 == 0 ? "Penicillin" : "Not asked",
-                "Synthetic caries tooth 36",
-                $"CONFIDENTIAL-CLINICAL-NOTE-SYNTHETIC-{i + 1:D3}",
-                baseDay.AddHours(-i)));
+            _notes.Add(new SyntheticClinicalNote(Guid.NewGuid(), p.PatientId, "dentist1",
+                i % 3 == 0 ? "Penicillin" : "Not asked", "Synthetic caries tooth 36",
+                $"CONFIDENTIAL-CLINICAL-NOTE-SYNTHETIC-{i + 1:D3}", baseDay.AddHours(-i)));
         }
+    }
 
+    private void SeedInitialBill()
+    {
         var testBillId = Guid.Parse("11111111-1111-1111-1111-111111111111");
         _bills[testBillId] = new SyntheticBill(testBillId, "JDC-2026-0999", _patients[0].PatientId, 9000.00m, 0.00m, 9000.00m);
     }
