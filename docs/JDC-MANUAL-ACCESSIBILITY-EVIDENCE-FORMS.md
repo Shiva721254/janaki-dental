@@ -1,14 +1,21 @@
-# JDC-AG-20 — Reproducible Manual Accessibility Evidence Forms
+# JDC-AG-21 — Reproducible Manual Accessibility Evidence Forms
 
 > **STATUS: TEMPLATE ONLY — NOT EXECUTED.**  
 > No manual auditory screen-reader test has been executed yet. Do not mark `P06-AT02` or WCAG 2.2 AA fully passed until Forms A–C below are completed with real observations by a human reviewer.
 
 - **Target Application:** `Janaki.Public.Web` (synthetic preview)
 - **Baseline Reference:** `develop` @ `1fd998ac9f452a8f62bf4dec885b36a3c4606958` (CI `51834317295` PASS)
-- **Local Startup Command (synthetic only, no real data):**
+- **Local Read-Only / Validation Startup Command (synthetic only, no real data):**
   ```powershell
   dotnet run --project src/Janaki.Public.Web/Janaki.Public.Web.csproj -c Release --no-launch-profile --urls http://127.0.0.1:5299
   ```
+- **R01 Prerequisite — Successful Synthetic Form Submission on `/Request`:**
+  - In `Production` mode, `Janaki.Public.Web` fails closed and disables public request persistence by default.
+  - To test a **successful** synthetic `/Request` submission and status-confirmation announcement (Form A.1), start an isolated, disposable local PostgreSQL 18 database with only `src/Janaki.Public.Web/Migrations/001_public_request.sql` and the least-privilege public role applied, and run with the approved local-only `Testing` configuration pointing to that disposable DB. **Never** connect to a clinic database or enter real personal data.
+- **R02 Prerequisite — Private-Only Mobile Screen-Reader Access (No Public Exposure):**
+  - Never expose the synthetic preview over public internet, third-party tunnels (e.g., ngrok/Cloudflare Tunnel), or public DNS.
+  - For **Android TalkBack**, connect a test device over USB and forward loopback privately via `adb reverse tcp:5299 tcp:5299`, then open `http://127.0.0.1:5299` on the device.
+  - For **iOS VoiceOver**, use a local macOS iOS Simulator on loopback or a strictly private isolated LAN test network with firewall rules blocking external ingress, and shut down the preview immediately after testing.
 
 ---
 

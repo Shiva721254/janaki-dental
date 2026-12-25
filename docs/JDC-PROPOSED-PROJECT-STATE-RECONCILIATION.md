@@ -1,6 +1,6 @@
 # Proposed `PROJECT_STATE.md` Reconciliation (Reviewable Separate Change)
 
-> **Purpose:** Separate reviewable documentation proposal (`AG-21`) to avoid merge conflicts with Codex's open PR #9 (`feature/p06-post-merge-state-reconciliation` @ `925abce75946f7578c45f51baadac2475b455197`). Apply or fold into `PROJECT_STATE.md` only after PR #9 disposition and owner approval.
+> **Purpose:** Separate reviewable documentation proposal (**AG-20**) to avoid merge conflicts with Codex's open PR #9 (`feature/p06-post-merge-state-reconciliation` @ `925abce75946f7578c45f51baadac2475b455197`). Apply or fold into `PROJECT_STATE.md` only after PR #9 disposition and owner approval.
 
 ---
 
@@ -15,7 +15,7 @@
   - PR #6 (`fe8fd5c`, CI `51829573709`) → `e813dcb` (Access policy edge-case tests & clinic security invariants).
   - PR #7 (`ed2b2f9`, CI `51830740113`) → `dc9f90f` (Roslyn `SS001`/`SS002` edge-case & synthetic chair fixture tests).
   - PR #8 (`2ecf96d`, CI `51833184611` / `51833180851`) → `1fd998a` (P06 standalone synthetic public website WP01–WP07 conditional acceptance; footer `Privacy` link `49.3 × 44.0` px verified across 5/5 viewports; R02 container smoke retained; superseded PR #5 closed).
-- **P03 Formal Acceptance Status:** Formally accepted at **5/8 (WP01–WP05)**. Unified P03 candidate `a9b4d4eb39fa95f3c83b2c27d2ef64377011417f` (CI `51815445472`) remains conditional technical evidence only; **E06 (`WP06-AT-04`, full `WP06-AT-12`) remains OPEN / HOLD** pending qualified cryptographic review (`73640a0`).
+- **P03 Formal Acceptance Status:** Formally accepted at **5/8 (WP01–WP05)**. Unified P03 candidate `a9b4d4eb39fa95f3c83b2c27d2ef64377011417f` (CI `51815445472`) remains conditional technical evidence only; **E06 (`WP06-AT-04`, full `WP06-AT-12`) remains OPEN / HOLD** pending (1) qualified cryptographic specialist review (`a31a202`/`73640a0`), (2) separate owner implementation authorization, (3) actual synthetic implementation and technical verification (`WP06-AT-04`, full `WP06-AT-12`), and (4) separate formal P03 8/8 acceptance.
 - **Retained Open Gates & Field Obligations:**
   - `V16` (2-source clinic staff role confirmation), `V18` (2-source Kathmandu-to-EU connectivity/shared-device measurements), `OP-02` (written EU provider + PG18 + 2nd immutable EU backup + KMS verification).
   - `OFF-02` (interactive installed-PWA `navigator.storage.persist()` verification in Chrome & Edge on clinic workstations; headless P00 proof got `persist() DENIED`).

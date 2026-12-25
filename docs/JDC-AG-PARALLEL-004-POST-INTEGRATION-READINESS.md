@@ -1,7 +1,7 @@
 # JDC-AG-PARALLEL-004 / 005 — Post-Integration Readiness Pack (Rev 2)
 
 - **Reverified Baseline:** `develop` @ `1fd998ac9f452a8f62bf4dec885b36a3c4606958` (Post-merge CI `51834317295` — **PASS**)
-- **P03 Formal Acceptance Status:** **5/8 (WP01–WP05)** formally accepted; unified P03 candidate `a9b4d4eb39fa95f3c83b2c27d2ef64377011417f` (CI `51815445472`) is conditional technical evidence only; **E06 (`WP06-AT-04`, full `WP06-AT-12`) remains OPEN / HOLD** pending qualified cryptographic review (`73640a0`).
+- **P03 Formal Acceptance Status:** **5/8 (WP01–WP05)** formally accepted; unified P03 candidate `a9b4d4eb39fa95f3c83b2c27d2ef64377011417f` (CI `51815445472`) is conditional technical evidence only; **E06 (`WP06-AT-04`, full `WP06-AT-12`) remains OPEN / HOLD** — requiring (1) qualified cryptographic specialist review of Rev 3 (`a31a202`/`73640a0`), (2) separate explicit owner implementation authorization, (3) actual synthetic E06 implementation and technical verification (`WP06-AT-04` and full `WP06-AT-12` with no shortcuts), and (4) separate formal P03 8/8 acceptance sign-off.
 - **Scope:** Bounded readiness documentation only (`AG-15`–`AG-21`). No application code, migrations, `PROJECT_STATE.md` edits, merges, provider activation, real patient data, clinic bridge, external outreach, or deployment.
 
 ---
@@ -45,7 +45,7 @@ Consolidated from P00 (`docs/P00-ARCHITECTURE-VALIDATION.md`), P03 (`a9b4d4eb`),
 | Gate / ID | Exact Canonical Scope | Required Evidence | Responsible Decision-Maker | Blocks |
 |---|---|---|---|---|
 | **P03 Formal Acceptance (5/8)** | WP01–WP05 formally accepted (5/8); WP06–WP08 formal acceptance pending E06 & field obligations | Closure of E06 (`WP06-AT-04`, full `WP06-AT-12`) + owner acceptance record | Owner + Independent Reviewer | Formal P03 8/8 closure; P04 `D08`; P05 `B10` |
-| **E06 (`WP06-AT-04`, full `WP06-AT-12`)** | Controlled offline key recovery design & release authority (`73640a0` specialist intake) | Written qualified cryptographic review of Rev 3 design + separate owner implementation approval | Qualified Cryptographic Reviewer + Owner | P03 formal 8/8; P04 WP08; P05 WP06 |
+| **E06 (`WP06-AT-04`, full `WP06-AT-12`)** | Controlled offline key recovery design, authorization, implementation, verification & formal acceptance (`a31a202` / `73640a0`) | (1) Written qualified cryptographic review of Rev 3 design, (2) separate explicit owner implementation approval, (3) actual synthetic implementation & technical verification (`WP06-AT-04`, full `WP06-AT-12`), and (4) separate formal acceptance sign-off | Qualified Cryptographic Reviewer + Owner + Independent QA Reviewer | P03 formal 8/8; P04 WP08; P05 WP06 |
 | **V16** | Two-source clinic staff role & record-access confirmation (provisional permissions remain restrictive) | Written confirmation from 2 clinic sources (operations + dentist/owner) | Clinic Operations + Qualified Dentist + Owner | P04 WP01/WP09 (`D01`); P05 WP03/WP07 (`B03`) |
 | **V18** | Real Kathmandu-to-EU connectivity, outage duration & shared-device measurements (2 sources) | Field measurements of clinic network reliability & shared-desk workflow | Clinic Operations + Owner | Production offline tuning; P04 WP08; P05 WP06 |
 | **OP-02** | Written EU provider verification (5 PostgreSQL 18 guarantees + 2nd immutable EU backup provider + KMS) | Written provider SLA, PG18 guarantees, immutable backup & KMS evidence | Owner + Security/Ops Reviewer | Production provisioning (P07) |

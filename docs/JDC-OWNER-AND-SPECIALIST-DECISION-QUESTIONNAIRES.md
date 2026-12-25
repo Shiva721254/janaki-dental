@@ -49,7 +49,7 @@
 
 - **Reviewer Name / Qualification / Date:** `____________________________`
 
-1. **`E06` (`73640a0` Specialist Intake — `WP06-AT-04`, full `WP06-AT-12`):** Review the E06 Rev 3 controlled offline recovery design (`a31a202` / `73640a0`). Confirm whether key-wrapping, step-up authorization, candidate reservation, auditability, and fail-closed boundaries are cryptographically sound, or list mandatory changes before implementation authorization.
+1. **`E06` (`a31a202` / `73640a0` Specialist Intake — `WP06-AT-04`, full `WP06-AT-12`):** Review the E06 Rev 3 controlled offline recovery design. Confirm whether key-wrapping, step-up authorization, candidate reservation, auditability, and fail-closed boundaries are cryptographically sound, or list mandatory changes. *(Note: design sign-off does not authorize implementation or close E06; separate owner implementation authorization, actual synthetic implementation & technical verification of `WP06-AT-04` and full `WP06-AT-12`, and separate formal P03 8/8 acceptance remain mandatory.)*
 2. **`OP-02` (EU Hosting, PG18 & Backup Provider):** Verify written provider guarantees for PostgreSQL 18 hosting, KMS/key-wrapping, and a second independent immutable EU backup provider.
 3. **`B08` (Backup/Restore Targets):** Confirm target RPO/RTO, encrypted backup verification cadence, and restore-drill acceptance criteria.
 4. **`B09` & `D06` (Architecture Boundaries):** Confirm cross-module contract boundaries between P03, P04 Clinical, and P05 Billing, and offline threat-model alignment for P04 WP08 / P05 WP06.
