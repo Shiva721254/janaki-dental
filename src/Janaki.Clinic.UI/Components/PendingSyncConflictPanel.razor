@@ -5,7 +5,12 @@
   <h2 id="sync-heading">Pending Synchronization &amp; Conflict Resolution</h2>
   <div style="margin-bottom: 0.75rem;">
     <button type="button" class="btn" @onclick="SyncPendingAsync">Sync Pending Now</button>
-    <button type="button" class="btn btn-secondary" @onclick="LoadAsync">Refresh</button>
+    <button type="button" class="btn btn-secondary" @onclick="RefreshAsync">Refresh</button>
+  </div>
+  <div class="field" style="margin-bottom: 0.75rem;">
+    <label for="vault-unlock-pass">Local Offline Vault Passphrase</label>
+    <input id="vault-unlock-pass" type="password" autocomplete="off" @bind="_vaultPassphrase" />
+    <button type="button" class="btn btn-secondary" style="margin-top: 0.5rem;" @onclick="UnlockVaultAsync">Unlock Offline Vault</button>
   </div>
   @if (_feedback is not null)
   {
@@ -46,8 +51,15 @@
 
 @code {
     [Parameter]
+    public Guid AccountId { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<string> Roles { get; set; } = [];
+
+    [Parameter]
     public EventCallback OnSyncStateChanged { get; set; }
 
+    private string _vaultPassphrase = string.Empty;
     private IReadOnlyList<PendingSyncItemViewModel> _items = [];
     private UiActionFeedback? _feedback;
 
@@ -55,6 +67,22 @@
 
     private async Task LoadAsync() =>
         _items = await OfflineSyncService.ListPendingAndConflictsAsync(CancellationToken.None);
+
+    private async Task RefreshAsync()
+    {
+        await LoadAsync();
+        await OnSyncStateChanged.InvokeAsync();
+        _feedback = new(true, "Sync status and offline cache refreshed.");
+    }
+
+    private async Task UnlockVaultAsync()
+    {
+        var pass = _vaultPassphrase;
+        _vaultPassphrase = string.Empty;
+        _feedback = await OfflineSyncService.UnlockOfflineVaultAsync(AccountId, Roles, pass, CancellationToken.None);
+        await LoadAsync();
+        await OnSyncStateChanged.InvokeAsync();
+    }
 
     private async Task SyncPendingAsync()
     {

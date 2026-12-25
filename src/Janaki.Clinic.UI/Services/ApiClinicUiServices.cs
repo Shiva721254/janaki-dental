@@ -500,11 +500,17 @@ public sealed class ApiOfflineSyncUiService(
         try
         {
             using var resp = await api.GetAsync("/api/v1/auth/me", cancellationToken);
-            if (!resp.IsSuccessStatusCode) return await BuildDurableBannerAsync(true, true, "Online Reauthentication Required (401/403)", cancellationToken);
+            if (!resp.IsSuccessStatusCode) return await BuildLockedUnauthorizedBannerAsync(cancellationToken);
             _isLocked = false;
             return await BuildDurableBannerAsync(true, false, "Authenticated Online Session", cancellationToken);
         }
         catch (HttpRequestException) { return await BuildDurableBannerAsync(false, _isLocked, "Offline Mode - Pending Operations Sealed Locally", cancellationToken); }
+    }
+
+    private Task<OfflineBannerState> BuildLockedUnauthorizedBannerAsync(CancellationToken ct)
+    {
+        ClearCachedIdentity();
+        return BuildDurableBannerAsync(true, true, "Online Reauthentication Required (401/403)", ct);
     }
 
     public async Task<IReadOnlyList<PendingSyncItemViewModel>> ListPendingAndConflictsAsync(CancellationToken cancellationToken)
@@ -517,6 +523,7 @@ public sealed class ApiOfflineSyncUiService(
     public async Task<OfflineBannerState> RequestLockAsync(CancellationToken cancellationToken)
     {
         _isLocked = true;
+        ClearCachedIdentity();
         var crossTabLocked = durableStore is not null
             ? await durableStore.LockWorkspaceAsync(cancellationToken)
             : (browserLock is null || await browserLock.BroadcastCrossTabLockAsync(cancellationToken));
@@ -531,6 +538,7 @@ public sealed class ApiOfflineSyncUiService(
         {
             using var resp = await api.GetAsync("/api/v1/auth/me", cancellationToken);
             _isLocked = !resp.IsSuccessStatusCode;
+            if (_isLocked) ClearCachedIdentity();
             return await BuildDurableBannerAsync(resp.IsSuccessStatusCode, _isLocked, _isLocked ? "Server Login & MFA Required to Unlock" : "Authenticated Online Session", cancellationToken);
         }
         catch (HttpRequestException) { return await BuildDurableBannerAsync(false, _isLocked, "Offline - Server Reauthentication Required", cancellationToken); }
@@ -539,22 +547,70 @@ public sealed class ApiOfflineSyncUiService(
     public async Task<OfflineCopySummary?> HydrateOfflineCopyAsync(CancellationToken cancellationToken)
     {
         using var resp = await api.GetAsync("/api/v1/offline-copy", cancellationToken);
-        if (!resp.IsSuccessStatusCode) return null;
+        if (!resp.IsSuccessStatusCode) return ClearAndReturnNull();
         var dto = await resp.Content.ReadFromJsonAsync<ApiOfflineCopyDto>(cancellationToken);
-        if (dto is null) return null;
+        if (dto is null || dto.AccountId == Guid.Empty || string.IsNullOrWhiteSpace(dto.DeviceId)) return ClearAndReturnNull();
+        if (_lastOfflineCopy is not null && _lastOfflineCopy.AccountId != dto.AccountId) _items.Clear();
         _lastOfflineCopy = dto;
         _cachedKeys = (dto.ReceiptKeys ?? []).Select(MapReceiptKey).ToArray();
-        return new OfflineCopySummary(dto.AccountId, dto.DeviceId, dto.LastOnlineAuthUtc, dto.UnlockExpiresUtc,
-            dto.Patients?.Length ?? 0, dto.Appointments?.Length ?? 0, dto.Treatments?.Length ?? 0, _cachedKeys.Length);
+        if (durableStore is not null) await durableStore.UpdateOfflineCacheAsync(dto, cancellationToken);
+        return BuildOfflineCopySummary(dto);
     }
 
-    public async Task<UiActionFeedback> BootstrapDurableOfflineAsync(string passphrase, IReadOnlyList<string> roles, CancellationToken cancellationToken)
+    private OfflineCopySummary? ClearAndReturnNull()
     {
+        ClearCachedIdentity();
+        return null;
+    }
+
+    private OfflineCopySummary BuildOfflineCopySummary(ApiOfflineCopyDto dto) =>
+        new(dto.AccountId, dto.DeviceId, dto.LastOnlineAuthUtc, dto.UnlockExpiresUtc,
+            dto.Patients?.Length ?? 0, dto.Appointments?.Length ?? 0, dto.Treatments?.Length ?? 0, _cachedKeys.Length);
+
+    public async Task ClearLocalIdentityStateAsync(CancellationToken cancellationToken)
+    {
+        _isLocked = true;
+        ClearCachedIdentity();
+        if (durableStore is not null) await durableStore.LockWorkspaceAsync(cancellationToken);
+    }
+
+    public async Task<UiActionFeedback> BootstrapDurableOfflineAsync(
+        Guid expectedAccountId, string passphrase, IReadOnlyList<string> roles, CancellationToken cancellationToken)
+    {
+        ClearCachedIdentity();
         if (durableStore is null || string.IsNullOrWhiteSpace(passphrase)) return new(true, "Offline bootstrap skipped.");
-        if (_lastOfflineCopy is null) await HydrateOfflineCopyAsync(cancellationToken);
-        if (_lastOfflineCopy is null) return new(false, "Unable to hydrate server offline copy.");
+        if (expectedAccountId == Guid.Empty || roles.Count == 0) return new(false, "Authenticated account and roles are required.");
+        var hydrated = await HydrateOfflineCopyAsync(cancellationToken);
+        if (hydrated is null || _lastOfflineCopy is null || _lastOfflineCopy.AccountId != expectedAccountId) return ClearAndFailBootstrap();
         return await durableStore.BootstrapOfflinePartitionAsync(
             _lastOfflineCopy.AccountId, _lastOfflineCopy.DeviceId, roles, passphrase, _lastOfflineCopy.LastOnlineAuthUtc, _lastOfflineCopy, cancellationToken);
+    }
+
+    private UiActionFeedback ClearAndFailBootstrap()
+    {
+        ClearCachedIdentity();
+        return new(false, "Unable to hydrate authenticated server offline copy.");
+    }
+
+    public async Task<UiActionFeedback> UnlockOfflineVaultAsync(
+        Guid accountId, IReadOnlyList<string> roles, string passphrase, CancellationToken cancellationToken)
+    {
+        if (durableStore is null) return new(false, "Durable offline store unavailable.");
+        if (accountId == Guid.Empty || roles.Count == 0 || string.IsNullOrWhiteSpace(passphrase))
+            return new(false, "Account, roles, and vault passphrase are required.");
+        var result = await durableStore.UnlockOfflineWorkspaceAsync(accountId, roles, passphrase, cancellationToken);
+        if (result.Succeeded) _isLocked = false;
+        return result;
+    }
+
+    public async Task<IReadOnlyList<PatientViewModel>> ReadCachedOfflinePatientsAsync(string? query, CancellationToken cancellationToken)
+    {
+        if (durableStore is null) return [];
+        var cached = await durableStore.ReadCachedOfflineCopyAsync(cancellationToken);
+        if (!cached.Ok || cached.Payload is not JsonElement root || !root.TryGetProperty("patients", out var list) || list.ValueKind != JsonValueKind.Array)
+            return [];
+        var trimmed = (query ?? string.Empty).Trim();
+        return list.EnumerateArray().Select(MapCachedPatient).Where(p => p is not null && MatchesPatientQuery(p, trimmed)).Cast<PatientViewModel>().ToArray();
     }
 
     public async Task<UiActionFeedback> EnqueueOfflineOperationAsync(SyncOperationEnvelopeInput input, string summaryLabel, CancellationToken cancellationToken)
@@ -697,9 +753,39 @@ public sealed class ApiOfflineSyncUiService(
         _isLocked = isLocked;
         if (durableStore is null) return BuildState(isOnline, message);
         var sec = await durableStore.GetSecurityStateAsync(ct);
+        var effectiveLocked = isOnline ? _isLocked : !sec.HasUnlockedSession;
         var text = sec.BannerMessage ?? message;
-        return new(isOnline, _isLocked, sec.OfflineWindowExpired, sec.NewWritesBlocked, sec.PendingCount, sec.ConflictCount, text);
+        return new(isOnline, effectiveLocked, sec.OfflineWindowExpired, sec.NewWritesBlocked, sec.PendingCount, sec.ConflictCount, text);
     }
+
+    private void ClearCachedIdentity()
+    {
+        _lastOfflineCopy = null;
+        _cachedKeys = [];
+        _items.Clear();
+    }
+
+    private static PatientViewModel? MapCachedPatient(JsonElement el)
+    {
+        if (!el.TryGetProperty("patient_id", out var idProp) || !Guid.TryParse(idProp.GetString(), out var id)) return null;
+        var ver = ReadRowVersion(el);
+        return new(id, ReadText(el, "clinic_number") ?? string.Empty, ReadText(el, "full_name") ?? string.Empty,
+            ReadText(el, "phone"), ReadText(el, "date_of_birth"), ReadText(el, "notes_non_clinical"),
+            el.TryGetProperty("is_active", out var a) && a.ValueKind == JsonValueKind.True, ver);
+    }
+
+    private static long ReadRowVersion(JsonElement el) =>
+        el.TryGetProperty("row_version", out var v) && long.TryParse(v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText(), NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed : 1L;
+
+    private static string? ReadText(JsonElement el, string name) =>
+        el.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String ? prop.GetString() : null;
+
+    private static bool MatchesPatientQuery(PatientViewModel p, string q) =>
+        string.IsNullOrEmpty(q)
+        || p.FullName.Contains(q, StringComparison.OrdinalIgnoreCase)
+        || p.ClinicNumber.Contains(q, StringComparison.OrdinalIgnoreCase)
+        || (p.Phone?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
 
     private static PendingSyncItemViewModel MapDurableEntry(DurableOutboxEntryMetadata e) =>
         new(e.OperationId, e.OperationType, e.SummaryLabel, e.State, e.ConflictDetail, e.ServerRowVersion, e.ConflictReviewed);

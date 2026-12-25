@@ -90,6 +90,31 @@ async function verifyAssistantDeniedPatients(cdp, sid, data) {
   await waitForText(cdp, sid, "Session Locked - Reauthentication Required");
 }
 
+function kathmanduTodayIso() {
+  return new Date(Date.now() + 345 * 60000).toISOString().slice(0, 10);
+}
+
+async function setNetworkOffline(cdp, sid, offline) {
+  await cdp.send("Network.enable", {}, sid);
+  await cdp.send("Network.emulateNetworkConditions", { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, sid);
+}
+
+async function unlockVaultViaUi(cdp, sid, passphrase) {
+  await clickButton(cdp, sid, "Sync & Conflicts");
+  await waitForText(cdp, sid, "Local Offline Vault Passphrase");
+  await setInput(cdp, sid, "vault-unlock-pass", passphrase);
+  await clickButton(cdp, sid, "Unlock Offline Vault");
+  await waitForText(cdp, sid, "Encrypted offline vault unlocked.");
+}
+
+async function refreshOfflineCacheAndReturnToPatients(cdp, sid) {
+  await clickButton(cdp, sid, "Sync & Conflicts");
+  await clickButton(cdp, sid, "Refresh");
+  await waitForText(cdp, sid, "Sync status and offline cache refreshed.");
+  await clickButton(cdp, sid, "Patients");
+  await waitForText(cdp, sid, "Patient Search & Directory");
+}
+
 async function scenario03AppointmentAndConflict(cdp, sid, data, patient) {
   await submitLoginForm(cdp, sid, { username: "rec.synth", password: "RecSynthPassword#2026!", mfaCode: generateTotp(data.rec.totpSecretBase32, Date.now() + 30000), deviceId: data.device.deviceId, deviceCredential: data.device.deviceCredential, vaultPass: "VaultPin#2026!" });
   await waitForText(cdp, sid, "Authenticated Online Session");
@@ -99,12 +124,13 @@ async function scenario03AppointmentAndConflict(cdp, sid, data, patient) {
   await waitForText(cdp, sid, "Saved Chair 1 at 09:00.");
   await fillAndSubmitAppointment(cdp, sid, patient.patientId, data.den.accountId, "09:15", "09:45");
   await waitForText(cdp, sid, "Visible chair conflict (409)");
+  await refreshOfflineCacheAndReturnToPatients(cdp, sid);
 }
 
 async function fillAndSubmitAppointment(cdp, sid, patientId, dentistId, startTime, endTime) {
   await setInput(cdp, sid, "book-patient", patientId);
   await setInput(cdp, sid, "book-dentist", dentistId);
-  await setInput(cdp, sid, "book-date", "2027-06-15");
+  await setInput(cdp, sid, "book-date", kathmanduTodayIso());
   await setInput(cdp, sid, "book-chair", "1");
   await setInput(cdp, sid, "book-start", startTime);
   await setInput(cdp, sid, "book-end", endTime);
@@ -121,13 +147,27 @@ async function verifyNegativeIdentityAndBigVersion(cdp, sid, data, patient, opId
   assert.equal(dupOp.reason, "duplicate_operation_id");
 }
 
+async function performOfflineUiEditDuringOutage(cdp, sid) {
+  await setNetworkOffline(cdp, sid, true);
+  await setInput(cdp, sid, "patient-search", "Synthetic E2E Patient");
+  await clickButton(cdp, sid, "Search Patients");
+  await waitForText(cdp, sid, "Offline encrypted cache active");
+  await waitForText(cdp, sid, "Synthetic E2E Patient");
+  await clickButton(cdp, sid, "Edit");
+  await setInput(cdp, sid, "p-full-name", "Synthetic E2E Updated");
+  await setInput(cdp, sid, "p-notes", "Offline sealed note");
+  await clickButton(cdp, sid, "Queue Offline Update");
+  await waitForText(cdp, sid, "Encrypted offline operation queued.");
+}
+
 async function scenario04To06OfflineReloadAndSync(cdp, sid, data, patient) {
-  const opId = crypto.randomUUID();
-  const payload = { full_name: "Synthetic E2E Updated", phone: "+977-9800000099", date_of_birth: null, notes_non_clinical: "Offline sealed note", confirm_duplicate: false };
-  const enq = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.enqueueDurableOperation(${JSON.stringify({ operationId: opId, authorAccountId: data.rec.accountId, deviceId: data.device.deviceId, operationType: "patient.update", resourceId: patient.patientId, expectedRowVersion: String(patient.rowVersion), summaryLabel: "SYN-E2E-01 offline edit", payload, nowUtcMs: Date.now() })}))`);
-  assert.equal(enq.ok, true);
+  await performOfflineUiEditDuringOutage(cdp, sid);
+  const rawEntries = await readRawSealedOutbox(cdp, sid);
+  assert.equal(rawEntries.length, 1);
+  const opId = rawEntries[0].operationId;
   await verifyNegativeIdentityAndBigVersion(cdp, sid, data, patient, opId);
   await assertZeroSecondaryDbAndZeroPlaintext(cdp, sid);
+  await setNetworkOffline(cdp, sid, false);
   await cdp.send("Page.reload", {}, sid);
   await waitForText(cdp, sid, "Patient Search & Directory");
   await verifyReloadedSyncAndSealedTransition(cdp, sid, data, patient, opId);
@@ -138,16 +178,15 @@ async function assertZeroSecondaryDbAndZeroPlaintext(cdp, sid) {
   assert.equal(dbs.includes("janaki-clinic-ui-sync-index-v1"), false);
   const rawJson = JSON.stringify(await readRawSealedOutbox(cdp, sid));
   assert.equal(rawJson.includes("Offline sealed note"), false);
-  assert.equal(rawJson.includes("SYN-E2E-01 offline edit"), false);
+  assert.equal(rawJson.includes("Synthetic E2E Updated"), false);
   assert.equal(rawJson.includes("patient.update"), false);
 }
 
 async function verifyReloadedSyncAndSealedTransition(cdp, sid, data, patient, opId) {
   const lockedList = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.listDurableOperations(Date.now()))`);
   assert.equal(lockedList.length, 0);
-  await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.unlockOfflineWorkspace(${JSON.stringify({ accountId: data.rec.accountId, roles: ["Receptionist"], passphrase: "VaultPin#2026!", nowUtcMs: Date.now() })}))`);
-  await clickButton(cdp, sid, "Sync & Conflicts");
-  await waitForText(cdp, sid, "SYN-E2E-01 offline edit");
+  await unlockVaultViaUi(cdp, sid, "VaultPin#2026!");
+  await waitForText(cdp, sid, "Update SYN-E2E-01 (Synthetic E2E Updated)");
   await clickButton(cdp, sid, "Sync Pending Now");
   await waitForText(cdp, sid, "Synced 1/1 operation(s); 0 conflict(s).");
   await assertSealedAcceptedPersistsAfterReload(cdp, sid, data, patient, opId);
@@ -163,7 +202,7 @@ async function assertSealedAcceptedPersistsAfterReload(cdp, sid, data, patient, 
   assert.equal(sealed.status, "accepted");
   assert.equal(sealed.serverRowVersion, "2");
   assert.equal(typeof sealed.syncReceiptId, "string");
-  await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.unlockOfflineWorkspace(${JSON.stringify({ accountId: data.rec.accountId, roles: ["Receptionist"], passphrase: "VaultPin#2026!", nowUtcMs: Date.now() })}))`);
+  await unlockVaultViaUi(cdp, sid, "VaultPin#2026!");
 }
 
 async function scenario07ConflictReviewAndInvalidReceipt(cdp, sid, data, patient) {
@@ -195,8 +234,7 @@ async function scenario08InvalidReceiptBigVersionAndLegacyRecovery(cdp, sid, dat
 async function verifyLegacyRecoveryVisibility(cdp, sid, data) {
   const legacyOpId = crypto.randomUUID();
   await cdp.evalAsync(sid, `(async () => { const s = await import('/js/offlineEncryptedStore.js'); const l = await import('/js/offlineLockCoordinator.js'); const db = await s.openOfflineDatabase(indexedDB); const c = l.createCrossTabLockCoordinator(window, 'leg-tab', () => {}); const u = await s.unlockPartition(db, window, { accountId: ${JSON.stringify(data.rec.accountId)}, roles: ['Receptionist'], partition: s.PARTITION_RECEPTION, passphrase: 'VaultPin#2026!', nowUtcMs: Date.now(), lockCoordinator: c }); await s.enqueueEncryptedOutbox(db, window, u.session, { operationId: ${JSON.stringify(legacyOpId)}, expectedRowVersion: '1', createdUtcMs: Date.now(), payload: { legacyOnly: true }, nowUtcMs: Date.now() }); c.dispose(); })()`);
-  await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.unlockOfflineWorkspace(${JSON.stringify({ accountId: data.rec.accountId, roles: ["Receptionist"], passphrase: "VaultPin#2026!", nowUtcMs: Date.now() })}))`);
-  await clickButton(cdp, sid, "Refresh");
+  await unlockVaultViaUi(cdp, sid, "VaultPin#2026!");
   await waitForText(cdp, sid, "recovery_required");
   const decLeg = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.decryptDurableOperation(${JSON.stringify(legacyOpId)}, Date.now()))`);
   assert.equal(decLeg.ok, false);

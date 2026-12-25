@@ -96,6 +96,29 @@ public sealed class JsOfflineWorkspaceStore(IJSRuntime jsRuntime) : IClinicOffli
         return new UiActionFeedback(res.Ok, res.Ok ? "Encrypted offline partition ready." : $"Offline bootstrap failed ({res.Reason}).");
     }
 
+    public async Task<UiActionFeedback> UnlockOfflineWorkspaceAsync(
+        Guid accountId, IReadOnlyList<string> roles, string passphrase, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        var opts = new JsUnlockArgs(accountId.ToString("D"), roles, passphrase, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var res = await mod.InvokeAsync<JsOpResult>("unlockOfflineWorkspace", cancellationToken, opts);
+        return new UiActionFeedback(res.Ok, res.Ok ? "Encrypted offline vault unlocked." : $"Offline unlock failed ({res.Reason}).");
+    }
+
+    public async Task<CachedOfflineCopyResult> ReadCachedOfflineCopyAsync(CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        return await mod.InvokeAsync<CachedOfflineCopyResult>("readCachedOfflineCopy", cancellationToken, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+            ?? new CachedOfflineCopyResult(false, "invalid_cache_result", null);
+    }
+
+    public async Task<bool> UpdateOfflineCacheAsync(object offlineCopyPayload, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        var res = await mod.InvokeAsync<JsOpResult>("updateEncryptedOfflineCache", cancellationToken, offlineCopyPayload, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        return res.Ok;
+    }
+
     public async Task<UiActionFeedback> EnqueueDurableOperationAsync(
         SyncOperationEnvelopeInput input, string summaryLabel, CancellationToken cancellationToken)
     {
@@ -107,6 +130,8 @@ public sealed class JsOfflineWorkspaceStore(IJSRuntime jsRuntime) : IClinicOffli
     }
 
     private sealed record JsBootstrapArgs(string AccountId, string DeviceId, IReadOnlyList<string> Roles, string Passphrase, long ServerLastOnlineAuthUtcMs, long NowUtcMs, object? OfflineCopyPayload);
+
+    private sealed record JsUnlockArgs(string AccountId, IReadOnlyList<string> Roles, string Passphrase, long NowUtcMs);
 
     private sealed record JsEnqueueArgs(string OperationId, string AuthorAccountId, string DeviceId, string OperationType, string ResourceId, string ExpectedRowVersion, string SummaryLabel, object Payload, long NowUtcMs);
 

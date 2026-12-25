@@ -220,10 +220,32 @@ public sealed class SyntheticOfflineSyncUiService : IOfflineSyncUiService
         return Task.FromResult<OfflineCopySummary?>(new(Guid.Parse("50000000-0000-0000-0000-000000000001"), "SYNTH-DEV-01", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(24), 2, 3, 4, 1));
     }
 
-    public Task<UiActionFeedback> BootstrapDurableOfflineAsync(string passphrase, IReadOnlyList<string> roles, CancellationToken cancellationToken)
+    public Task ClearLocalIdentityStateAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(new UiActionFeedback(true, "Synthetic preview offline partition ready."));
+        _isLocked = true;
+        return Task.CompletedTask;
+    }
+
+    public Task<UiActionFeedback> BootstrapDurableOfflineAsync(
+        Guid expectedAccountId, string passphrase, IReadOnlyList<string> roles, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(new UiActionFeedback(expectedAccountId != Guid.Empty, "Synthetic preview offline partition ready."));
+    }
+
+    public Task<UiActionFeedback> UnlockOfflineVaultAsync(
+        Guid accountId, IReadOnlyList<string> roles, string passphrase, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _isLocked = false;
+        return Task.FromResult(new UiActionFeedback(true, "Synthetic preview offline vault unlocked."));
+    }
+
+    public Task<IReadOnlyList<PatientViewModel>> ReadCachedOfflinePatientsAsync(string? query, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<IReadOnlyList<PatientViewModel>>([]);
     }
 
     public Task<UiActionFeedback> EnqueueOfflineOperationAsync(SyncOperationEnvelopeInput input, string summaryLabel, CancellationToken cancellationToken)

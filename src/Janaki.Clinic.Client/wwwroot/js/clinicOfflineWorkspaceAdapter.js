@@ -1,5 +1,5 @@
 // WP08 UI offline workspace adapter backed exclusively by core WP06 encrypted IndexedDB APIs (SS-STD-001 v1.0).
-// Zero secondary IndexedDB stores; all operation metadata + payloads are encrypted inside sealed_outbox.
+// Uses passive core APIs (inspectOfflineSession, inspectOfflineOutboxStatus, touchActivity: false) so polling never extends idle time.
 import {
   PARTITION_RECEPTION,
   openOfflineDatabase,
@@ -7,38 +7,68 @@ import {
   rehydrateOnlineAuth,
   unlockPartition,
   putEncryptedCacheEntry,
+  getDecryptedCacheEntry,
   enqueueEncryptedOutbox,
   decryptOutboxEntry,
   listOutboxEntries,
   applyVerifiedReceiptToOutbox,
   markOutboxConflictReviewed,
+  inspectOfflineSession,
+  inspectOfflineOutboxStatus,
   runRetentionSweep
 } from "./offlineEncryptedStore.js";
 import { createCrossTabLockCoordinator } from "./offlineLockCoordinator.js";
 
 const DECIMAL_UINT_PATTERN = /^(0|[1-9]\d*)$/;
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
+const EMPTY_STATUS = { hasUnlockedSession: false, pendingCount: 0, conflictCount: 0, offlineWindowExpired: false, newWritesBlocked: false, bannerMessage: null };
 
 const state = {
   db: null,
   coordinator: null,
   session: null,
-  dotNetRef: null,
-  lastSweep: null,
-  cachedCounts: { pendingCount: 0, conflictCount: 0 }
+  sessionSeq: 0,
+  dotNetRef: null
 };
 
 async function ensureDb() {
   state.db ??= await openOfflineDatabase(indexedDB);
 }
 
+function scopedCacheKey(session) {
+  return `offline_copy:${session.accountId}:${session.deviceId}:${session.partition}`;
+}
+
 function clearLocalSession(notifyDotNet) {
+  state.sessionSeq += 1;
   state.session?.clear();
   state.session = null;
-  state.cachedCounts = { pendingCount: 0, conflictCount: 0 };
   if (notifyDotNet && state.dotNetRef) {
     state.dotNetRef.invokeMethodAsync("OnExternalLockTriggeredAsync").catch(() => {});
   }
+}
+
+function isSameLiveSession(session, seq) {
+  if (!session || state.session !== session || state.sessionSeq !== seq || !session.isUnlocked || !session.dek) return false;
+  if (!state.coordinator || !state.coordinator.verifyEpoch(session.accountId)) return false;
+  return session.lockEpoch === state.coordinator.getObservedEpoch() && session.lockGeneration === state.coordinator.getObservedGeneration();
+}
+
+function captureSession() {
+  const session = state.session;
+  const seq = state.sessionSeq;
+  if (!isSameLiveSession(session, seq)) {
+    if (state.session) clearLocalSession(false);
+    return null;
+  }
+  return { session, seq };
+}
+
+async function verifyPassiveSession(active, nowUtcMs) {
+  if (!isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return false; }
+  const check = await inspectOfflineSession(state.db, window, active.session, { nowUtcMs });
+  if (!check.ok || !isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return false; }
+  return true;
 }
 
 export async function initWorkspaceLock(dotNetRef, tabId) {
@@ -47,20 +77,6 @@ export async function initWorkspaceLock(dotNetRef, tabId) {
   state.coordinator?.dispose();
   state.coordinator = createCrossTabLockCoordinator(window, tabId || `tab-${crypto.randomUUID()}`, () => clearLocalSession(true));
   return { ok: true };
-}
-
-function updateCountsFromEntries(entries) {
-  state.cachedCounts = {
-    pendingCount: entries.filter((e) => e.status === "pending").length,
-    conflictCount: entries.filter((e) => e.status === "conflict").length
-  };
-}
-
-async function refreshCountsInSession(nowUtcMs) {
-  if (!state.session?.isUnlocked) return;
-  const listed = await listOutboxEntries(state.db, window, state.session, { nowUtcMs });
-  if (!listed.ok) { clearLocalSession(false); return; }
-  updateCountsFromEntries(listed.entries);
 }
 
 async function openOrProvisionSession(opts) {
@@ -74,13 +90,16 @@ async function openOrProvisionSession(opts) {
 }
 
 async function finalizeUnlockedSession(session, nowUtcMs, offlineCopyPayload = null) {
+  state.sessionSeq += 1;
+  const seq = state.sessionSeq;
   state.session = session;
   if (offlineCopyPayload) {
-    await putEncryptedCacheEntry(state.db, window, state.session, { entryId: "offline_copy_snapshot", cachedUtcMs: nowUtcMs, payload: offlineCopyPayload, nowUtcMs });
+    await putEncryptedCacheEntry(state.db, window, session, { entryId: scopedCacheKey(session), cachedUtcMs: nowUtcMs, payload: offlineCopyPayload, nowUtcMs });
   }
-  state.lastSweep = await runRetentionSweep(state.db, window, nowUtcMs);
-  await refreshCountsInSession(nowUtcMs);
-  return { ok: true, reason: "ok", ...getWorkspaceSecurityState() };
+  await runRetentionSweep(state.db, window, nowUtcMs);
+  if (!isSameLiveSession(session, seq)) { clearLocalSession(false); return { ok: false, reason: "session_locked" }; }
+  const status = await getWorkspaceSecurityState(nowUtcMs);
+  return status.hasUnlockedSession ? { ok: true, reason: "ok", ...status } : { ok: false, reason: "session_locked" };
 }
 
 export async function bootstrapOfflinePartition(opts) {
@@ -101,10 +120,27 @@ export async function unlockOfflineWorkspace(opts) {
   return await finalizeUnlockedSession(res.session, opts.nowUtcMs);
 }
 
-function validateEnqueueInputs(opts) {
-  if (!state.session?.isUnlocked) return "session_locked";
-  if (opts.authorAccountId && opts.authorAccountId !== state.session.accountId) return "session_account_mismatch";
-  if (opts.deviceId && opts.deviceId !== state.session.deviceId) return "session_device_mismatch";
+export async function readCachedOfflineCopy(nowUtcMs = Date.now()) {
+  await ensureDb();
+  const active = captureSession();
+  if (!active) return { ok: false, reason: "session_locked", payload: null };
+  const res = await getDecryptedCacheEntry(state.db, window, active.session, { entryId: scopedCacheKey(active.session), nowUtcMs });
+  if (!isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return { ok: false, reason: "session_locked", payload: null }; }
+  return res.ok ? { ok: true, reason: "ok", payload: res.payload } : { ok: false, reason: res.reason, payload: null };
+}
+
+export async function updateEncryptedOfflineCache(payload, nowUtcMs = Date.now()) {
+  await ensureDb();
+  const active = captureSession();
+  if (!active || !payload) return { ok: false, reason: "session_locked" };
+  const res = await putEncryptedCacheEntry(state.db, window, active.session, { entryId: scopedCacheKey(active.session), cachedUtcMs: nowUtcMs, payload, nowUtcMs });
+  if (!isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return { ok: false, reason: "session_locked" }; }
+  return res.ok ? { ok: true, reason: "ok" } : res;
+}
+
+function validateEnqueueInputs(session, opts) {
+  if (opts.authorAccountId && opts.authorAccountId !== session.accountId) return "session_account_mismatch";
+  if (opts.deviceId && opts.deviceId !== session.deviceId) return "session_device_mismatch";
   if (typeof opts.expectedRowVersion !== "string" || !DECIMAL_UINT_PATTERN.test(opts.expectedRowVersion)) return "invalid_row_version";
   if (!opts.operationType || !opts.resourceId || !opts.summaryLabel || !opts.payload || typeof opts.payload !== "object") return "invalid_outbox_envelope";
   return null;
@@ -112,14 +148,13 @@ function validateEnqueueInputs(opts) {
 
 export async function enqueueDurableOperation(opts) {
   await ensureDb();
-  const err = validateEnqueueInputs(opts);
+  const active = captureSession();
+  if (!active) return { ok: false, reason: "session_locked" };
+  const err = validateEnqueueInputs(active.session, opts);
   if (err) return { ok: false, reason: err };
   const envelope = { schemaVersion: 1, operationType: opts.operationType, resourceId: opts.resourceId, summaryLabel: opts.summaryLabel, payload: opts.payload };
-  const enq = await enqueueEncryptedOutbox(state.db, window, state.session, {
-    operationId: opts.operationId, expectedRowVersion: opts.expectedRowVersion,
-    createdUtcMs: opts.nowUtcMs, payload: envelope, nowUtcMs: opts.nowUtcMs
-  });
-  if (enq.ok) await refreshCountsInSession(opts.nowUtcMs);
+  const enq = await enqueueEncryptedOutbox(state.db, window, active.session, { operationId: opts.operationId, expectedRowVersion: opts.expectedRowVersion, createdUtcMs: opts.nowUtcMs, payload: envelope, nowUtcMs: opts.nowUtcMs });
+  if (!isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return { ok: false, reason: "session_locked" }; }
   return enq.ok ? { ok: true, reason: "ok" } : enq;
 }
 
@@ -134,7 +169,7 @@ function buildRecoveryRequiredView(entry) {
   return {
     operationId: entry.operationId, authorAccountId: entry.authorAccountId, deviceId: entry.deviceId,
     operationType: "legacy.unknown", resourceId: EMPTY_GUID, expectedRowVersion: String(entry.expectedRowVersion),
-    summaryLabel: "Unrecognized legacy offline entry — recovery required", state: "recovery_required",
+    summaryLabel: "Unrecognized legacy offline entry - recovery required", state: "recovery_required",
     conflictDetail: "Sealed record does not match current envelope schema; preserved for manual recovery.",
     serverRowVersion: entry.serverRowVersion, conflictReviewed: entry.conflictReviewed
   };
@@ -145,57 +180,71 @@ function buildConflictDetail(entry) {
   return entry.conflictReviewed ? "Verified signed server conflict (reviewed)." : "Verified signed server conflict; manual review required.";
 }
 
-async function mapOutboxEntryForUi(entry, nowUtcMs) {
-  const dec = await decryptOutboxEntry(state.db, window, state.session, { operationId: entry.operationId, nowUtcMs });
-  if (!dec.ok || !isValidSealedEnvelope(dec.payload)) return buildRecoveryRequiredView(entry);
+function buildOutboxEntryView(entry, payload) {
   return {
     operationId: entry.operationId, authorAccountId: entry.authorAccountId, deviceId: entry.deviceId,
-    operationType: dec.payload.operationType, resourceId: dec.payload.resourceId,
-    expectedRowVersion: String(entry.expectedRowVersion), summaryLabel: dec.payload.summaryLabel,
+    operationType: payload.operationType, resourceId: payload.resourceId,
+    expectedRowVersion: String(entry.expectedRowVersion), summaryLabel: payload.summaryLabel,
     state: entry.status, conflictDetail: buildConflictDetail(entry),
     serverRowVersion: entry.serverRowVersion, conflictReviewed: entry.conflictReviewed
   };
 }
 
-export async function listDurableOperations(nowUtcMs = Date.now()) {
-  await ensureDb();
-  if (!state.session?.isUnlocked) return [];
-  const listed = await listOutboxEntries(state.db, window, state.session, { nowUtcMs });
-  if (!listed.ok) { clearLocalSession(false); return []; }
-  updateCountsFromEntries(listed.entries);
-  const visible = listed.entries.filter((e) => e.status !== "accepted");
-  const views = [];
-  for (const entry of visible) views.push(await mapOutboxEntryForUi(entry, nowUtcMs));
-  return views;
+async function mapOutboxEntryForUi(active, entry, nowUtcMs) {
+  if (!isSameLiveSession(active.session, active.seq)) return null;
+  const dec = await decryptOutboxEntry(state.db, window, active.session, { operationId: entry.operationId, nowUtcMs, touchActivity: false });
+  if (!isSameLiveSession(active.session, active.seq)) return null;
+  if (!dec.ok) return dec.reason === "storage_evicted_or_corrupted" ? buildRecoveryRequiredView(entry) : null;
+  if (!isValidSealedEnvelope(dec.payload)) return buildRecoveryRequiredView(entry);
+  return buildOutboxEntryView(entry, dec.payload);
 }
 
-export async function decryptDurableOperation(operationId, nowUtcMs) {
+export async function listDurableOperations(nowUtcMs = Date.now()) {
   await ensureDb();
-  if (!state.session?.isUnlocked) return { ok: false, reason: "session_locked" };
-  const dec = await decryptOutboxEntry(state.db, window, state.session, { operationId, nowUtcMs });
+  const active = captureSession();
+  if (!active) return [];
+  const listed = await listOutboxEntries(state.db, window, active.session, { nowUtcMs, touchActivity: false });
+  if (!listed.ok || !isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return []; }
+  return await mapVisibleEntries(active, listed.entries, nowUtcMs);
+}
+
+async function mapVisibleEntries(active, entries, nowUtcMs) {
+  const views = [];
+  for (const entry of entries.filter((e) => e.status !== "accepted")) {
+    const view = await mapOutboxEntryForUi(active, entry, nowUtcMs);
+    if (!view || !isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return []; }
+    views.push(view);
+  }
+  return (await verifyPassiveSession(active, nowUtcMs)) ? views : [];
+}
+
+export async function decryptDurableOperation(operationId, nowUtcMs = Date.now()) {
+  await ensureDb();
+  const active = captureSession();
+  if (!active) return { ok: false, reason: "session_locked" };
+  const dec = await decryptOutboxEntry(state.db, window, active.session, { operationId, nowUtcMs, touchActivity: false });
+  if (!isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return { ok: false, reason: "session_locked" }; }
   if (!dec.ok) return dec;
   if (!isValidSealedEnvelope(dec.payload)) return { ok: false, reason: "recovery_required" };
-  return {
-    ok: true, authorAccountId: state.session.accountId, deviceId: dec.deviceId,
-    operationType: dec.payload.operationType, resourceId: dec.payload.resourceId,
-    expectedRowVersion: String(dec.expectedRowVersion), payload: dec.payload.payload
-  };
+  return { ok: true, authorAccountId: active.session.accountId, deviceId: dec.deviceId, operationType: dec.payload.operationType, resourceId: dec.payload.resourceId, expectedRowVersion: String(dec.expectedRowVersion), payload: dec.payload.payload };
 }
 
 export async function applyVerifiedReceiptToDurableOperation({ operationId, envelope, keyset, nowUtcMs }) {
   await ensureDb();
-  if (!state.session?.isUnlocked) return { isValid: false, outcome: null, serverRowVersion: null, syncReceiptId: null, failureReason: "session_locked" };
-  const res = await applyVerifiedReceiptToOutbox(state.db, window, state.session, { operationId, envelope, keyset, nowUtcMs });
+  const active = captureSession();
+  if (!active) return { isValid: false, outcome: null, serverRowVersion: null, syncReceiptId: null, failureReason: "session_locked" };
+  const res = await applyVerifiedReceiptToOutbox(state.db, window, active.session, { operationId, envelope, keyset, nowUtcMs });
+  if (!isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return { isValid: false, outcome: null, serverRowVersion: null, syncReceiptId: null, failureReason: "session_locked" }; }
   if (!res.ok) return { isValid: false, outcome: null, serverRowVersion: null, syncReceiptId: null, failureReason: res.reason };
-  await refreshCountsInSession(nowUtcMs);
   return { isValid: true, outcome: res.receipt.outcome, serverRowVersion: res.receipt.server_row_version, syncReceiptId: res.receipt.sync_receipt_id, failureReason: null };
 }
 
 export async function markDurableConflictReviewed(operationId, nowUtcMs = Date.now()) {
   await ensureDb();
-  if (!state.session?.isUnlocked) return false;
-  const res = await markOutboxConflictReviewed(state.db, window, state.session, { operationId, nowUtcMs });
-  if (res.ok) await refreshCountsInSession(nowUtcMs);
+  const active = captureSession();
+  if (!active) return false;
+  const res = await markOutboxConflictReviewed(state.db, window, active.session, { operationId, nowUtcMs });
+  if (!isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return false; }
   return res.ok;
 }
 
@@ -206,15 +255,12 @@ export async function lockWorkspaceNow() {
   return true;
 }
 
-// Reads in-memory state only; background status polling must never extend idle timeout.
-export function getWorkspaceSecurityState() {
-  const unlocked = Boolean(state.session?.isUnlocked);
-  return {
-    hasUnlockedSession: unlocked,
-    pendingCount: unlocked ? state.cachedCounts.pendingCount : 0,
-    conflictCount: unlocked ? state.cachedCounts.conflictCount : 0,
-    offlineWindowExpired: unlocked && Boolean(state.lastSweep?.hasExpiredUnsyncedOutbox),
-    newWritesBlocked: unlocked && Boolean(state.lastSweep?.newOfflineWritesBlocked),
-    bannerMessage: unlocked ? (state.lastSweep?.bannerMessage ?? null) : null
-  };
+// Passive status check backed by core inspectOfflineOutboxStatus: never extends inactivity, clears expired/invalidated state.
+export async function getWorkspaceSecurityState(nowUtcMs = Date.now()) {
+  await ensureDb();
+  const active = captureSession();
+  if (!active) return { ...EMPTY_STATUS };
+  const status = await inspectOfflineOutboxStatus(state.db, window, active.session, { nowUtcMs });
+  if (!status.ok || !isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return { ...EMPTY_STATUS }; }
+  return { hasUnlockedSession: true, pendingCount: status.pendingCount, conflictCount: status.conflictCount, offlineWindowExpired: status.offlineWindowExpired, newWritesBlocked: status.newWritesBlocked, bannerMessage: status.bannerMessage };
 }

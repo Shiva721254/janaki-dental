@@ -1,5 +1,6 @@
 @using Janaki.Clinic.UI.Services
 @inject IClinicAuthUiService AuthService
+@inject IOfflineSyncUiService OfflineSyncService
 
 <section class="panel" role="region" aria-labelledby="lock-heading">
   <h2 id="lock-heading">Session Locked — Reauthentication Required</h2>
@@ -42,6 +43,7 @@
     private async Task SubmitLoginAsync()
     {
         var vaultPass = _offlinePassphrase;
+        await OfflineSyncService.ClearLocalIdentityStateAsync(CancellationToken.None);
         _feedback = await AuthService.LoginAsync(_form, CancellationToken.None);
         ClearSensitiveFields();
         if (_feedback.Succeeded) await OnReauthenticateRequested.InvokeAsync(vaultPass);
