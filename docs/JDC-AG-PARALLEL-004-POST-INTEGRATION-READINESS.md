@@ -1,6 +1,6 @@
 # JDC-AG-PARALLEL-004 / 005 — Post-Integration Readiness Pack (Rev 2)
 
-- **Reverified Baseline:** `develop` @ `1fd998ac9f452a8f62bf4dec885b36a3c4606958` (Post-merge CI `51834317295` — **PASS**)
+- **Reverified Baseline:** `develop` @ `de66f3a118e93bd61ef89ca541d46469cd04a295` (PR #9 merged; Post-merge CI `51839242962` — **PASS**; supersedes `1fd998ac` / CI `51834317295`)
 - **P03 Formal Acceptance Status:** **5/8 (WP01–WP05)** formally accepted; unified P03 candidate `a9b4d4eb39fa95f3c83b2c27d2ef64377011417f` (CI `51815445472`) is conditional technical evidence only; **E06 (`WP06-AT-04`, full `WP06-AT-12`) remains OPEN / HOLD** — requiring (1) qualified cryptographic specialist review of Rev 3 (`a31a202`/`73640a0`), (2) separate explicit owner implementation authorization, (3) actual synthetic E06 implementation and technical verification (`WP06-AT-04` and full `WP06-AT-12` with no shortcuts), and (4) separate formal P03 8/8 acceptance sign-off.
 - **Scope:** Bounded readiness documentation only (`AG-15`–`AG-21`). No application code, migrations, `PROJECT_STATE.md` edits, merges, provider activation, real patient data, clinic bridge, external outreach, or deployment.
 

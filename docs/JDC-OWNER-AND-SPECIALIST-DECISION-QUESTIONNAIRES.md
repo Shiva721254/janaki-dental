@@ -1,7 +1,7 @@
 # JDC-AG-19 — Consolidated Owner & Specialist Decision Questionnaires
 
 **Status:** Template for owner-led routing only. No external outreach performed; no specialist decisions inferred.  
-**Baseline:** `develop` @ `1fd998ac9f452a8f62bf4dec885b36a3c4606958` (CI `51834317295` PASS); P03 formal acceptance remains **5/8**.
+**Baseline:** `develop` @ `de66f3a118e93bd61ef89ca541d46469cd04a295` (PR #9 merged; CI `51839242962` PASS); P03 formal acceptance remains **5/8**.
 
 ---
 

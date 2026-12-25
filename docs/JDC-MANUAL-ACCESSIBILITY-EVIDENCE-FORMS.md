@@ -4,7 +4,7 @@
 > No manual auditory screen-reader test has been executed yet. Do not mark `P06-AT02` or WCAG 2.2 AA fully passed until Forms A–C below are completed with real observations by a human reviewer.
 
 - **Target Application:** `Janaki.Public.Web` (synthetic preview)
-- **Baseline Reference:** `develop` @ `1fd998ac9f452a8f62bf4dec885b36a3c4606958` (CI `51834317295` PASS)
+- **Baseline Reference:** `develop` @ `de66f3a118e93bd61ef89ca541d46469cd04a295` (PR #9 merged; CI `51839242962` PASS)
 - **Local Read-Only / Validation Startup Command (synthetic only, no real data):**
   ```powershell
   dotnet run --project src/Janaki.Public.Web/Janaki.Public.Web.csproj -c Release --no-launch-profile --urls http://127.0.0.1:5299

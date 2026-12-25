@@ -1,6 +1,6 @@
 # Proposed `PROJECT_STATE.md` Reconciliation (Reviewable Separate Change)
 
-> **Purpose:** Separate reviewable documentation proposal (**AG-20**) to avoid merge conflicts with Codex's open PR #9 (`feature/p06-post-merge-state-reconciliation` @ `925abce75946f7578c45f51baadac2475b455197`). Apply or fold into `PROJECT_STATE.md` only after PR #9 disposition and owner approval.
+> **Purpose:** Separate reviewable documentation proposal (**AG-20**) reconciled against merged PR #9 (`develop` @ `de66f3a118e93bd61ef89ca541d46469cd04a295`, post-merge CI `51839242962` PASS). Apply or fold the additive readiness-pack links and exact `OFF-02`/`OFF-05` traceability into `PROJECT_STATE.md` only after owner approval.
 
 ---
 
@@ -9,7 +9,7 @@
 ```markdown
 ### Post-Merge `develop` Baseline & Readiness Consolidation (2026-12-25)
 
-- **Verified `develop` HEAD:** `1fd998ac9f452a8f62bf4dec885b36a3c4606958` (post-merge CI `51834317295` — **PASS**: `secrets-scan` 6s + `build-test-and-gates` 4m42s; 0 warnings/0 errors; Access and Public coverage gates, NuGet audit, Docker image smoke, and Compose PG18 role isolation all green).
+- **Verified `develop` HEAD:** `de66f3a118e93bd61ef89ca541d46469cd04a295` (PR #9 merged; post-merge CI `51839242962` — **PASS**; builds on P06 PR #8 merge `1fd998ac9f452a8f62bf4dec885b36a3c4606958`, CI `51834317295` PASS).
 - **Merged PRs since P02 baseline (`46f559d`):**
   - PR #4 (`69ee70d`, CI `51828375698` / `51828380880`) → `75777e8` (P00 proof server `SS-STD-001` compliance, 0 suppressions).
   - PR #6 (`fe8fd5c`, CI `51829573709`) → `e813dcb` (Access policy edge-case tests & clinic security invariants).
@@ -31,6 +31,6 @@
 
 ---
 
-## Reconciliation Notes Against PR #9 (`925abce7`)
-- PR #9 updates `PROJECT_STATE.md` directly with P06 post-merge baseline consolidation.
-- Keeping this reconciliation in a separate file allows PR #9 and the readiness pack PR to merge in either order with **zero merge conflicts**, after which the owner/coordinator can fold the 3 readiness-artifact links and `OFF-02`/`OFF-05` summary into `PROJECT_STATE.md` in one clean line.
+## Reconciliation Notes Against Merged PR #9 (`de66f3a1`)
+- PR #9 (`925abce7`) has been merged into `develop` at `de66f3a118e93bd61ef89ca541d46469cd04a295` (CI `51839242962` PASS).
+- Keeping this proposal in a separate file keeps PR #10 conflict-free and lets the owner fold the 3 readiness-artifact links and exact `OFF-02`/`OFF-05` + four-step E06 gate wording into `PROJECT_STATE.md` in a single follow-up line once PR #10 is approved.
