@@ -229,6 +229,44 @@ public sealed class ClinicUiApiAdapterTests
             ? JsonResponse(HttpStatusCode.OK, $$"""{"account_id":"{{AccountId:D}}","device_id":"Desk-01","last_online_auth_utc":"2027-03-10T08:00:00Z","unlock_expires_utc":"2027-03-11T08:00:00Z","patients":[],"appointments":[],"treatments":[],"receipt_keys":[]}""")
             : new HttpResponseMessage(HttpStatusCode.Unauthorized);
 
+    [Fact]
+    public async Task R05LostFirstSyncResponseKeepsPendingUntilRetryReceiptVerified()
+    {
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var op = new SyncOperationEnvelopeInput(Guid.NewGuid(), AccountId, "Desk-01", "patient.update", Guid.NewGuid(), 1L, new { });
+        var attempts = 0;
+        var svc = BuildDropFirstSyncService(ecdsa, op, () => ++attempts == 1);
+        await Assert.ThrowsAsync<HttpRequestException>(() => svc.SubmitSyncOperationAsync(op, CancellationToken.None));
+        Assert.Single(await svc.ListPendingAndConflictsAsync(CancellationToken.None), i => i.OperationId == op.OperationId && i.State == "pending");
+        var retry = await svc.SubmitSyncOperationAsync(op, CancellationToken.None);
+        Assert.True(retry.Succeeded && !retry.IsConflict);
+        Assert.Empty(await svc.ListPendingAndConflictsAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task R05LockAndUnauthorizedClearStaleOfflineCopyAndKeys()
+    {
+        var allowCopy = true;
+        var store = new SpyOfflineWorkspaceStore();
+        var svc = new ApiOfflineSyncUiService(BuildClient(new StubHttpHandler(req => RouteOfflineCopyToggle(req, allowCopy))), null, () => FixedNow, null, store);
+        Assert.NotNull(await svc.HydrateOfflineCopyAsync(CancellationToken.None));
+        await svc.RequestLockAsync(CancellationToken.None);
+        allowCopy = false;
+        var banner = await svc.GetBannerStateAsync(CancellationToken.None);
+        var boot = await svc.BootstrapDurableOfflineAsync(AccountId, "VaultPin#2026!", ["Receptionist"], CancellationToken.None);
+        Assert.True(banner.IsLocked && !boot.Succeeded && store.BootstrapCalls == 0);
+    }
+
+    private static ApiOfflineSyncUiService BuildDropFirstSyncService(ECDsa ecdsa, SyncOperationEnvelopeInput op, Func<bool> shouldDrop)
+    {
+        var keyJson = BuildKeysetJson(ecdsa);
+        var receipt = SignReceiptJson(ecdsa, op, "accepted", "2");
+        var handler = new StubHttpHandler(req => req.RequestUri!.AbsolutePath == "/api/v1/sync/operations" && shouldDrop()
+            ? throw new HttpRequestException("Simulated network drop after server commit")
+            : RouteSignedSync(req, keyJson, receipt, receipt, op.OperationId));
+        return new ApiOfflineSyncUiService(BuildClient(handler), null, () => FixedNow);
+    }
+
     private sealed class SpyOfflineWorkspaceStore : IClinicOfflineWorkspaceStore
     {
         public int BootstrapCalls { get; private set; }

@@ -541,3 +541,22 @@ test("Passive offline status and list reads never extend inactivity and expose o
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function verifyColdStartOfflineReloadReview(cdp, sessionId) {
+  const expression = "import('/harness/browserHarnessScenarios.mjs').then(m => m.inspectColdStartOfflineReloadReview())";
+  const result = await cdp.evalAsync(sessionId, expression);
+  console.log("Cold-start offline reload review:", JSON.stringify(result));
+  assert.deepEqual(result, { bootOk: true, lockedReason: "session_locked", unlockOk: true, restoredAccount: "cold-start-account", restoredCount: 1 });
+}
+
+test("Cold-start offline reload fails closed while locked and restores scoped encrypted offline copy after local unlock", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyColdStartOfflineReloadReview(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});

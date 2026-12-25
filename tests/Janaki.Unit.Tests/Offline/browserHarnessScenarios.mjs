@@ -567,3 +567,15 @@ export async function inspectPassiveStatusReview(baseUtc) {
   coord.dispose();
   return { ...reads, expiryReason: expired.reason, unlockedAfterExpiry: seeded.session.isUnlocked, keyCleared: seeded.session.dek === null };
 }
+
+export async function inspectColdStartOfflineReloadReview() {
+  const adapter = await import("/js/clinicOfflineWorkspaceAdapter.js");
+  const now = Date.now();
+  const copy = { account_id: "cold-start-account", device_id: "cold-start-device", roles: ["Receptionist"], patients: [{ patient_id: "10000000-0000-0000-0000-000000000001", clinic_number: "SYN-COLD", full_name: "Synthetic Cold Patient", is_active: true, row_version: "1" }] };
+  const boot = await adapter.bootstrapOfflinePartition({ accountId: "cold-start-account", deviceId: "cold-start-device", roles: ["Receptionist"], passphrase: "ColdStartPin#2026!", serverLastOnlineAuthUtcMs: now, nowUtcMs: now, offlineCopyPayload: copy });
+  await adapter.lockWorkspaceNow();
+  const lockedRead = await adapter.readCachedOfflineCopy(now + 1000);
+  const unlocked = await adapter.unlockOfflineWorkspace({ accountId: "cold-start-account", roles: ["Receptionist"], passphrase: "ColdStartPin#2026!", nowUtcMs: now + 2000 });
+  const restored = await adapter.readCachedOfflineCopy(now + 2000);
+  return { bootOk: boot.ok, lockedReason: lockedRead.reason, unlockOk: unlocked.ok, restoredAccount: restored.payload?.account_id, restoredCount: restored.payload?.patients?.length ?? 0 };
+}
