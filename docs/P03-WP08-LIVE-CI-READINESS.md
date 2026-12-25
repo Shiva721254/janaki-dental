@@ -28,3 +28,20 @@ node deploy/check-wp08-live-gate.mjs
 - The CLI returned 1 when executed without the live harness, as expected. A local syntax check passed; the repository's pinned syntax-aware analyzer checked the two new JS files, 27 functions, maximum 6 implementation lines, zero violations.
 - This review branch deliberately does not activate the live gate on the incomplete core branch. The full live server/browser suite was not executed: local Docker API access is denied. No CI pass, application acceptance or actual recovery release is claimed for this readiness work.
 - Retain V16, V18, OP-02, OFF-02, OFF-05, provider/key lifecycle/restore, manual accessibility evidence and breached-password screening obligations; no production escrow, real patient data, fieldwork or deployment.
+
+## Independent integration readiness matrix (not final acceptance)
+
+R06 contributor evidence is useful but must not be conflated with independently executed live acceptance or a combined candidate. The following is the handover checklist when the contributor returns a new exact SHA.
+
+| Gate | Independently observed so far | Next evidence required |
+| --- | --- | --- |
+| E01 | Accepted server-side WP01-WP05 and R06 green PG18 integration suite | Reconfirm named journey and assertions on final combined SHA, not merely aggregate count |
+| E02 | Offline gate green; contributor reports full dropped-response and cold-start workflow | Execute actual live gate, verify durable outcome and signed retry/conflict assertions |
+| E03 | R06 green browser and wire-interop suites; prior independent local receipt/gate rerun passed | Reconfirm preserved identity and receipt negatives on combined SHA |
+| E04 | R06 green browser security suite | Reconfirm expiry, rollback, idle, lockout and cross-tab evidence with no skipped cases |
+| E05 | R06 green API/PG18 tests; contributor reports live five-role matrix | Independently verify verified-role context, online identity-transition boundaries and live role assertions |
+| E06 | R06 green offline storage suites; retained recovery/provider obligations remain open | Confirm eviction/reload/queued-operation behavior and explicit recovery boundary; no production key release |
+| E07 | Contributor reports live workflows and responsive checks; separate responsive gate passed | Run rendered live application workflows; record scoped real manual accessibility evidence, no conformance claim |
+| E08 | Both R06 CI jobs passed; separate live-wrapper self-tests passed | Integrate reviewed candidate and activate actual required live gate; all existing jobs plus live suite green on exact combined SHA |
+
+No row is promoted to final integrated acceptance by this readiness matrix. The present formal P03 status remains WP01-WP05 accepted (5/8); WP06-WP08 remain under review. Owner acceptance remains separate from technical verification.
