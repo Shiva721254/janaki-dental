@@ -43,9 +43,17 @@ $COMPOSE exec -T clinic-db psql -U janaki_migrator -d janaki_clinic_dev -v ON_ER
 $COMPOSE exec -T public-db psql -U janaki_public_migrator -d janaki_public_dev -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/01-init-public-db.sql >/dev/null
 
 echo "6a. Verifying repeatable P03 module-owned migrations..."
-for migration in 02-p03-patients.sql 03-p03-catalogue.sql 04-p03-appointments.sql 05-p03-sync.sql 06-p03-recovery-challenge.sql 07-p03-recovery-intent.sql; do
-  $COMPOSE exec -T clinic-db psql -U janaki_migrator -d janaki_clinic_dev -v ON_ERROR_STOP=1 -f "/docker-entrypoint-initdb.d/$migration" >/dev/null
-done
+$COMPOSE exec -T clinic-db sh -eu -c '
+  count=0
+  for migration in /docker-entrypoint-initdb.d/*.sql; do
+    case "$migration" in
+      /docker-entrypoint-initdb.d/01-init-clinic-db.sql) continue ;;
+    esac
+    psql -U janaki_migrator -d janaki_clinic_dev -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
+    count=$((count + 1))
+  done
+  test "$count" -gt 0
+'
 P03_TABLES=$($COMPOSE exec -T clinic-db psql -U janaki_migrator -d janaki_clinic_dev -tAc \
   "SELECT count(*) FROM information_schema.tables WHERE (table_schema, table_name) IN (('patients','patient'), ('catalogue','treatment'), ('appointments','appointment'));")
 [ "$P03_TABLES" = "3" ]
