@@ -1,0 +1,72 @@
+name: P06 warm preview visual evidence (isolated CI)
+
+on:
+  push:
+    branches: [review/jdc-p06-warm-visual-rehearsal]
+
+permissions:
+  contents: read
+
+jobs:
+  visual-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout review candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Build exact public application image for verification
+        run: docker build -f deploy/Dockerfile.public -t janaki-visual-review:ci .
+
+      - name: Capture actual browser viewport screenshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v google-chrome
+          google-chrome --version
+          evidence="${RUNNER_TEMP}/janaki-visual-evidence"
+          mkdir -p "$evidence"
+          name="janaki-visual-${GITHUB_RUN_ID}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          docker run --rm -d --name "$name" --env ASPNETCORE_ENVIRONMENT=Staging \
+            -p 127.0.0.1:18081:8081 --cap-drop ALL \
+            --security-opt no-new-privileges:true janaki-visual-review:ci >/dev/null
+          base=http://127.0.0.1:18081
+          for i in $(seq 1 30); do
+            if curl -sf "$base/health" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf "$base/health" >/dev/null
+          curl -sf "$base/" | grep -F 'Your smile deserves care.'
+          curl -sf "$base/Request" | grep -F 'Request submission is disabled'
+          curl -sf -o /dev/null "$base/images/dental-room-concept.jpg"
+          for size in 390x844 768x1024 1440x1000; do
+            width="${size%x*}"
+            height="${size#*x}"
+            for route in / /Treatments /Team /Contact /Request /Privacy; do
+              slug="${route#/}"
+              slug="${slug:-Home}"
+              file="$evidence/$slug-$size.png"
+              profile="$(mktemp -d)"
+              timeout 50s google-chrome --headless --disable-gpu --disable-background-networking \
+                --disable-extensions --no-first-run --no-default-browser-check \
+                --force-device-scale-factor=1 --window-size="$width,$height" \
+                --user-data-dir="$profile" --virtual-time-budget=2000 \
+                --screenshot="$file" "$base$route" >/dev/null
+              python3 -c 'import struct,sys; p,w,h=sys.argv[1:]; f=open(p,"rb"); assert f.read(8)==b"\x89PNG\r\n\x1a\n"; f.read(8); assert struct.unpack(">II", f.read(8))==(int(w),int(h)), "Unexpected screenshot geometry"' "$file" "$width" "$height"
+              rm -rf -- "$profile"
+              printf '%s %s captured\n' "$route" "$size"
+            done
+          done
+          printf 'Source commit: %s\nApp source tree: %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD:src/Janaki.Public.Web)" > "$evidence/source.txt"
+          google-chrome --version >> "$evidence/source.txt"
+
+      - name: Upload private one-day synthetic review screenshots
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: janaki-warm-preview-visual-evidence
+          path: ${{ runner.temp }}/janaki-visual-evidence/
+          retention-days: 1
+          if-no-files-found: error
