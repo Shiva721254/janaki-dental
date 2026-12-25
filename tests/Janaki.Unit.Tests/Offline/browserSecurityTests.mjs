@@ -505,3 +505,21 @@ test("Durable sealed outbox: signed transitions persist, reviewed conflicts rema
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+async function verifyAdapterBoundaryReview(cdp, sessionId) {
+  const expression = "import('/harness/browserHarnessScenarios.mjs').then(m => m.inspectAdapterBoundaryReview())";
+  const result = await cdp.evalAsync(sessionId, expression);
+  console.log("WP08 adapter boundary review:", JSON.stringify(result));
+  assert.deepEqual(result, { idleStillUnlocked: false, idlePendingCount: 0, raceCount: 0, finalUnlocked: false });
+}
+
+test("WP08 adapter status expiry and concurrent lock during list must expose no stale metadata", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyAdapterBoundaryReview(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});

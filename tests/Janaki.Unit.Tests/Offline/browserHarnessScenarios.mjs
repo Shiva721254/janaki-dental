@@ -499,3 +499,42 @@ export async function inspectDurableCoreReceiptReview(fixture) {
   coordinator.dispose();
   return { transitions, isolation };
 }
+async function seedAdapterSession(adapter, nowUtcMs) {
+  const accountId = "synthetic-adapter-review";
+  const deviceId = "synthetic-adapter-device";
+  const bootstrap = await adapter.bootstrapOfflinePartition({ accountId, deviceId, roles: ["Receptionist"], passphrase: "SyntheticReviewPin#1", serverLastOnlineAuthUtcMs: nowUtcMs, nowUtcMs });
+  if (!bootstrap.ok) throw new Error(bootstrap.reason);
+  const queued = await adapter.enqueueDurableOperation({ accountId, authorAccountId: accountId, deviceId, operationId: crypto.randomUUID(), expectedRowVersion: "1", operationType: "patient.update", resourceId: crypto.randomUUID(), summaryLabel: "Synthetic review", payload: { synthetic: true }, nowUtcMs });
+  if (!queued.ok) throw new Error(queued.reason);
+}
+
+async function probeAdapterLockRace(adapter, nowUtcMs) {
+  const original = navigator.locks.request.bind(navigator.locks);
+  let locked;
+  navigator.locks.request = (name, callback) => original(name, async (heldLock) => {
+    const result = await callback(heldLock);
+    if (!locked) locked = adapter.lockWorkspaceNow();
+    return result;
+  });
+  try { return (await adapter.listDurableOperations(nowUtcMs)).length; }
+  finally { navigator.locks.request = original; await locked; }
+}
+
+async function probeAdapterIdleExpiry(adapter) {
+  const now = Date.now();
+  await seedAdapterSession(adapter, now);
+  const originalNow = Date.now;
+  Date.now = () => now + 11 * 60000;
+  try { return await adapter.getWorkspaceSecurityState(); }
+  finally { Date.now = originalNow; }
+}
+
+export async function inspectAdapterBoundaryReview() {
+  const adapter = await import("/js/clinicOfflineWorkspaceAdapter.js");
+  const nowUtcMs = Date.now();
+  await seedAdapterSession(adapter, nowUtcMs);
+  const raceCount = await probeAdapterLockRace(adapter, nowUtcMs);
+  const finalUnlocked = (await adapter.getWorkspaceSecurityState()).hasUnlockedSession;
+  const expiredStatus = await probeAdapterIdleExpiry(adapter);
+  return { idleStillUnlocked: expiredStatus.hasUnlockedSession, idlePendingCount: expiredStatus.pendingCount, raceCount, finalUnlocked };
+}
