@@ -19,6 +19,8 @@
 body { margin: 0; line-height: 1.65; min-height: 100vh; display: flex; flex-direction: column; }
 a { color: var(--teal); text-underline-offset: .23em; }
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, main:focus-visible { outline: 3px solid #8a4c13; outline-offset: 3px; }
+/* Native date subfields can own focus without matching :focus-visible on the input. */
+input[type="date"]:focus-within { outline: 3px solid #8a4c13; outline-offset: 3px; }
 .skip { position: absolute; transform: translateY(-150%); padding: .8rem 1rem; background: white; z-index: 3; }
 .skip:focus { transform: none; }
 .notice { padding: .55rem 1rem; color: #593712; background: #fff0cf; text-align: center; font-size: .85rem; }
