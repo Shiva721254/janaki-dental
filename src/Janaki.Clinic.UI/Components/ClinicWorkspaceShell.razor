@@ -12,7 +12,7 @@
   @if (_bannerState.IsLocked || !_session.IsAuthenticated)
   {
     <main id="main-content" tabindex="-1">
-      <LockAndReauthPanel State="_bannerState" OnReauthenticateRequested="ReauthenticateAsync" />
+      <LockAndReauthPanel State="_bannerState" OnReauthenticateRequested="ReauthenticateAsync" OnOfflineSessionUnlocked="HandleOfflineUnlockedAsync" />
     </main>
   }
   else
@@ -42,6 +42,7 @@
 @code {
     private string _activeTab = "patients";
     private string? _deviceId;
+    private long _refreshSeq;
     private ClinicSessionViewModel _session = ClinicSessionViewModel.Unauthenticated;
     private OfflineBannerState _bannerState = new(false, IsLocked: true, false, false, 0, 0, "Locked — Verifying Session…");
 
@@ -54,27 +55,62 @@
 
     private Task HandleExternalLockAsync()
     {
+        _refreshSeq++;
         _session = ClinicSessionViewModel.Unauthenticated;
         _deviceId = null;
         _bannerState = _bannerState with { IsLocked = true, StatusMessage = "Session Locked — Reauthentication Required" };
         return InvokeAsync(StateHasChanged);
     }
 
+    private async Task HandleOfflineUnlockedAsync(ClinicSessionViewModel offlineSession)
+    {
+        _refreshSeq++;
+        _session = offlineSession;
+        _deviceId = offlineSession.DeviceId;
+        if (!_session.CanReadPatients && _activeTab == "patients") _activeTab = "catalogue";
+        _bannerState = await OfflineSyncService.GetBannerStateAsync(CancellationToken.None);
+    }
+
     private async Task RefreshBannerAsync()
     {
+        var seq = ++_refreshSeq;
         var banner = await OfflineSyncService.GetBannerStateAsync(CancellationToken.None);
-        if (banner.IsOnline) _session = await AuthService.GetCurrentSessionAsync(CancellationToken.None);
-        else if (banner.IsLocked) _session = ClinicSessionViewModel.Unauthenticated;
+        if (seq != _refreshSeq) return;
+        await ApplyBannerSessionAsync(banner, seq);
+    }
+
+    private async Task ApplyBannerSessionAsync(OfflineBannerState banner, long seq)
+    {
+        if (banner.IsOnline) await ReconcileOnlineSessionAsync(seq);
+        else if (banner.IsLocked) ResetSessionState();
+        if (seq != _refreshSeq) return;
         _bannerState = _session.IsAuthenticated ? banner : banner with { IsLocked = true };
         if (_session.IsAuthenticated && !_session.CanReadPatients && _activeTab == "patients") _activeTab = "catalogue";
         if (banner.IsOnline && _session.IsAuthenticated) _deviceId = (await OfflineSyncService.HydrateOfflineCopyAsync(CancellationToken.None))?.DeviceId ?? _deviceId;
+    }
+
+    private async Task ReconcileOnlineSessionAsync(long seq)
+    {
+        var next = await AuthService.GetCurrentSessionAsync(CancellationToken.None);
+        if (seq != _refreshSeq) return;
+        if (!next.IsAuthenticated || IdentityChanged(_session, next)) await OfflineSyncService.ClearLocalIdentityStateAsync(CancellationToken.None);
+        _session = next;
         if (!_session.IsAuthenticated) _deviceId = null;
+    }
+
+    private static bool IdentityChanged(ClinicSessionViewModel prev, ClinicSessionViewModel next) =>
+        prev.IsAuthenticated && (prev.AccountId != next.AccountId || !prev.Roles.SequenceEqual(next.Roles, StringComparer.Ordinal));
+
+    private void ResetSessionState()
+    {
+        _session = ClinicSessionViewModel.Unauthenticated;
+        _deviceId = null;
     }
 
     private async Task LockAsync()
     {
-        _session = ClinicSessionViewModel.Unauthenticated;
-        _deviceId = null;
+        _refreshSeq++;
+        ResetSessionState();
         _bannerState = await OfflineSyncService.RequestLockAsync(CancellationToken.None);
     }
 

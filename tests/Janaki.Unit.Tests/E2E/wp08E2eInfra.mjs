@@ -179,16 +179,26 @@ export async function seedSyntheticClinicData(baseUrl, bootstrapToken) {
 
 async function createStaffAndCatalogue(client, owner, device) {
   const mfa = (delta) => generateTotp(owner.totpSecretBase32, Date.now() + delta);
-  const rec = (await client.postWithCsrf("/api/v1/access/accounts", { username: "rec.synth", displayName: "Synth Receptionist", initialPassword: "RecSynthPassword#2026!", roles: [1], stepUpMfaCode: mfa(-30000) })).json;
-  const den = (await client.postWithCsrf("/api/v1/access/accounts", { username: "den.synth", displayName: "Synth Dentist", initialPassword: "DenSynthPassword#2026!", roles: [2], stepUpMfaCode: mfa(0) })).json;
-  const asst = (await client.postWithCsrf("/api/v1/access/accounts", { username: "asst.synth", displayName: "Synth Assistant", initialPassword: "AsstSynthPassword#2026!", roles: [3], stepUpMfaCode: mfa(30000) })).json;
-  return { device, rec, den, asst };
+  const admin = (await client.postWithCsrf("/api/v1/access/accounts", { username: "admin.synth", displayName: "Synth Admin", initialPassword: "AdminSynthPassword#2026!", roles: [4], stepUpMfaCode: mfa(-30000) })).json;
+  const rec = (await client.postWithCsrf("/api/v1/access/accounts", { username: "rec.synth", displayName: "Synth Receptionist", initialPassword: "RecSynthPassword#2026!", roles: [1], stepUpMfaCode: mfa(0) })).json;
+  const { den, asst } = await createDentistAndAssistantViaAdmin(client.baseUrl, admin, device);
+  return { device, owner, admin, rec, den, asst };
 }
 
-function dispatchCdp(pending, consoleLogs, raw) {
+async function createDentistAndAssistantViaAdmin(baseUrl, admin, device) {
+  const adminClient = new CookieHttpClient(baseUrl);
+  await adminClient.postWithCsrf("/api/v1/auth/login", { username: "admin.synth", password: "AdminSynthPassword#2026!", mfaCode: admin.recoveryCodes[0], isRecoveryCode: true, deviceId: device.deviceId, deviceCredential: device.deviceCredential });
+  const mfa = (delta) => generateTotp(admin.totpSecretBase32, Date.now() + delta);
+  const den = (await adminClient.postWithCsrf("/api/v1/access/accounts", { username: "den.synth", displayName: "Synth Dentist", initialPassword: "DenSynthPassword#2026!", roles: [2], stepUpMfaCode: mfa(-30000) })).json;
+  const asst = (await adminClient.postWithCsrf("/api/v1/access/accounts", { username: "asst.synth", displayName: "Synth Assistant", initialPassword: "AsstSynthPassword#2026!", roles: [3], stepUpMfaCode: mfa(0) })).json;
+  return { den, asst };
+}
+
+function dispatchCdp(pending, consoleLogs, listeners, raw) {
   const msg = JSON.parse(raw);
   if (msg.method === "Runtime.consoleAPICalled") consoleLogs.push(msg.params.args.map((a) => a.value ?? a.description).join(" "));
   if (msg.method === "Runtime.exceptionThrown") consoleLogs.push(msg.params.exceptionDetails?.exception?.description ?? msg.params.exceptionDetails?.text);
+  if (msg.method && listeners.has(msg.method)) listeners.get(msg.method)(msg.params, msg.sessionId);
   if (!msg.id || !pending.has(msg.id)) return;
   const { resolve, reject } = pending.get(msg.id);
   pending.delete(msg.id);
@@ -203,8 +213,14 @@ export class LiveCdpClient {
     this.userDataDir = userDataDir;
     this.nextId = 1;
     this.pending = new Map();
+    this.listeners = new Map();
     this.consoleLogs = [];
-    ws.addEventListener("message", (ev) => dispatchCdp(this.pending, this.consoleLogs, ev.data));
+    ws.addEventListener("message", (ev) => dispatchCdp(this.pending, this.consoleLogs, this.listeners, ev.data));
+  }
+
+  onEvent(method, handler) {
+    if (handler) this.listeners.set(method, handler);
+    else this.listeners.delete(method);
   }
 
   static async launch(exe) {

@@ -33,7 +33,10 @@
             </td>
             @if (CanWrite)
             {
-              <td><button type="button" class="btn btn-secondary" @onclick='() => UpdateStatusAsync(a, "cancelled")'>Cancel</button></td>
+              <td>
+                <button type="button" class="btn btn-secondary" @onclick="() => BeginReschedule(a)">Reschedule</button>
+                <button type="button" class="btn btn-secondary" @onclick='() => UpdateStatusAsync(a, "cancelled")'>Cancel</button>
+              </td>
             }
           </tr>
         }
@@ -43,15 +46,21 @@
 
   @if (CanWrite)
   {
-    <div class="grid-two" style="margin-top: 1rem;">
-      <div class="field"><label for="book-patient">Patient ID (UUID)</label><input id="book-patient" @bind="_patientIdText" /></div>
+    <h3 style="margin-top: 1rem;">@(_reschedulingId is null ? "Book Appointment" : "Reschedule Appointment")</h3>
+    <div class="grid-two">
+      <div class="field"><label for="book-patient">Patient ID (UUID)</label><input id="book-patient" @bind="_patientIdText" disabled="@(_reschedulingId is not null)" /></div>
       <div class="field"><label for="book-dentist">Dentist Account ID (UUID)</label><input id="book-dentist" @bind="_dentistIdText" /></div>
+      <div class="field"><label for="book-treatment">Treatment ID (optional UUID)</label><input id="book-treatment" @bind="_treatmentIdText" /></div>
       <div class="field"><label for="book-date">Clinic Date (YYYY-MM-DD)</label><input id="book-date" @bind="_clinicDate" /></div>
       <div class="field"><label for="book-chair">Chair Number</label><input id="book-chair" type="number" min="1" max="8" @bind="_chairNumber" /></div>
       <div class="field"><label for="book-start">Start Time (HH:mm)</label><input id="book-start" @bind="_startTime" /></div>
       <div class="field"><label for="book-end">End Time (HH:mm)</label><input id="book-end" @bind="_endTime" /></div>
     </div>
-    <button type="button" class="btn" @onclick="BookAppointmentAsync">Save Appointment</button>
+    <button type="button" class="btn" @onclick="BookAppointmentAsync">@(_reschedulingId is null ? "Save Appointment" : "Save Reschedule")</button>
+    @if (_reschedulingId is not null)
+    {
+      <button type="button" class="btn btn-secondary" @onclick="ResetBookingForm">Cancel Reschedule</button>
+    }
   }
 </section>
 
@@ -60,9 +69,12 @@
     public bool CanWrite { get; set; }
 
     private string _viewMode = "daily";
+    private Guid? _reschedulingId;
+    private long _rescheduleRowVersion = 1L;
     private string _patientIdText = string.Empty;
     private string _dentistIdText = string.Empty;
-    private string _clinicDate = "2027-03-10";
+    private string _treatmentIdText = string.Empty;
+    private string _clinicDate = TodayKathmandu();
     private int _chairNumber = 1;
     private string _startTime = "09:00";
     private string _endTime = "09:30";
@@ -71,30 +83,71 @@
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
+    private static string TodayKathmandu() =>
+        DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(345)).DateTime).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    private void BeginReschedule(AppointmentViewModel a)
+    {
+        _reschedulingId = a.AppointmentId;
+        _rescheduleRowVersion = a.RowVersion;
+        _patientIdText = a.PatientId.ToString("D");
+        _dentistIdText = a.DentistAccountId.ToString("D");
+        _treatmentIdText = a.TreatmentId?.ToString("D") ?? string.Empty;
+        _clinicDate = a.ClinicDate;
+        _chairNumber = a.ChairNumber;
+        _startTime = a.StartTimeLabel;
+        _endTime = a.EndTimeLabel;
+    }
+
+    private void ResetBookingForm()
+    {
+        _reschedulingId = null;
+        _rescheduleRowVersion = 1L;
+    }
+
     private async Task SwitchViewAsync(string mode)
     {
         _viewMode = mode;
         await LoadAsync();
     }
 
-    private async Task LoadAsync() =>
-        _appointments = await AppointmentService.ListScheduleAsync(_viewMode, CancellationToken.None);
+    private async Task LoadAsync()
+    {
+        try { _appointments = await AppointmentService.ListScheduleAsync(_viewMode, CancellationToken.None); }
+        catch (HttpRequestException) { _feedback = new(false, "Offline mode: schedule requires server connectivity."); }
+    }
 
     private async Task BookAppointmentAsync()
     {
-        if (!Guid.TryParse(_patientIdText, out var pid) || !Guid.TryParse(_dentistIdText, out var did))
+        if (!TryBuildBookingInput(out var input)) return;
+        try
         {
-            _feedback = new UiActionFeedback(false, "Valid Patient ID and Dentist Account ID are required.");
-            return;
+            _feedback = _reschedulingId is null
+                ? await AppointmentService.SubmitBookingAsync(input, CancellationToken.None)
+                : await AppointmentService.RescheduleAsync(_reschedulingId.Value, _rescheduleRowVersion, input, CancellationToken.None);
+            if (_feedback.Succeeded) ResetBookingForm();
+            await LoadAsync();
         }
-        var input = new AppointmentBookingInput(pid, did, null, _chairNumber, _clinicDate, _startTime, _endTime);
-        _feedback = await AppointmentService.SubmitBookingAsync(input, CancellationToken.None);
-        await LoadAsync();
+        catch (HttpRequestException) { _feedback = new(false, "Online connectivity is required to save or reschedule appointments."); }
+    }
+
+    private bool TryBuildBookingInput(out AppointmentBookingInput input)
+    {
+        input = default!;
+        if (!Guid.TryParse(_patientIdText, out var pid) || !Guid.TryParse(_dentistIdText, out var did)) { _feedback = new(false, "Valid Patient ID and Dentist Account ID are required."); return false; }
+        Guid? tid = null;
+        if (!string.IsNullOrWhiteSpace(_treatmentIdText) && Guid.TryParse(_treatmentIdText, out var parsedTid)) tid = parsedTid;
+        input = new AppointmentBookingInput(pid, did, tid, _chairNumber, _clinicDate, _startTime, _endTime);
+        return true;
     }
 
     private async Task UpdateStatusAsync(AppointmentViewModel a, string status)
     {
-        _feedback = await AppointmentService.ChangeStatusAsync(a.AppointmentId, a.RowVersion, status, CancellationToken.None);
-        await LoadAsync();
+        try
+        {
+            _feedback = await AppointmentService.ChangeStatusAsync(a.AppointmentId, a.RowVersion, status, CancellationToken.None);
+            await LoadAsync();
+        }
+        catch (HttpRequestException) { _feedback = new(false, "Online connectivity is required to update appointment status."); }
     }
 }

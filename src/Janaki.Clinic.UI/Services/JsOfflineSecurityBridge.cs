@@ -105,6 +105,18 @@ public sealed class JsOfflineWorkspaceStore(IJSRuntime jsRuntime) : IClinicOffli
         return new UiActionFeedback(res.Ok, res.Ok ? "Encrypted offline vault unlocked." : $"Offline unlock failed ({res.Reason}).");
     }
 
+    public async Task<ColdStartOfflineUnlockResult> UnlockColdStartOfflineWorkspaceAsync(
+        Guid accountId, string passphrase, CancellationToken cancellationToken)
+    {
+        var mod = await GetModuleAsync(cancellationToken);
+        var opts = new JsColdUnlockArgs(accountId.ToString("D"), passphrase, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var res = await mod.InvokeAsync<JsColdUnlockResult>("unlockColdStartOfflineWorkspace", cancellationToken, opts);
+        if (res is null || !res.Ok || !Guid.TryParse(res.AccountId, out var id) || string.IsNullOrWhiteSpace(res.DeviceId) || res.Roles is null || res.Roles.Length == 0)
+            return new(false, $"Offline unlock failed ({res?.Reason ?? "unverified_offline_identity"}).", null);
+        var session = new ClinicSessionViewModel(true, id, $"offline:{id:D}"[..16], res.Roles, [], res.DeviceId, IsOfflineLocalSession: true);
+        return new(true, "Offline local vault unlocked from verified encrypted copy.", session);
+    }
+
     public async Task<CachedOfflineCopyResult> ReadCachedOfflineCopyAsync(CancellationToken cancellationToken)
     {
         var mod = await GetModuleAsync(cancellationToken);
@@ -132,6 +144,10 @@ public sealed class JsOfflineWorkspaceStore(IJSRuntime jsRuntime) : IClinicOffli
     private sealed record JsBootstrapArgs(string AccountId, string DeviceId, IReadOnlyList<string> Roles, string Passphrase, long ServerLastOnlineAuthUtcMs, long NowUtcMs, object? OfflineCopyPayload);
 
     private sealed record JsUnlockArgs(string AccountId, IReadOnlyList<string> Roles, string Passphrase, long NowUtcMs);
+
+    private sealed record JsColdUnlockArgs(string AccountId, string Passphrase, long NowUtcMs);
+
+    private sealed record JsColdUnlockResult(bool Ok, string? Reason, string? AccountId, string? DeviceId, string[]? Roles);
 
     private sealed record JsEnqueueArgs(string OperationId, string AuthorAccountId, string DeviceId, string OperationType, string ResourceId, string ExpectedRowVersion, string SummaryLabel, object Payload, long NowUtcMs);
 

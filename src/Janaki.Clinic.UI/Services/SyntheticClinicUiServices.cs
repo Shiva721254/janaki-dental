@@ -242,6 +242,13 @@ public sealed class SyntheticOfflineSyncUiService : IOfflineSyncUiService
         return Task.FromResult(new UiActionFeedback(true, "Synthetic preview offline vault unlocked."));
     }
 
+    public Task<ColdStartOfflineUnlockResult> UnlockColdStartOfflineAsync(
+        Guid accountId, string passphrase, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(new ColdStartOfflineUnlockResult(false, "Offline cold-start unlock is disabled in synthetic preview.", null));
+    }
+
     public Task<IReadOnlyList<PatientViewModel>> ReadCachedOfflinePatientsAsync(string? query, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

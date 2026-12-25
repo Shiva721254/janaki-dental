@@ -30,6 +30,7 @@
             @if (CanWrite)
             {
               <td>
+                <button type="button" class="btn btn-secondary" @onclick="() => BeginEdit(item)">Edit</button>
                 <button type="button" class="btn btn-secondary" @onclick="() => ToggleActiveAsync(item)">@(item.IsActive ? "Deactivate" : "Reactivate")</button>
               </td>
             }
@@ -41,13 +42,18 @@
 
   @if (CanWrite)
   {
-    <div class="grid-two" style="margin-top: 1rem;">
-      <div class="field"><label for="cat-code">Code</label><input id="cat-code" @bind="_form.Code" /></div>
+    <h3 style="margin-top: 1rem;">@(_editingId is null ? "Add Treatment" : "Edit Treatment")</h3>
+    <div class="grid-two">
+      <div class="field"><label for="cat-code">Code</label><input id="cat-code" @bind="_form.Code" disabled="@(_editingId is not null)" /></div>
       <div class="field"><label for="cat-name">Treatment Name</label><input id="cat-name" @bind="_form.Name" /></div>
       <div class="field"><label for="cat-dur">Duration (min)</label><input id="cat-dur" type="number" min="5" max="480" @bind="_form.DefaultDurationMinutes" /></div>
       <div class="field"><label for="cat-fee">Default Fee (NPR)</label><input id="cat-fee" type="number" step="0.01" min="0" @bind="_form.DefaultFeeNpr" /></div>
     </div>
-    <button type="button" class="btn" @onclick="SaveTreatmentAsync">Add Treatment</button>
+    <button type="button" class="btn" @onclick="SaveTreatmentAsync">@(_editingId is null ? "Add Treatment" : "Update Treatment")</button>
+    @if (_editingId is not null)
+    {
+      <button type="button" class="btn btn-secondary" @onclick="ResetForm">Cancel Edit</button>
+    }
   }
 </section>
 
@@ -56,11 +62,24 @@
     public bool CanWrite { get; set; }
 
     private bool _includeInactive;
+    private Guid? _editingId;
     private IReadOnlyList<TreatmentViewModel> _items = [];
     private TreatmentFormModel _form = new();
     private UiActionFeedback? _feedback;
 
     protected override Task OnInitializedAsync() => LoadAsync();
+
+    private void BeginEdit(TreatmentViewModel item)
+    {
+        _editingId = item.TreatmentId;
+        _form = new TreatmentFormModel { Code = item.Code, Name = item.Name, DefaultDurationMinutes = item.DefaultDurationMinutes, DefaultFeeNpr = item.DefaultFeeNpr, ExpectedRowVersion = item.RowVersion };
+    }
+
+    private void ResetForm()
+    {
+        _editingId = null;
+        _form = new TreatmentFormModel();
+    }
 
     private async Task ToggleInactiveAsync(ChangeEventArgs args)
     {
@@ -70,17 +89,28 @@
 
     private async Task SaveTreatmentAsync()
     {
-        _feedback = await CatalogueService.SaveAsync(_form, null, CancellationToken.None);
-        if (_feedback.Succeeded) _form = new TreatmentFormModel();
-        await LoadAsync();
+        try
+        {
+            _feedback = await CatalogueService.SaveAsync(_form, _editingId, CancellationToken.None);
+            if (_feedback.Succeeded) ResetForm();
+            await LoadAsync();
+        }
+        catch (HttpRequestException) { _feedback = new(false, "Online connectivity is required to modify treatments."); }
     }
 
     private async Task ToggleActiveAsync(TreatmentViewModel item)
     {
-        _feedback = await CatalogueService.SetActiveAsync(item.TreatmentId, !item.IsActive, item.RowVersion, CancellationToken.None);
-        await LoadAsync();
+        try
+        {
+            _feedback = await CatalogueService.SetActiveAsync(item.TreatmentId, !item.IsActive, item.RowVersion, CancellationToken.None);
+            await LoadAsync();
+        }
+        catch (HttpRequestException) { _feedback = new(false, "Online connectivity is required to change treatment status."); }
     }
 
-    private async Task LoadAsync() =>
-        _items = await CatalogueService.ListAsync(_includeInactive, CancellationToken.None);
+    private async Task LoadAsync()
+    {
+        try { _items = await CatalogueService.ListAsync(_includeInactive, CancellationToken.None); }
+        catch (HttpRequestException) { _feedback = new(false, "Offline mode: treatment catalogue requires server connectivity."); }
+    }
 }

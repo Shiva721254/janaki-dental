@@ -277,6 +277,7 @@ public sealed class ClinicUiApiAdapterTests
             return Task.FromResult(new UiActionFeedback(true, "ok"));
         }
         public Task<UiActionFeedback> UnlockOfflineWorkspaceAsync(Guid accountId, IReadOnlyList<string> roles, string passphrase, CancellationToken ct) => Task.FromResult(new UiActionFeedback(true, "ok"));
+        public Task<ColdStartOfflineUnlockResult> UnlockColdStartOfflineWorkspaceAsync(Guid accountId, string passphrase, CancellationToken ct) => Task.FromResult(new ColdStartOfflineUnlockResult(false, "locked", null));
         public Task<CachedOfflineCopyResult> ReadCachedOfflineCopyAsync(CancellationToken ct) => Task.FromResult(new CachedOfflineCopyResult(false, "locked", null));
         public Task<bool> UpdateOfflineCacheAsync(object copy, CancellationToken ct) => Task.FromResult(true);
         public Task<UiActionFeedback> EnqueueDurableOperationAsync(SyncOperationEnvelopeInput input, string label, CancellationToken ct) => Task.FromResult(new UiActionFeedback(true, "ok"));

@@ -21,6 +21,8 @@ import { createCrossTabLockCoordinator } from "./offlineLockCoordinator.js";
 
 const DECIMAL_UINT_PATTERN = /^(0|[1-9]\d*)$/;
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
+const VALID_ROLES = new Set(["Receptionist", "Dentist", "DentalAssistant", "Administrator", "Owner"]);
+const MAX_OFFLINE_AUTH_MS = 24 * 3600 * 1000;
 const EMPTY_STATUS = { hasUnlockedSession: false, pendingCount: 0, conflictCount: 0, offlineWindowExpired: false, newWritesBlocked: false, bannerMessage: null };
 
 const state = {
@@ -133,6 +135,39 @@ export async function unlockOfflineWorkspace(opts) {
   const res = await unlockPartition(state.db, window, { ...opts, partition: PARTITION_RECEPTION, lockCoordinator: state.coordinator });
   if (!res.unlocked) return { ok: false, reason: res.reason };
   return await finalizeUnlockedSession(res.session, opts.nowUtcMs);
+}
+
+function validateVerifiedOfflineCopy(payload, session, nowUtcMs) {
+  if (!matchesCacheIdentity(payload, session)) return "cache_identity_mismatch";
+  if (!Array.isArray(payload.roles) || payload.roles.length === 0 || !payload.roles.every((r) => VALID_ROLES.has(r))) return "invalid_offline_roles";
+  const authMs = Date.parse(payload.last_online_auth_utc);
+  const expMs = Date.parse(payload.unlock_expires_utc);
+  if (!Number.isFinite(authMs) || !Number.isFinite(expMs) || nowUtcMs >= expMs || nowUtcMs - authMs >= MAX_OFFLINE_AUTH_MS) return "offline_window_expired";
+  return null;
+}
+
+async function failColdUnlock(session, reason) {
+  session?.clear();
+  clearLocalSession(false);
+  return { ok: false, reason, accountId: null, deviceId: null, roles: [] };
+}
+
+async function verifyAndFinalizeColdSession(session, nowUtcMs) {
+  const dec = await getDecryptedCacheEntry(state.db, window, session, { entryId: scopedCacheKey(session), nowUtcMs });
+  const err = dec.ok ? validateVerifiedOfflineCopy(dec.payload, session, nowUtcMs) : (dec.reason ?? "offline_copy_missing");
+  if (err) return failColdUnlock(session, err);
+  const fin = await finalizeUnlockedSession(session, nowUtcMs);
+  return fin.ok ? { ok: true, reason: "ok", accountId: dec.payload.account_id, deviceId: dec.payload.device_id, roles: dec.payload.roles } : failColdUnlock(session, fin.reason);
+}
+
+export async function unlockColdStartOfflineWorkspace({ accountId, passphrase, nowUtcMs = Date.now() }) {
+  await ensureDb();
+  clearLocalSession(false);
+  if (typeof accountId !== "string" || accountId.length === 0 || typeof passphrase !== "string" || passphrase.length === 0) return failColdUnlock(null, "invalid_credentials");
+  if (!state.coordinator) await initWorkspaceLock(state.dotNetRef, null);
+  const res = await unlockPartition(state.db, window, { accountId, roles: ["Receptionist"], partition: PARTITION_RECEPTION, passphrase, nowUtcMs, lockCoordinator: state.coordinator });
+  if (!res.unlocked) return failColdUnlock(null, res.reason);
+  return await verifyAndFinalizeColdSession(res.session, nowUtcMs);
 }
 
 export async function readCachedOfflineCopy(nowUtcMs = Date.now()) {

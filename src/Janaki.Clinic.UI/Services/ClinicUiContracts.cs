@@ -8,7 +8,8 @@ public sealed record ClinicSessionViewModel(
     string Username,
     IReadOnlyList<string> Roles,
     IReadOnlyList<string> Permissions,
-    string? DeviceId)
+    string? DeviceId,
+    bool IsOfflineLocalSession = false)
 {
     public static ClinicSessionViewModel Unauthenticated { get; } =
         new(false, Guid.Empty, string.Empty, [], [], null);
@@ -253,6 +254,8 @@ public sealed record OfflineWorkspaceSecurityState(
 
 public sealed record CachedOfflineCopyResult(bool Ok, string? Reason, JsonElement? Payload);
 
+public sealed record ColdStartOfflineUnlockResult(bool Succeeded, string Message, ClinicSessionViewModel? OfflineSession);
+
 public interface IClinicUiOfflineLock
 {
     Task<bool> BroadcastCrossTabLockAsync(CancellationToken cancellationToken);
@@ -268,6 +271,9 @@ public interface IClinicOfflineWorkspaceStore
 
     Task<UiActionFeedback> UnlockOfflineWorkspaceAsync(
         Guid accountId, IReadOnlyList<string> roles, string passphrase, CancellationToken cancellationToken);
+
+    Task<ColdStartOfflineUnlockResult> UnlockColdStartOfflineWorkspaceAsync(
+        Guid accountId, string passphrase, CancellationToken cancellationToken);
 
     Task<CachedOfflineCopyResult> ReadCachedOfflineCopyAsync(CancellationToken cancellationToken);
 
@@ -310,6 +316,9 @@ public interface IOfflineSyncUiService
 
     Task<UiActionFeedback> UnlockOfflineVaultAsync(
         Guid accountId, IReadOnlyList<string> roles, string passphrase, CancellationToken cancellationToken);
+
+    Task<ColdStartOfflineUnlockResult> UnlockColdStartOfflineAsync(
+        Guid accountId, string passphrase, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<PatientViewModel>> ReadCachedOfflinePatientsAsync(string? query, CancellationToken cancellationToken);
 

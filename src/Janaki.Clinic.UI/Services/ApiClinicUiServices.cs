@@ -33,8 +33,12 @@ internal sealed record ApiReceiptKeyDto(
 internal sealed record ApiOfflineCopyDto(
     [property: JsonPropertyName("account_id")] Guid AccountId,
     [property: JsonPropertyName("device_id")] string DeviceId,
+    [property: JsonPropertyName("roles")] JsonElement[]? Roles,
     [property: JsonPropertyName("last_online_auth_utc")] DateTimeOffset LastOnlineAuthUtc,
     [property: JsonPropertyName("unlock_expires_utc")] DateTimeOffset UnlockExpiresUtc,
+    [property: JsonPropertyName("cached_utc")] DateTimeOffset CachedUtc,
+    [property: JsonPropertyName("schedule_start")] string? ScheduleStart,
+    [property: JsonPropertyName("schedule_end_exclusive")] string? ScheduleEndExclusive,
     [property: JsonPropertyName("patients")] object[]? Patients,
     [property: JsonPropertyName("appointments")] object[]? Appointments,
     [property: JsonPropertyName("treatments")] object[]? Treatments,
@@ -507,10 +511,10 @@ public sealed class ApiOfflineSyncUiService(
         catch (HttpRequestException) { return await BuildDurableBannerAsync(false, _isLocked, "Offline Mode - Pending Operations Sealed Locally", cancellationToken); }
     }
 
-    private Task<OfflineBannerState> BuildLockedUnauthorizedBannerAsync(CancellationToken ct)
+    private async Task<OfflineBannerState> BuildLockedUnauthorizedBannerAsync(CancellationToken ct)
     {
-        ClearCachedIdentity();
-        return BuildDurableBannerAsync(true, true, "Online Reauthentication Required (401/403)", ct);
+        await ClearLocalIdentityStateAsync(ct);
+        return await BuildDurableBannerAsync(true, true, "Online Reauthentication Required (401/403)", ct);
     }
 
     public async Task<IReadOnlyList<PendingSyncItemViewModel>> ListPendingAndConflictsAsync(CancellationToken cancellationToken)
@@ -599,6 +603,17 @@ public sealed class ApiOfflineSyncUiService(
         if (accountId == Guid.Empty || roles.Count == 0 || string.IsNullOrWhiteSpace(passphrase))
             return new(false, "Account, roles, and vault passphrase are required.");
         var result = await durableStore.UnlockOfflineWorkspaceAsync(accountId, roles, passphrase, cancellationToken);
+        if (result.Succeeded) _isLocked = false;
+        return result;
+    }
+
+    public async Task<ColdStartOfflineUnlockResult> UnlockColdStartOfflineAsync(
+        Guid accountId, string passphrase, CancellationToken cancellationToken)
+    {
+        if (durableStore is null) return new(false, "Durable offline store unavailable.", null);
+        if (accountId == Guid.Empty || string.IsNullOrWhiteSpace(passphrase))
+            return new(false, "Valid Account ID and local vault passphrase are required.", null);
+        var result = await durableStore.UnlockColdStartOfflineWorkspaceAsync(accountId, passphrase, cancellationToken);
         if (result.Succeeded) _isLocked = false;
         return result;
     }

@@ -27,6 +27,17 @@
   <div style="margin-top: 1rem;">
     <button type="button" class="btn" @onclick="SubmitLoginAsync">Sign In &amp; Unlock</button>
   </div>
+
+  <hr style="margin: 1.25rem 0;" />
+  <h3>Offline Local Vault Unlock (No Network)</h3>
+  <p>Within the 24-hour server-authenticated window, unlock your encrypted local copy without network connectivity.</p>
+  <div class="grid-two" style="margin-top: 0.5rem;">
+    <div class="field"><label for="cold-offline-account">Account ID (UUID)</label><input id="cold-offline-account" autocomplete="off" @bind="_coldAccountId" /></div>
+    <div class="field"><label for="cold-offline-pass">Local Vault Passphrase</label><input id="cold-offline-pass" type="password" autocomplete="off" @bind="_coldPassphrase" /></div>
+  </div>
+  <div style="margin-top: 0.75rem;">
+    <button type="button" class="btn btn-secondary" @onclick="SubmitColdOfflineUnlockAsync">Unlock Offline Session</button>
+  </div>
 </section>
 
 @code {
@@ -36,8 +47,13 @@
     [Parameter]
     public EventCallback<string?> OnReauthenticateRequested { get; set; }
 
+    [Parameter]
+    public EventCallback<ClinicSessionViewModel> OnOfflineSessionUnlocked { get; set; }
+
     private readonly LoginFormModel _form = new();
     private string _offlinePassphrase = string.Empty;
+    private string _coldAccountId = string.Empty;
+    private string _coldPassphrase = string.Empty;
     private UiActionFeedback? _feedback;
 
     private async Task SubmitLoginAsync()
@@ -49,11 +65,22 @@
         if (_feedback.Succeeded) await OnReauthenticateRequested.InvokeAsync(vaultPass);
     }
 
+    private async Task SubmitColdOfflineUnlockAsync()
+    {
+        var pass = _coldPassphrase;
+        _coldPassphrase = string.Empty;
+        if (!Guid.TryParse(_coldAccountId.Trim(), out var accountId)) { _feedback = new(false, "Valid Account ID (UUID) is required for offline unlock."); return; }
+        var res = await OfflineSyncService.UnlockColdStartOfflineAsync(accountId, pass, CancellationToken.None);
+        _feedback = new(res.Succeeded, res.Message);
+        if (res.Succeeded && res.OfflineSession is not null) await OnOfflineSessionUnlocked.InvokeAsync(res.OfflineSession);
+    }
+
     private void ClearSensitiveFields()
     {
         _form.Password = string.Empty;
         _form.MfaCode = string.Empty;
         _form.DeviceCredential = string.Empty;
         _offlinePassphrase = string.Empty;
+        _coldPassphrase = string.Empty;
     }
 }

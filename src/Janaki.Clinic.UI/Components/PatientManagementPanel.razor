@@ -34,6 +34,10 @@
                   @if (CanWrite)
                   {
                     <button type="button" class="btn btn-secondary" @onclick="() => BeginEdit(p)">Edit</button>
+                    @if (p.IsActive)
+                    {
+                      <button type="button" class="btn btn-secondary" @onclick="() => DeactivateAsync(p)">Deactivate</button>
+                    }
                   }
                 </td>
               </tr>
@@ -153,6 +157,16 @@
         notes_non_clinical = string.IsNullOrWhiteSpace(f.NonClinicalNotes) ? null : f.NonClinicalNotes.Trim(),
         confirm_duplicate = f.ConfirmDuplicate
     };
+
+    private async Task DeactivateAsync(PatientViewModel p)
+    {
+        try
+        {
+            _feedback = await PatientService.DeactivateAsync(p.PatientId, p.RowVersion, CancellationToken.None);
+            await SearchAsync();
+        }
+        catch (HttpRequestException) { _feedback = new(false, "Online connectivity is required to deactivate a patient."); }
+    }
 
     private void ResetForm()
     {

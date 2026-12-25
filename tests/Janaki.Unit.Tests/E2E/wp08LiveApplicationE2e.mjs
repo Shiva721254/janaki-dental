@@ -77,17 +77,25 @@ async function scenario02PatientCrudAndRoleGating(cdp, sid) {
   return list[0];
 }
 
-async function verifyAssistantDeniedPatients(cdp, sid, data) {
+async function verifyRolePolicyLogin(cdp, sid, creds, expected, afterNav = null) {
+  await submitLoginForm(cdp, sid, creds);
+  await waitForText(cdp, sid, "Authenticated Online Session");
+  if (expected.patNav) { await clickButton(cdp, sid, "Patients"); await waitForText(cdp, sid, "Patient Search & Directory"); }
+  const nav = await cdp.evalAsync(sid, `({ patNav: [...document.querySelectorAll("nav button")].some(b => b.textContent.trim() === "Patients"), savePat: [...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Save Patient") })`);
+  const status = await cdp.evalAsync(sid, `fetch(${JSON.stringify(expected.probeUrl)}).then(r => r.status)`);
+  assert.equal(nav.patNav === expected.patNav && nav.savePat === expected.savePat && status === expected.probeStatus, true);
+  if (afterNav) await afterNav();
   await clickButton(cdp, sid, "Lock Screen");
   await waitForText(cdp, sid, "Session Locked - Reauthentication Required");
-  await submitLoginForm(cdp, sid, { username: "asst.synth", password: "AsstSynthPassword#2026!", mfaCode: generateTotp(data.asst.totpSecretBase32), deviceId: data.device.deviceId, deviceCredential: data.device.deviceCredential });
-  await waitForText(cdp, sid, "Treatment Catalogue");
-  const hasPatientsBtn = await cdp.evalAsync(sid, `[...document.querySelectorAll("nav button")].some(b => b.textContent.trim() === "Patients")`);
-  const apiStatus = await cdp.evalAsync(sid, `fetch('/api/v1/patients?search=SYN').then(r => r.status)`);
-  assert.equal(hasPatientsBtn, false);
-  assert.equal(apiStatus, 403);
+}
+
+async function verifyAllFiveRolesLive(cdp, sid, data) {
   await clickButton(cdp, sid, "Lock Screen");
   await waitForText(cdp, sid, "Session Locked - Reauthentication Required");
+  await verifyRolePolicyLogin(cdp, sid, { username: "asst.synth", password: "AsstSynthPassword#2026!", mfaCode: generateTotp(data.asst.totpSecretBase32), deviceId: data.device.deviceId, deviceCredential: data.device.deviceCredential }, { patNav: false, savePat: false, probeUrl: "/api/v1/patients?search=SYN", probeStatus: 403 });
+  await verifyRolePolicyLogin(cdp, sid, { username: "den.synth", password: "DenSynthPassword#2026!", mfaCode: generateTotp(data.den.totpSecretBase32), deviceId: data.device.deviceId, deviceCredential: data.device.deviceCredential }, { patNav: true, savePat: false, probeUrl: "/api/v1/patients?search=SYN", probeStatus: 200 });
+  await verifyRolePolicyLogin(cdp, sid, { username: "admin.synth", password: "AdminSynthPassword#2026!", mfaCode: generateTotp(data.admin.totpSecretBase32, Date.now() + 30000), deviceId: data.device.deviceId, deviceCredential: data.device.deviceCredential }, { patNav: true, savePat: true, probeUrl: "/api/v1/patients?search=SYN", probeStatus: 200 }, () => verifyCatalogueEditAndLifecycle(cdp, sid));
+  await verifyRolePolicyLogin(cdp, sid, { username: "owner.synth", password: "OwnerSynthPassword#2026!", mfaCode: generateTotp(data.owner.totpSecretBase32, Date.now() + 30000), deviceId: data.device.deviceId, deviceCredential: data.device.deviceCredential }, { patNav: false, savePat: false, probeUrl: "/api/v1/patients?search=SYN", probeStatus: 403 });
 }
 
 function kathmanduTodayIso() {
@@ -115,6 +123,36 @@ async function refreshOfflineCacheAndReturnToPatients(cdp, sid) {
   await waitForText(cdp, sid, "Patient Search & Directory");
 }
 
+async function verifyCatalogueEditAndLifecycle(cdp, sid) {
+  await clickButton(cdp, sid, "Treatment Catalogue");
+  await waitForText(cdp, sid, "Treatment Catalogue (NPR)");
+  await setInput(cdp, sid, "cat-code", "SCAL-E2E");
+  await setInput(cdp, sid, "cat-name", "Ultrasonic E2E");
+  await setInput(cdp, sid, "cat-dur", "30");
+  await setInput(cdp, sid, "cat-fee", "1500.00");
+  await clickButton(cdp, sid, "Add Treatment");
+  await waitForText(cdp, sid, "Created treatment.");
+  await editAndToggleCatalogueTreatment(cdp, sid);
+}
+
+async function editAndToggleCatalogueTreatment(cdp, sid) {
+  await clickButton(cdp, sid, "Edit");
+  await setInput(cdp, sid, "cat-name", "Ultrasonic E2E Updated");
+  await clickButton(cdp, sid, "Update Treatment");
+  await waitForText(cdp, sid, "Updated treatment.");
+  await clickButton(cdp, sid, "Deactivate");
+  await waitForText(cdp, sid, "Deactivated treatment.");
+}
+
+async function verifyRescheduleAndRefreshCache(cdp, sid) {
+  await clickButton(cdp, sid, "Reschedule");
+  await setInput(cdp, sid, "book-start", "10:00");
+  await setInput(cdp, sid, "book-end", "10:30");
+  await clickButton(cdp, sid, "Save Reschedule");
+  await waitForText(cdp, sid, "Saved Chair 1 at 10:00.");
+  await refreshOfflineCacheAndReturnToPatients(cdp, sid);
+}
+
 async function scenario03AppointmentAndConflict(cdp, sid, data, patient) {
   await submitLoginForm(cdp, sid, { username: "rec.synth", password: "RecSynthPassword#2026!", mfaCode: generateTotp(data.rec.totpSecretBase32, Date.now() + 30000), deviceId: data.device.deviceId, deviceCredential: data.device.deviceCredential, vaultPass: "VaultPin#2026!" });
   await waitForText(cdp, sid, "Authenticated Online Session");
@@ -124,7 +162,7 @@ async function scenario03AppointmentAndConflict(cdp, sid, data, patient) {
   await waitForText(cdp, sid, "Saved Chair 1 at 09:00.");
   await fillAndSubmitAppointment(cdp, sid, patient.patientId, data.den.accountId, "09:15", "09:45");
   await waitForText(cdp, sid, "Visible chair conflict (409)");
-  await refreshOfflineCacheAndReturnToPatients(cdp, sid);
+  await verifyRescheduleAndRefreshCache(cdp, sid);
 }
 
 async function fillAndSubmitAppointment(cdp, sid, patientId, dentistId, startTime, endTime) {
@@ -160,6 +198,17 @@ async function performOfflineUiEditDuringOutage(cdp, sid) {
   await waitForText(cdp, sid, "Encrypted offline operation queued.");
 }
 
+async function verifyColdStartOfflineUnlockViaUi(cdp, sid, accountId) {
+  await clickButton(cdp, sid, "Lock Screen");
+  await waitForText(cdp, sid, "Offline Local Vault Unlock (No Network)");
+  const lockedCache = await cdp.evalAsync(sid, `import('/js/clinicOfflineWorkspaceAdapter.js').then(m => m.readCachedOfflineCopy(Date.now()))`);
+  assert.equal(lockedCache.reason, "session_locked");
+  await setInput(cdp, sid, "cold-offline-account", accountId);
+  await setInput(cdp, sid, "cold-offline-pass", "VaultPin#2026!");
+  await clickButton(cdp, sid, "Unlock Offline Session");
+  await waitForText(cdp, sid, "Patient Search & Directory");
+}
+
 async function scenario04To06OfflineReloadAndSync(cdp, sid, data, patient) {
   await performOfflineUiEditDuringOutage(cdp, sid);
   const rawEntries = await readRawSealedOutbox(cdp, sid);
@@ -167,10 +216,46 @@ async function scenario04To06OfflineReloadAndSync(cdp, sid, data, patient) {
   const opId = rawEntries[0].operationId;
   await verifyNegativeIdentityAndBigVersion(cdp, sid, data, patient, opId);
   await assertZeroSecondaryDbAndZeroPlaintext(cdp, sid);
+  await verifyColdStartOfflineUnlockViaUi(cdp, sid, data.rec.accountId);
+  await restoreNetworkAndReloadSync(cdp, sid, data, patient, opId);
+}
+
+async function restoreNetworkAndReloadSync(cdp, sid, data, patient, opId) {
   await setNetworkOffline(cdp, sid, false);
   await cdp.send("Page.reload", {}, sid);
   await waitForText(cdp, sid, "Patient Search & Directory");
   await verifyReloadedSyncAndSealedTransition(cdp, sid, data, patient, opId);
+}
+
+function handlePausedSyncResponse(cdp, state, params, evSid) {
+  if (!state.dropped) {
+    state.dropped = true;
+    cdp.send("Fetch.failRequest", { requestId: params.requestId, errorReason: "Failed" }, evSid);
+    return;
+  }
+  cdp.send("Fetch.continueRequest", { requestId: params.requestId }, evSid);
+}
+
+async function dropFirstSyncResponseAndRetry(cdp, sid, patient, opId) {
+  const intercept = { dropped: false };
+  cdp.onEvent("Fetch.requestPaused", (p, s) => handlePausedSyncResponse(cdp, intercept, p, s));
+  await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/sync/operations*", requestStage: "Response" }] }, sid);
+  await clickButton(cdp, sid, "Sync Pending Now");
+  await sleep(1500);
+  await cdp.send("Fetch.disable", {}, sid);
+  cdp.onEvent("Fetch.requestPaused", null);
+  assert.equal(intercept.dropped, true);
+  assert.equal((await readRawSealedOutbox(cdp, sid)).find((r) => r.operationId === opId).status, "pending");
+  await assertCommittedOnceAndRetryAccepted(cdp, sid, patient);
+}
+
+async function assertCommittedOnceAndRetryAccepted(cdp, sid, patient) {
+  const beforeRetry = await cdp.evalAsync(sid, `fetch('/api/v1/patients/${patient.patientId}').then(r => r.json())`);
+  assert.equal(beforeRetry.rowVersion, 2);
+  await clickButton(cdp, sid, "Sync Pending Now");
+  await waitForText(cdp, sid, "Synced 1/1 operation(s); 0 conflict(s).");
+  const afterRetry = await cdp.evalAsync(sid, `fetch('/api/v1/patients/${patient.patientId}').then(r => r.json())`);
+  assert.equal(afterRetry.rowVersion, 2);
 }
 
 async function assertZeroSecondaryDbAndZeroPlaintext(cdp, sid) {
@@ -187,8 +272,7 @@ async function verifyReloadedSyncAndSealedTransition(cdp, sid, data, patient, op
   assert.equal(lockedList.length, 0);
   await unlockVaultViaUi(cdp, sid, "VaultPin#2026!");
   await waitForText(cdp, sid, "Update SYN-E2E-01 (Synthetic E2E Updated)");
-  await clickButton(cdp, sid, "Sync Pending Now");
-  await waitForText(cdp, sid, "Synced 1/1 operation(s); 0 conflict(s).");
+  await dropFirstSyncResponseAndRetry(cdp, sid, patient, opId);
   await assertSealedAcceptedPersistsAfterReload(cdp, sid, data, patient, opId);
 }
 
@@ -256,10 +340,15 @@ async function verifyRenderedA11y(cdp, sid) {
   assert.equal(m.overflow, false);
   assert.equal(m.minBtn >= 44, true);
   assert.equal(m.skip && m.main && m.status && m.unlabeled === 0, true);
+  await verifyDesktopAndContrastA11y(cdp, sid);
+}
+
+async function verifyDesktopAndContrastA11y(cdp, sid) {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, sid);
-  const d = await cdp.evalAsync(sid, `({ overflow: document.documentElement.scrollWidth > 1280, focusable: (() => { const f = document.querySelector(".skip-link"); f?.focus(); return document.activeElement === f; })() })`);
+  const d = await cdp.evalAsync(sid, `(() => { const lum = c => { const [r,g,b] = c.match(/\\d+/g).map(n => { const v = n/255; return v<=0.03928 ? v/12.92 : ((v+0.055)/1.055)**2.4; }); return 0.2126*r+0.7152*g+0.0722*b; }; const ratio = (a,b) => (Math.max(lum(a),lum(b))+0.05)/(Math.min(lum(a),lum(b))+0.05); const bs = getComputedStyle(document.body); const f = document.querySelector(".skip-link"); f?.focus(); return { overflow: document.documentElement.scrollWidth > 1280, focusable: document.activeElement === f, bodyContrast: ratio(bs.color, bs.backgroundColor) }; })()`);
   assert.equal(d.overflow, false);
   assert.equal(d.focusable, true);
+  assert.equal(d.bodyContrast >= 4.5, true);
 }
 
 async function setupLiveStack(tempDir, stack) {
@@ -309,7 +398,7 @@ test("WP08 Live E2E: PG18 + HTTPS API + Blazor WASM + Two-Tab Chromium (full R03
 async function runAllTenLiveWorkflows(cdp, sidA, data, baseUrl) {
   await scenario01AuthAndBootstrap(cdp, sidA, data);
   const patient = await scenario02PatientCrudAndRoleGating(cdp, sidA);
-  await verifyAssistantDeniedPatients(cdp, sidA, data);
+  await verifyAllFiveRolesLive(cdp, sidA, data);
   await scenario03AppointmentAndConflict(cdp, sidA, data, patient);
   await scenario04To06OfflineReloadAndSync(cdp, sidA, data, patient);
   await scenario07ConflictReviewAndInvalidReceipt(cdp, sidA, data, patient);
