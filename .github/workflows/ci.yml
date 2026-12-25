@@ -2,9 +2,10 @@ name: CI Quality Gates (SS-STD-001 v1.0)
 
 on:
   pull_request:
-    branches: [develop]
+    branches: [develop, main]
   push:
-    branches: [develop, "feature/**"]
+    branches: [develop, main, "integration/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read

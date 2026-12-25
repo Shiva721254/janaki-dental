@@ -22,6 +22,8 @@
 ## CI action lifecycle
 - Follow JDC-CI-001 in `docs/ARCHITECTURE.md`: use only reviewed immutable action pins and supported upstream runtimes, keep `.github/action-runtime-lock.json` synchronized, run the policy tests, and review Dependabot updates before merge. Never suppress runtime deprecation warnings or bypass existing security/quality gates.
 
+- Follow JDC-CI-002 once adopted: use fast feature feedback during development; require full checks on the exact integration/PR candidate before protected merges. Never substitute fast checks for full required status checks or bypass offline/live acceptance.
+
 ## Security and verification
 - Synthetic data only. No real patient information, credentials, keys, or production snapshots in repository, CI logs, or AI prompts.
 - Deny-by-default server permissions, record-level checks, audited corrections/reversals, exact-decimal billing, PostgreSQL 18 `btree_gist` enforcement for overlapping active chairs.
