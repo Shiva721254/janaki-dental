@@ -1,5 +1,5 @@
 # P04 — Clinical management preparation and acceptance plan
-**Document:** JDC-P04-PREP-001, revision 0.4 (25 December 2026)  
+**Document:** JDC-P04-PREP-001, revision 0.5 (25 December 2026)  
 **Status:** Owner authorized preparation only; architect and specific qualified-review evidence pending; owner-reported D01–D06 confirmations recorded in §14. No P04 implementation or phase acceptance.
 
 ## 1. Baseline, scope and release gates
@@ -366,3 +366,56 @@ The consolidated review sheet completes the presently authorized documentation p
 Assessment: This resolves the date/scope ambiguity and supplies owner-reported dental qualification; it does not independently verify qualifications or show which specific December decisions were agreed. Earlier clinical input is useful background and positive evidence of preliminary consultation. No D01–D06 specific gate is closed; neither D07 nor D08 changes. No evidence is supplied for clinical operations, owner, architect/security co-review or a current P04 acceptance review. Original reports in §14 remain unchanged for provenance; this supplement supersedes its unanswered date/scope/qualification questions only.
 
 Remaining work before D08: review the actual current proposed D01–D06 clinical decision checklist with the appropriate qualified functions when the owner arranges that review; record concrete outcomes or explicitly unresolved matters. Retain all conservative permissions, clinical design constraints, 68 planned acceptance scenarios, P03/E06 and SS-STD-001 gates. No outreach, fieldwork, implementation, provider or release authorization. No additional generic questions are required now; the blocker is decision-specific evidence, not another repetition of the same general confirmation.
+
+## 16. Source-linked architecture consistency review (preparation only)
+
+**Review date:** 25 December 2026. **Exact read-only reference:** `a9b4d4eb39fa95f3c83b2c27d2ef64377011417f`. Reviewed targeted contract files in `src/Janaki.Contracts/`: P03ModuleContracts.cs, PatientManagementContracts.cs, AppointmentContracts.cs, AccessContracts.cs, ClinicTransactionContracts.cs, PlatformContracts.cs, OfflineCopyContracts.cs, SyncMutationContracts.cs, SyncFingerprintContracts.cs, SyncOperationLogContracts.cs, SyncReceiptContracts.cs; and `src/Janaki.Modules.Clinical/Janaki.Modules.Clinical.csproj`, `deploy/check-coverage-gate.py`, `.github/workflows/ci.yml`. These are exact-reference observations of definitions and workflow configuration, not executed tests or verification of final P03 integration. This is a preparatory self-review, not the independent architect sign-off required by D08. Recheck against the eventual accepted P03 SHA before implementation.
+
+| Ref | Existing interface or gate observed | P04 preparation finding and recommended disposition |
+|---|---|---|
+| AR01 | Clinical project already targets net10.0 and references Janaki.Contracts, not other modules | Extend the existing closed Clinical project rather than creating duplicate module, service project or direct dependency. Confirm composition and migration registration at WP01. |
+| AR02 | IPatientSummaryPort.FindAsync(actorAccountId, patientId, ct) and separate FindForBookingAsync | Use purpose-appropriate patient summary and current record authorization; do not use booking-specific access as a clinical permission. Reconcile inactive/historical patient semantics in D01. |
+| AR03 | IPatientAssignmentPort.GetAssignedPatientIdsAsync(dentistAccountId, ct) and repository overload with utcNow | Existing assignment boundary is available. Reuse rather than duplicate. It provides assigned IDs, not evidence that historical access, assistant scope, ongoing treatment or exceptional access are authorized. D01 remains open; do not call assignment repository directly from Clinical. |
+| AR04 | IAppointmentManagementPort.GetAsync(actorAccountId, appointmentId, ct) yields authorized appointment DTO with patient ID; ITreatmentCataloguePort has ordinary and booking-specific lookup | Verify linked visit and patient using approved contract semantics. Preserve historical treatment references despite deactivation and prohibit unintended scheduling/billing mutation from clinical services. Do not equate catalogue prices with current clinical charge. |
+| AR05 | ClinicPermissions already defines clinical.read/clinical.write; IAuthorizationPort exposes role permission resolution | Existing permission constants are not proof of approved Clinical endpoint policy. Combine live authenticated account/device, relevant permission and record assignment. Require explicit decision on draft/final/correction/image and assistant granularity; fail closed where D01 unresolved. |
+| AR06 | IClinicTransactionScope.ExecuteAsync accepts asynchronous callback; contract explicitly forbids nesting or parallel callbacks and RequireActive fails closed by default | Compose business mutation and audit inside one sequential transaction; avoid nested transaction owners between outer sync and inner Clinical service. Separate normal API orchestration from the transaction-aware mutation participant without duplicating domain rules. |
+| AR07 | ActivityAuditEntry includes actor and transmitting account fields; IActivityAuditPort.RecordAsync signature exposes actor but not transmitter | For offline audit use the pre-existing verified sync audit orchestration or a reviewed compatible contract; do not pretend RecordAsync accepts a transmitter. WP01/08 must demonstrate truthful author/transmitter attribution and no health data in logs. |
+| AR08 | OfflineCopyDto is P03-only: patient, appointment and treatment lists, auth window, receipt keys; OfflineCopyPolicy defines 7 days, 1000 records and 24 hours | Add only explicitly approved clinical copy projection via a compatible boundary and separately authorized clinical partition. Do not append clinical records to the existing reception-facing DTO by default. Keep old client compatibility, apply bounded limits before materialization, and reject oversize safely without data leakage. |
+| AR09 | OfflineMutation supports patient/create/update/deactivate and appointment/create/reschedule/status only; ISyncMutationParticipant.PrepareAsync produces canonical typed mutation | Clinical draft-note operation requires explicitly versioned typed participant after approval. Reuse existing fingerprints, operation-log, receipt and transaction path; no parallel sync protocol. Role/device/record authorization and canonical preparation must precede replay, with no unauthorized receipt or conflict detail. |
+| AR10 | SyncReceiptContent binds operation, actor, device, outcome and nullable long row version; SyncOperationBinding stores payload hash | Maintain existing receipt protocol and exact version handling through browser interop. Verify association with sealed active-session clinical outbox; do not change signed receipt schema without separate compatibility approval. Keep cross-author transmission policy closed pending D06. No recovery-provider/release code. |
+| AR11 | Coverage script TARGET_PACKAGES includes Access, Patients, Catalogue, Appointments only; each target is fail-closed when coverage data missing; threshold 80% | After P04 implementation authorization, extend gate to Clinical while preserving every existing target/floor and missing-data behavior. Do not configure this now. Validate exclusions separately; coverage metrics do not replace route/record authorization tests. |
+| AR12 | CI workflow includes required offline gate, migration parity and live WP08 PG18/HTTPS/WASM gate; push triggers develop and feature/** | Preserve actual P03 live gate. P04 needs explicit mandatory clinical live acceptance (not optional smoke or skipped suite). Add gate only during approved implementation, retain migration parity and immutable action/runtime policy. This review branch does not authorize or claim new CI execution. |
+
+### Consistency issues identified in the draft itself
+
+- Medical-history aggregate summary fields and revision history might duplicate authoritative state. WP01 should define one authoritative current revision with consistent derived summary/version; reject discrepancies and avoid parallel writes to duplicated data.
+- The relationship between medical history, chart events, visits and notes must retain previous information without equating a historical finding with a currently reported condition. D02/D03/D04 determine which visible state is authoritative and which fields are clinician-entered.
+- Visit finalization and note correction are coupled but distinct lifecycle operations: explicitly document required draft completeness/finalization rules and correction concurrency before implementing. Never change historical finalized content in place.
+- An image metadata write and private object operation are not a single PostgreSQL transaction. Treat the approved synthetic storage adapter as an external boundary with durable staged/available/failure semantics; prove safe failure and retry separately. No production provider is implied.
+- Sample routes in §6 are not an API freeze. Check existing API conventions and exact permission/record scope for all derived summary, image and offline routes. Provisional route naming is subject to architect review, not scope expansion.
+
+### Additional targeted acceptance checks (supplement to the original 68, not executed)
+
+These 12 supplemental scenarios tighten interface compatibility and evidence expectations. All existing T01–T68 remain unchanged and are mandatory as applicable. P04 now has **68 original + 12 supplemental = 80 planned scenarios**, plus expanded parameterized route/role/record tests. This is a planning count, not a count of existing or passed tests.
+
+| ID | WP | Type | Expected outcome |
+|---|---|---|---|
+| T69 | 01 | A | Clinical uses existing module project and only approved Contracts dependencies; no duplicated assignment, patient or catalogue service. |
+| T70 | 01/09 | I | Booking-specific lookup or general clinical.read/clinical.write permission alone does not grant clinical access; approved current record policy controls each request. |
+| T71 | 01/09 | I | Clinical visit link with mismatched patient or disallowed record is refused; no unrelated appointment or billing changes. |
+| T72 | 01/08 | I | Nested/parallel transaction participation is not introduced; business and audit roll back under one sequential outer coordinator. |
+| T73 | 08/09 | I | Offline author and authenticated transmitter attribution are distinct and accurate under the approved policy; unknown cross-author operation is held/denied. |
+| T74 | 08 | I/B | Existing P03 clients and reception copy remain compatible and clinical-data-free; validated clinical copy is separated even on shared device. |
+| T75 | 08 | I | Oversize clinical projection fails safely and with no partial clinical disclosure; no unlimited offline record selection. |
+| T76 | 08 | I | Typed clinical mutation validates canonical fields and existing operation-log/receipt path; unsupported operation is rejected without side effects. |
+| T77 | 08 | I/B | Large exact row versions survive transport and receipt processing unchanged; invalid binding cannot advance sealed record state. |
+| T78 | 02/06 | I | One authoritative medical-history revision and derived current state remain consistent after concurrent updates and transaction rollback. |
+| T79 | 10 | A | Clinical line coverage at least 80%; missing clinical coverage fails closed; all four prior module floors remain mandatory. |
+| T80 | 10 | A/B | Required actual clinical live suite and existing WP08 live suite both fail closed on missing environment/skips and produce exact-SHA evidence. |
+
+### Entry sequence and decision handling
+
+- WP01 must demonstrate contract compatibility, granularity of permissions, transaction ownership and migration conventions in design review; no implementation until D08.
+- D01–D06 remain owner-reported earlier discussion only. No new clinical decision is inferred. Do not ask the owner to answer on behalf of qualified clinicians/architect/security reviewer. Collect actual specific outcomes, including explicit unknowns or conditions, through the existing consolidated checklist.
+- D07 closed; billing P05, prescriptions excluded. D08 closed to implementation until exact P03 acceptance/E06 disposition, qualified current decision review and explicit authorization.
+- No further owner decision is needed purely to record these design findings. The blocker is qualified current-plan evidence and P03 gate completion; do not repeat generic confirmation questions. No changes to contracts, source, migrations, tests, CI, provider, or deployment authorized by this supplement.
