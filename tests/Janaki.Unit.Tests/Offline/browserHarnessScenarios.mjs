@@ -583,3 +583,25 @@ export async function inspectAdapterCacheIdentityReview() {
   const device = await probeCacheWrite(adapter, { ...owned, device_id: "other-device", marker: "foreign-device" }, nowUtcMs);
   return { valid, foreign, device };
 }
+
+async function seedLegacyForeignCache(opts) {
+  const db = await store.openOfflineDatabase(indexedDB);
+  const coordinator = lock.createCrossTabLockCoordinator(window, "legacy-foreign-cache", () => {});
+  const session = await store.provisionPartition(db, window, { ...opts, lockCoordinator: coordinator });
+  const entryId = `offline_copy:${opts.accountId}:${opts.deviceId}:${opts.partition}`;
+  const result = await store.putEncryptedCacheEntry(db, window, session, { entryId, cachedUtcMs: opts.nowUtcMs, nowUtcMs: opts.nowUtcMs, payload: { account_id: "legacy-foreign", device_id: opts.deviceId, marker: "sealed-foreign" } });
+  session.clear();
+  coordinator.dispose();
+  if (!result.ok) throw new Error(result.reason);
+}
+
+export async function inspectAdapterLegacyCacheIdentity() {
+  const adapter = await import("/js/clinicOfflineWorkspaceAdapter.js");
+  const opts = reviewOptions(Date.now(), null, "synthetic-cache-owner");
+  const invalid = await adapter.bootstrapOfflinePartition({ ...opts, offlineCopyPayload: { account_id: "foreign-account", device_id: opts.deviceId } });
+  await seedLegacyForeignCache(opts);
+  const bootstrap = await adapter.bootstrapOfflinePartition(opts);
+  const read = await adapter.readCachedOfflineCopy(opts.nowUtcMs);
+  const status = await adapter.getWorkspaceSecurityState(opts.nowUtcMs);
+  return { invalid: invalid.reason, bootstrap: bootstrap.ok, read: read.reason, exposed: read.payload !== null, unlocked: status.hasUnlockedSession };
+}

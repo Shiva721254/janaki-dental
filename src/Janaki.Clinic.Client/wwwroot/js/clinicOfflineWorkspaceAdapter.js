@@ -39,6 +39,13 @@ function scopedCacheKey(session) {
   return `offline_copy:${session.accountId}:${session.deviceId}:${session.partition}`;
 }
 
+function matchesCacheIdentity(payload, identity) {
+  return payload !== null && typeof payload === "object"
+    && typeof identity.accountId === "string" && identity.accountId.length > 0
+    && typeof identity.deviceId === "string" && identity.deviceId.length > 0
+    && payload.account_id === identity.accountId && payload.device_id === identity.deviceId;
+}
+
 function clearLocalSession(notifyDotNet) {
   state.sessionSeq += 1;
   state.session?.clear();
@@ -89,12 +96,18 @@ async function openOrProvisionSession(opts) {
   catch (e) { return { ok: false, reason: e?.message ?? "provision_failed" }; }
 }
 
+async function cacheBootstrapCopy(session, payload, nowUtcMs) {
+  if (!matchesCacheIdentity(payload, session)) return { ok: false, reason: "cache_identity_mismatch" };
+  return await putEncryptedCacheEntry(state.db, window, session, { entryId: scopedCacheKey(session), cachedUtcMs: nowUtcMs, payload, nowUtcMs });
+}
+
 async function finalizeUnlockedSession(session, nowUtcMs, offlineCopyPayload = null) {
   state.sessionSeq += 1;
   const seq = state.sessionSeq;
   state.session = session;
   if (offlineCopyPayload) {
-    await putEncryptedCacheEntry(state.db, window, session, { entryId: scopedCacheKey(session), cachedUtcMs: nowUtcMs, payload: offlineCopyPayload, nowUtcMs });
+    const cached = await cacheBootstrapCopy(session, offlineCopyPayload, nowUtcMs);
+    if (!cached.ok) { clearLocalSession(false); return cached; }
   }
   await runRetentionSweep(state.db, window, nowUtcMs);
   if (!isSameLiveSession(session, seq)) { clearLocalSession(false); return { ok: false, reason: "session_locked" }; }
@@ -105,6 +118,8 @@ async function finalizeUnlockedSession(session, nowUtcMs, offlineCopyPayload = n
 export async function bootstrapOfflinePartition(opts) {
   await ensureDb();
   clearLocalSession(false);
+  if (opts.offlineCopyPayload != null && !matchesCacheIdentity(opts.offlineCopyPayload, opts))
+    return { ok: false, reason: "cache_identity_mismatch" };
   if (!state.coordinator) await initWorkspaceLock(state.dotNetRef, null);
   const res = await openOrProvisionSession(opts);
   if (!res.ok) return { ok: false, reason: res.reason };
@@ -126,13 +141,18 @@ export async function readCachedOfflineCopy(nowUtcMs = Date.now()) {
   if (!active) return { ok: false, reason: "session_locked", payload: null };
   const res = await getDecryptedCacheEntry(state.db, window, active.session, { entryId: scopedCacheKey(active.session), nowUtcMs });
   if (!isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return { ok: false, reason: "session_locked", payload: null }; }
+  if (res.ok && !matchesCacheIdentity(res.payload, active.session)) {
+    clearLocalSession(false);
+    return { ok: false, reason: "cache_identity_mismatch", payload: null };
+  }
   return res.ok ? { ok: true, reason: "ok", payload: res.payload } : { ok: false, reason: res.reason, payload: null };
 }
 
 export async function updateEncryptedOfflineCache(payload, nowUtcMs = Date.now()) {
   await ensureDb();
   const active = captureSession();
-  if (!active || !payload) return { ok: false, reason: "session_locked" };
+  if (!active) return { ok: false, reason: "session_locked" };
+  if (!matchesCacheIdentity(payload, active.session)) return { ok: false, reason: "cache_identity_mismatch" };
   const res = await putEncryptedCacheEntry(state.db, window, active.session, { entryId: scopedCacheKey(active.session), cachedUtcMs: nowUtcMs, payload, nowUtcMs });
   if (!isSameLiveSession(active.session, active.seq)) { clearLocalSession(false); return { ok: false, reason: "session_locked" }; }
   return res.ok ? { ok: true, reason: "ok" } : res;

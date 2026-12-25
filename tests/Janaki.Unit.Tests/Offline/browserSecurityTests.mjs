@@ -558,3 +558,21 @@ test("WP08 cache hydration must reject foreign account and device payloads", { s
     await cleanupBrowserSession(cdp, browser, server);
   }
 });
+
+async function verifyAdapterLegacyCacheIdentity(cdp, sessionId) {
+  const result = await evalScenario(cdp, sessionId, "inspectAdapterLegacyCacheIdentity");
+  console.log("WP08 legacy cache identity review:", JSON.stringify(result));
+  assert.deepEqual(result, { invalid: "cache_identity_mismatch", bootstrap: true, read: "cache_identity_mismatch", exposed: false, unlocked: false });
+}
+
+test("WP08 rejects foreign bootstrap payload and fails closed on legacy misbound cache", { skip: !BROWSER_EXE }, async () => {
+  const { server, url } = await startStaticServer(750);
+  const browser = await launchBrowser(BROWSER_EXE);
+  const cdp = await CdpClient.connect(browser.wsUrl);
+  try {
+    const { sA } = await openTwoTabs(cdp, url);
+    await verifyAdapterLegacyCacheIdentity(cdp, sA);
+  } finally {
+    await cleanupBrowserSession(cdp, browser, server);
+  }
+});
