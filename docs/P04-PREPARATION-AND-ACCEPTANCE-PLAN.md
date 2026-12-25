@@ -1,6 +1,6 @@
 # P04 — Clinical management preparation and acceptance plan
-**Document:** JDC-P04-PREP-001, revision 0.2 (25 December 2026)  
-**Status:** Owner authorized preparation only; architect, dentist and owner review pending. No P04 implementation or phase acceptance.
+**Document:** JDC-P04-PREP-001, revision 0.3 (25 December 2026)  
+**Status:** Owner authorized preparation only; architect and specific qualified-review evidence pending; owner-reported D01–D06 confirmations recorded in §14. No P04 implementation or phase acceptance.
 
 ## 1. Baseline, scope and release gates
 
@@ -245,7 +245,8 @@ Do not ask owner to settle clinical decisions alone; dentist input is necessary.
 - [x] SS-STD-001 and existing CI preservation specified.
 - [ ] Independent architect review of this preparation.
 - [x] D07 owner scope confirmation recorded (25 December 2026).
-- [ ] Qualified dentist/owner confirmation of D01–D06 (no outreach implied).
+- [x] Owner-reported D01–D06 confirmations captured (submitted 25 December 2026; reported review date 26 November 2026).
+- [ ] Verify review scope/date, reviewer qualifications/functions and decision-specific outcomes for D01–D06 (see §14; no outreach implied).
 - [ ] Final P03 integration and formal acceptance; E06 resolved or explicitly approved architecture decision without gate weakening.
 - [ ] Rebase/reconcile planning against final accepted baseline and existing source contracts.
 - [ ] D08 explicit owner authorization of P04 implementation.
@@ -254,7 +255,7 @@ No application source, migration, test implementation, workflow, provider or rel
 
 ## 13. Consolidated qualified clinical and architecture review checklist
 
-**Review status:** All D01–D06 below are pending. D07 is confirmed by owner. D08 is not authorized. This is a question sheet for owner-arranged review, not evidence that a clinician was consulted. No outreach, clinical workflow observation, recordings, real patient data, or implementation is authorized. Use fictional cases only and collect non-identifying outcomes. Record disagreements, constraints, or conditions explicitly; do not infer acceptance from silence.
+**Review status:** Owner reports D01–D06 confirmed, with reported review date 26 November 2026 and outcome 'great' for each. Decision-specific evidence remains pending assessment/clarification as detailed in §14. D07 is confirmed by owner. D08 is not authorized. This question sheet plus the owner's report is not independent proof of qualified clinical review. No outreach, clinical workflow observation, recordings, real patient data, or implementation is authorized. Use fictional cases only and collect non-identifying outcomes. Record disagreements, constraints, or conditions explicitly; do not infer acceptance from silence.
 
 ### D01 — Clinical permissions and assignment (V16)
 **Review participants:** qualified dentist, clinic operations representative, owner; architect/security reviewer reconciles the decision with existing assignment and audit policies.
@@ -323,13 +324,37 @@ Submit the eight decision identifiers with a non-identifying status and short ou
 
 | Decision | Status | Reviewer function/date | Non-identifying outcome and conditions |
 |---|---|---|---|
-| D01 | Pending | — | — |
-| D02 | Pending | — | — |
-| D03 | Pending | — | — |
-| D04 | Pending | — | — |
-| D05 | Pending | — | — |
-| D06 | Pending | — | — |
+| D01 | Owner-reported confirmed; evidence pending | surgeon / 2026-11-26 | great |
+| D02 | Owner-reported confirmed; evidence pending | doctor / 2026-11-26 | great |
+| D03 | Owner-reported confirmed; evidence pending | doctor / 2026-11-26 | great |
+| D04 | Owner-reported confirmed; evidence pending | doctor / 2026-11-26 | great |
+| D05 | Owner-reported confirmed; evidence pending | doctor / 2026-11-26 | great |
+| D06 | Owner-reported confirmed; evidence pending | doctor / 2026-11-26 | great |
 | D07 | Confirmed | Owner / 2026-12-25 | Billing P05; prescriptions excluded pending separate approval |
 | D08 | Pending | — | No P04 implementation authorization |
 
 The consolidated review sheet completes the presently authorized documentation preparation. It cannot replace independent qualified review or final phase authorization.
+
+## 14. Bulk owner-reported review outcomes and evidence assessment
+
+**Record date:** 25 December 2026. **Reported review date:** 26 November 2026, preserved exactly as supplied. The following entries are owner-reported, not independently verified clinical or architectural sign-off. No reviewer identity, patient data or other sensitive material was provided or requested.
+
+| Decision | Reported status | Reported reviewer function | Reported date | Verbatim outcome | Evidence disposition |
+|---|---|---|---|---|---|
+| D01 | Confirmed | surgeon | 2026-11-26 | great | Specific clinical/operational role and assignment matrix not evidenced; surgeon's dental qualification and operations/owner confirmation not established |
+| D02 | Confirmed | doctor | 2026-11-26 | great | Specific dental qualification, minimum history fields, state vocabulary, write/correction roles and presentation not evidenced |
+| D03 | Confirmed | doctor | 2026-11-26 | great | Specific dental qualification, adult/primary notation, surface/finding/procedure vocabularies and correction semantics not evidenced |
+| D04 | Confirmed | doctor | 2026-11-26 | great | Specific dental qualification, draft/final lifecycle, correction lineage, historical date/provenance and retention/owner resolution not evidenced |
+| D05 | Confirmed | doctor | 2026-11-26 | great | Specific dental qualification, allowed formats/limits, image fidelity/access/retention and owner/provider constraints not evidenced |
+| D06 | Confirmed | doctor | 2026-11-26 | great | Specific clinical scope and architect/security/owner concurrence on offline capability boundaries and recovery dependencies not evidenced |
+
+**Completeness assessment:** Six of six requested review reports received; six of six reported confirmed; zero of six have sufficient decision-specific evidence to establish the respective implementation gates from the supplied statements alone. D07 remains separately owner-confirmed; D08 remains closed. The reported date precedes the 22 December 2026 approved requirements/architecture baseline and the 25 December 2026 review checklist. It may represent a valid earlier discussion, or a date error; do not silently change it or infer that the latest specific plan was reviewed. Clarify what version/scope was reviewed and whether the date is accurate. Surgeon/doctor alone does not establish a dental qualification or the necessary operations/architecture/security review functions. Do not infer identity or disqualify an appropriately qualified person solely from their short reported role.
+
+**Disposition and next evidence (one consolidated owner clarification, no outreach):**
+1. Confirm or correct the supplied date, identify whether this was an earlier general clinical discussion or an actual review of the current specifically described decisions, and specify reviewer qualification/function without identifying anyone.
+2. Submit short non-identifying outcomes for D01–D06: concrete allowed and denied roles/assignment conditions; agreed history fields/states; adult/primary chart notation/codes; finalization/correction/paper-date rules; image formats and limits; offline allowed operations/data and online-only exclusions. Include conditions or explicitly mark unreviewed elements; do not invent facts to complete the checklist.
+3. Record which decisions needing owner, clinic operations, or independent architecture/security review have actually been confirmed by those functions. Maintain V16/V18/OP-02/OFF-02/OFF-05 and E06/AT-04/full AT-12 as open unless separately supported with required evidence.
+4. Retain the conservative proposed boundaries, unmodified 68 planned acceptance scenarios, and all SS-STD-001 gates. Unknown permissions remain denied; do not convert the general outcome into clinician-approved notation, clinical policy, real image limits, or recovery authority.
+5. The currently authorized work is documentation-only. No application source changes, real patient data, outreach, fieldwork, provider/recovery activation, gated tests/implementation, deployment, P03 acceptance or protected-branch merge. Reconcile against final accepted P03 SHA and obtain separate owner implementation authority under D08 only after the actual prerequisite outcomes are established.
+
+**Status summary:** 7/8 decisions reported confirmed (D01–D07), 1/8 decision closed on adequate supplied evidence (D07 scope only), 6 need decision-specific clarification and D08 is not authorized. No new clinical or technical gate is closed by the owner-reported general confirmations.
