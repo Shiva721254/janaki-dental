@@ -5,6 +5,7 @@ using Janaki.Public.Web.Application;
 using Janaki.Public.Web.Domain;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
@@ -30,6 +31,21 @@ public sealed class PublicWebsitePreviewTests
         Assert.Contains("Synthetic preview only", html, StringComparison.Ordinal);
         Assert.Contains("noindex", response.Headers.GetValues("X-Robots-Tag").Single(), StringComparison.Ordinal);
         Assert.Contains("Skip to content", html, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Testing", true)]
+    [InlineData("Production", false)]
+    public void SyntheticConfigurationIsResolvedFromFinalHost(string environment, bool expected)
+    {
+        using var root = new WebApplicationFactory<Janaki.Public.Web.Program>();
+        using var factory = root.WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(environment);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["PublicSynthetic:ConnectionString"] = "Host=localhost;Database=janaki_public_dev;Username=janaki_public_app" }));
+        });
+        Assert.Equal(expected, factory.Services.GetRequiredService<IPublicRequestService>().IsAvailable);
     }
 
     [Fact]

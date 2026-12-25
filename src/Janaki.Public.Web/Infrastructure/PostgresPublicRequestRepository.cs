@@ -4,7 +4,7 @@ using Npgsql;
 
 namespace Janaki.Public.Web.Infrastructure;
 
-internal sealed class PostgresPublicRequestRepository(NpgsqlDataSource dataSource) : IPublicRequestRepository
+internal sealed class PostgresPublicRequestRepository(NpgsqlDataSource dataSource) : IPublicRequestRepository, IDisposable
 {
     private const string InsertSql = """
         INSERT INTO public_web.synthetic_request (request_id,treatment,preferred_date,contact,on_behalf)
@@ -17,6 +17,8 @@ internal sealed class PostgresPublicRequestRepository(NpgsqlDataSource dataSourc
         """;
 
     public bool IsAvailable => true;
+
+    public void Dispose() => dataSource.Dispose();
 
     public async Task<RequestOutcome> StoreAsync(SyntheticRequest request, CancellationToken cancellationToken)
     {

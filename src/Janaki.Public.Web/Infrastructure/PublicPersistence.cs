@@ -6,16 +6,16 @@ namespace Janaki.Public.Web.Infrastructure;
 
 internal static class PublicPersistence
 {
-    internal static void Register(WebApplicationBuilder builder)
+    internal static void Register(WebApplicationBuilder builder) =>
+        builder.Services.AddSingleton<IPublicRequestRepository>(CreateRepository);
+
+    private static IPublicRequestRepository CreateRepository(IServiceProvider services)
     {
-        var config = builder.Configuration["PublicSynthetic:ConnectionString"];
-        if (TryGetSyntheticConnection(builder.Environment, config, out var connection))
-        {
-            builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connection));
-            builder.Services.AddSingleton<IPublicRequestRepository, PostgresPublicRequestRepository>();
-        }
-        else
-            builder.Services.AddSingleton<IPublicRequestRepository, UnavailablePublicRequestRepository>();
+        var config = services.GetRequiredService<IConfiguration>()["PublicSynthetic:ConnectionString"];
+        var environment = services.GetRequiredService<IHostEnvironment>();
+        return TryGetSyntheticConnection(environment, config, out var connection)
+            ? new PostgresPublicRequestRepository(NpgsqlDataSource.Create(connection))
+            : new UnavailablePublicRequestRepository();
     }
 
     private static bool TryGetSyntheticConnection(IHostEnvironment environment, string? config, out string connection)
