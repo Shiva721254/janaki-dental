@@ -10,22 +10,26 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
+  <aside class="notice" aria-label="Preview notice">Synthetic preview only. No clinic facts are verified. Do not enter real information.</aside>
   <header class="site-header">
-    <a class="brand" asp-page="/Index">Janaki Dental Clinic <span>Website preview</span></a>
+    <a class="brand" asp-page="/Index" aria-label="Janaki Dental Clinic home">
+      <strong>Janaki<span class="brand-accent">.</span></strong>
+      <span class="brand-subtitle">Dental Clinic</span>
+    </a>
     <nav aria-label="Main navigation">
-      <a asp-page="/Treatments">Treatments</a>
-      <a asp-page="/Team">Team</a>
-      <a asp-page="/Contact">Contact</a>
-      <a class="nav-action" asp-page="/Request">Request a visit</a>
+      <a asp-page="/Index" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Index" ? "page" : null)">Home</a>
+      <a asp-page="/Treatments" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Treatments" ? "page" : null)">Treatments</a>
+      <a asp-page="/Team" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Team" ? "page" : null)">Team</a>
+      <a asp-page="/Contact" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Contact" ? "page" : null)">Contact</a>
+      <a class="nav-action" asp-page="/Request" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Request" ? "page" : null)">Request a visit</a>
     </nav>
   </header>
-  <aside class="notice" aria-label="Preview notice">Synthetic preview only. No clinic facts are verified. Do not enter real information.</aside>
-  <main id="main" class="container">
+  <main id="main" class="container" tabindex="-1">
     @RenderBody()
   </main>
   <footer class="site-footer">
-    <p>Janaki Dental Clinic · Unpublished development preview</p>
-    <a asp-page="/Privacy">Privacy</a>
+    <div><strong>Janaki Dental Clinic</strong><p>Unpublished development preview</p></div>
+    <a asp-page="/Privacy" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Privacy" ? "page" : null)">Privacy</a>
   </footer>
 </body>
 </html>

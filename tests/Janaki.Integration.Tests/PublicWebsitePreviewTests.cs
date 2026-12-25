@@ -31,6 +31,8 @@ public sealed class PublicWebsitePreviewTests
         Assert.Contains("Synthetic preview only", html, StringComparison.Ordinal);
         Assert.Contains("noindex", response.Headers.GetValues("X-Robots-Tag").Single(), StringComparison.Ordinal);
         Assert.Contains("Skip to content", html, StringComparison.Ordinal);
+        Assert.Contains("id=\"main\" class=\"container\" tabindex=\"-1\"", html, StringComparison.Ordinal);
+        Assert.Contains("aria-current=\"page\"", html, StringComparison.Ordinal);
     }
 
     [Theory]

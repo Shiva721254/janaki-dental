@@ -2,11 +2,17 @@
 @{
     ViewData["Title"] = "Contact";
 }
-<h1>Contact and opening hours</h1>
-<div class="cards">
+<header class="page-intro">
+  <h1>Contact and opening hours</h1>
+  <p class="lede">Clinic contact and location details will appear here after verification.</p>
+</header>
+<div class="cards contact-cards">
   <article id="telephone"><h2>Phone</h2><p>Approved phone number and one-tap call link pending.</p></article>
   <article id="email"><h2>Email</h2><p>Approved email and email action pending.</p></article>
   <article id="location"><h2>Location</h2><p>Verified address, landmark and map link pending.</p></article>
   <article><h2>Opening hours</h2><p>Approved weekly schedule, accessibility information and callback policy pending.</p></article>
 </div>
-<a class="button" asp-page="/Request">Try a synthetic visit request</a>
+<section class="info-panel next-step">
+  <div><h2>Visit request preview</h2><p>Explore the request journey with fictional information only.</p></div>
+  <a class="button" asp-page="/Request">Try a synthetic visit request</a>
+</section>

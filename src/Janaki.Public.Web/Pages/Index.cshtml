@@ -4,23 +4,31 @@
     ViewData["Title"] = "Home";
 }
 <section class="hero">
-  <div>
-    <p class="eyebrow">Kathmandu · Dental clinic website</p>
-    <h1>Plan your next dental visit.</h1>
-    <p class="lede">Explore the proposed clinic information and try the synthetic appointment request journey. Visits are never automatically booked.</p>
+  <div class="hero-copy">
+    <p class="eyebrow">Dental clinic website · Kathmandu</p>
+    <h1>Plan your next<br class="desktop-break" /> dental visit.</h1>
+    <p class="lede">Explore the proposed treatment information, clinic team and visit request journey in this development preview.</p>
     <div class="actions">
       <a asp-page="/Request" class="button">Request a visit</a>
       <a asp-page="/Treatments" class="secondary">Explore treatments</a>
     </div>
+    <p class="hero-note">Visits are never automatically booked.</p>
   </div>
-  <aside class="info-panel">
+  <aside class="visit-panel">
     <h2>Before your visit</h2>
-    <p>Opening hours, location and contact details are awaiting clinic approval.</p>
-    <a asp-page="/Contact">View contact information</a>
+    <dl class="visit-details">
+      <div><dt>Opening hours</dt><dd>Awaiting clinic approval</dd></div>
+      <div><dt>Location</dt><dd>Verified address pending</dd></div>
+      <div><dt>Contact</dt><dd>Approved phone and email pending</dd></div>
+    </dl>
+    <a asp-page="/Contact" class="secondary">View contact information</a>
   </aside>
 </section>
-<section class="cards" aria-label="Explore the site">
-  <article><h2>Treatment information</h2><p>Browse illustrative categories and price display examples.</p><a asp-page="/Treatments">Treatments</a></article>
-  <article><h2>Meet the team</h2><p>See how approved dentist profiles will be displayed.</p><a asp-page="/Team">Team</a></article>
-  <article><h2>Appointment requests</h2><p>Choose a preferred date without reserving a clinic chair.</p><a asp-page="/Request">Request a visit</a></article>
+<section class="section-block" aria-labelledby="explore-title">
+  <h2 id="explore-title" class="section-title">Explore the clinic website</h2>
+  <div class="cards">
+    <article><h3>Treatment information</h3><p>Browse illustrative treatment categories and how prices could be presented.</p><a asp-page="/Treatments">View treatments</a></article>
+    <article><h3>Meet the team</h3><p>See how verified dental professional profiles will be displayed.</p><a asp-page="/Team">View team</a></article>
+    <article><h3>Appointment requests</h3><p>Explore a fictional request without reserving a clinic chair.</p><a asp-page="/Request">Try a visit request</a></article>
+  </div>
 </section>
