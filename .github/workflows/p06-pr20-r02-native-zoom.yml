@@ -1,0 +1,182 @@
+name: P06 reconciled skip-focus native 200 and 400 percent zoom evidence (isolated review)
+on:
+  push:
+    branches: [review/jdc-pr20-r02-native-zoom]
+permissions:
+  contents: read
+jobs:
+  zoom-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          ref: 9a63d58b9a1f439ea0b4c81d1afc0e8f30232049
+      - name: Install only missing runner display tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v Xvfb >/dev/null || ! command -v xdotool >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends xvfb xdotool
+          fi
+          google-chrome --version
+          node --version
+      - name: Build exact public application image
+        run: docker build -f deploy/Dockerfile.public -t janaki-pr20-r02-native-zoom:ci .
+      - name: Actual Chrome UI zoom and layout evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/janaki-pr20-r02-native-zoom"
+          mkdir -p "$evidence"
+          export EVIDENCE="$evidence"
+          name="janaki-zoom-$GITHUB_RUN_ID"
+          profile="$(mktemp -d)"
+          export DISPLAY=:98
+          xvfb_pid=''
+          chrome_pid=''
+          cleanup() {
+            if [ -n "$chrome_pid" ]; then kill "$chrome_pid" 2>/dev/null || true; fi
+            if [ -n "$xvfb_pid" ]; then kill "$xvfb_pid" 2>/dev/null || true; fi
+            docker rm -f "$name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --rm -d --name "$name" --env ASPNETCORE_ENVIRONMENT=Staging \
+            -p 127.0.0.1:18081:8081 --cap-drop ALL \
+            --security-opt no-new-privileges:true janaki-pr20-r02-native-zoom:ci >/dev/null
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18081/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:18081/health >/dev/null
+          Xvfb "$DISPLAY" -screen 0 1600x1200x24 -nolisten tcp >"$RUNNER_TEMP/janaki-xvfb.log" 2>&1 &
+          xvfb_pid=$!
+          for i in $(seq 1 30); do
+            if xdotool getdisplaygeometry >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          xdotool getdisplaygeometry >/dev/null
+          google-chrome --disable-gpu --disable-background-networking --disable-extensions \
+            --no-first-run --no-default-browser-check --force-device-scale-factor=1 \
+            --window-position=0,0 --window-size=1440,1000 \
+            --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+            --user-data-dir="$profile" about:blank >"$RUNNER_TEMP/janaki-native-chrome.log" 2>&1 &
+          chrome_pid=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:9222/json/list >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:9222/json/list >/dev/null
+          printf 'Source commit: %s\nApp source tree: %s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD:src/Janaki.Public.Web)" > "$evidence/source.txt"
+          google-chrome --version >> "$evidence/source.txt"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {writeFileSync} from 'node:fs';
+          const dir=process.env.EVIDENCE;
+          const base='http://127.0.0.1:18081';
+          const pages=await (await fetch('http://127.0.0.1:9222/json/list')).json();
+          const ws=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);
+          await new Promise((ok,fail)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',fail,{once:true});});
+          let counter=0;
+          const pending=new Map();
+          ws.addEventListener('message',e=>{
+            const m=JSON.parse(e.data);
+            if(!m.id || !pending.has(m.id))return;
+            const [ok,fail]=pending.get(m.id);pending.delete(m.id);
+            m.error?fail(Error(JSON.stringify(m.error))):ok(m.result);
+          });
+          const call=(method,params={})=>new Promise((ok,fail)=>{
+            const id=++counter;pending.set(id,[ok,fail]);ws.send(JSON.stringify({id,method,params}));
+            setTimeout(()=>{if(pending.delete(id))fail(Error('Timeout: '+method));},15000).unref();
+          });
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          const evaluate=async expression=>{
+            const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+            assert(!r.exceptionDetails,JSON.stringify(r.exceptionDetails));
+            return r.result.value;
+          };
+          const waitFor=async(fn,label)=>{
+            for(let i=0;i<60;i++){const val=await fn();if(val)return val;await sleep(150);}
+            throw Error('Timed out: '+label);
+          };
+          const metrics=()=>evaluate("({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,visualScale:visualViewport.scale,outerWidth,scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth})");
+          const key=(...keys)=>execFileSync('xdotool',['key','--clearmodifiers','--delay','150',...keys],{stdio:'inherit'});
+          const windowId=await waitFor(async()=>{try{return execFileSync('xdotool',['search','--onlyvisible','--class','google-chrome'],{encoding:'utf8'}).trim().split(/\s+/).at(-1);}catch{return false;}},'visible Chrome window');
+          assert(/^\d+$/.test(windowId),'Chrome window ID');
+          const focus=()=>execFileSync('xdotool',['windowfocus','--sync',windowId],{stdio:'inherit'});
+          const shot=async(name,full=false)=>{
+            let opts={format:'png',captureBeyondViewport:full};
+            if(full){const {cssContentSize:s}=await call('Page.getLayoutMetrics');opts.clip={x:0,y:0,width:s.width,height:s.height,scale:1};}
+            const r=await call('Page.captureScreenshot',opts);
+            writeFileSync(dir+'/'+name+'.png',Buffer.from(r.data,'base64'));
+          };
+          // Native Chrome UI zoom via actual Ctrl+= gestures; keyboard navigation uses CDP input.
+          await call('Page.enable');
+          const tab=async(modifiers=0)=>{
+            for(const type of ['rawKeyDown','keyUp'])await call('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9,modifiers});
+            await sleep(100);
+          };
+          const enter=async()=>{
+            for(const type of ['rawKeyDown','keyUp'])await call('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+            await sleep(100);
+          };
+          const results=[];
+          try {
+            const outer=1280;
+            execFileSync('xdotool',['windowsize','--sync',windowId,String(outer),'1000'],{stdio:'inherit'});
+            for(const route of ['/','/Treatments','/Team','/Contact','/Request','/Privacy']){
+              for(const factor of [2,4]){
+                const name=(route.slice(1)||'Home')+'-window-'+outer+'-'+factor*100;
+                await call('Page.navigate',{url:'about:blank'});
+                await waitFor(()=>evaluate("location.href==='about:blank' && document.readyState==='complete'"),name+' blank reset');
+                await call('Page.navigate',{url:base+route});
+                await waitFor(()=>evaluate("location.href==="+JSON.stringify(base+route)+" && document.readyState==='complete'"),name+' page loaded');
+                focus();key('ctrl+0');
+                const normal=await waitFor(async()=>{const m=await metrics();return Math.abs(m.dpr-1)<.01&&Math.abs(m.outerWidth-outer)<10&&m;},name+' 100% baseline');
+                const times=factor===2?5:8;
+                key(...Array(times).fill('ctrl+equal'));
+                const zoomed=await waitFor(async()=>{const m=await metrics();return Math.abs(m.dpr-factor)<.01&&m;},name+' native zoom DPR='+factor);
+                assert(Math.abs(zoomed.width*factor-normal.width)<=factor+2,name+' actual native layout viewport shrunk');
+                assert(zoomed.visualScale===1&&Math.abs(zoomed.outerWidth-normal.outerWidth)<=2,name+' not pinch zoom, physical window unchanged');
+                assert(zoomed.scroll<=zoomed.client+1,name+' no page horizontal overflow');
+                const noticeBefore=await evaluate("document.querySelector('.notice').getBoundingClientRect().top");
+                await shot(name);
+                await tab();
+                const g=await evaluate("(()=>{const a=document.querySelector('.skip'),n=document.querySelector('.notice'),r=a.getBoundingClientRect(),nr=n.getBoundingClientRect(),s=getComputedStyle(a);return {active:a===document.activeElement,focusVisible:a.matches(':focus-visible'),x:r.x,y:r.y,right:r.right,bottom:r.bottom,stroke:parseFloat(s.outlineWidth)+parseFloat(s.outlineOffset),noticeY:nr.y,noticeHeight:nr.height,position:s.position,outline:s.outlineStyle,viewport:document.documentElement.clientWidth,heightLimit:innerHeight,horizontalScroll:document.documentElement.scrollWidth};})()");
+                assert(g.active&&g.focusVisible&&g.outline!=='none'&&g.position==='static',name+' skip focused in-flow with visible indicator');
+                assert(g.x-g.stroke>=-.1&&g.y-g.stroke>=-.1&&g.right+g.stroke<=g.viewport+.1&&g.bottom+g.stroke<=g.heightLimit+.1,name+' complete visible focus ring '+JSON.stringify(g));
+                assert(g.bottom+g.stroke<=g.noticeY+.1&&g.noticeHeight>0&&g.horizontalScroll<=g.viewport+1,name+' no notice overlap or focus overflow '+JSON.stringify(g));
+                await shot(name+'-focus');
+                await tab();
+                const blur=await evaluate("({active:document.activeElement.className,position:getComputedStyle(document.querySelector('.skip')).position,noticeTop:document.querySelector('.notice').getBoundingClientRect().top})");
+                assert(blur.active==='brand'&&blur.position==='absolute'&&Math.abs(blur.noticeTop-noticeBefore)<1,name+' blur restored notice position');
+                await tab(8);
+                assert(await evaluate("document.activeElement.className==='skip'"),name+' reverse tab skip');
+                await enter();
+                assert(await evaluate("document.activeElement.id==='main'"),name+' skip activation to main');
+                await tab();
+                assert(await evaluate("document.querySelector('main').contains(document.activeElement)||document.querySelector('footer').contains(document.activeElement)"),name+' continued focus');
+                if(route==='/Request')assert(await evaluate("document.querySelector('form button').disabled"),name+' request remains disabled');
+                focus();key('ctrl+0');
+                await waitFor(async()=>Math.abs((await metrics()).dpr-1)<.01,name+' reset');
+                results.push({route,factor,normal,zoomed,geometry:g,blur,keyboard:'PASS'});
+                console.log(name+' PASS actual Chrome UI zoom',JSON.stringify({normal,zoomed,geometry:g,blur}));
+              }
+            }
+          }finally{
+            writeFileSync(dir+'/results.json',JSON.stringify(results,null,2));
+            ws.close();
+          }
+          assert.equal(results.length,12);
+          JS
+      - name: Upload private one-day review evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: janaki-pr20-r02-native-zoom-evidence
+          path: ${{ runner.temp }}/janaki-pr20-r02-native-zoom/
+          retention-days: 1
+          if-no-files-found: warn
