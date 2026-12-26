@@ -1,18 +1,21 @@
 <section class="service-gallery section-block" aria-labelledby="service-gallery-title">
   <div class="section-heading">
     <h2 id="service-gallery-title" class="section-title">Explore our dental services</h2>
-    <p class="lede">Service categories from the existing clinic website. Details and pricing pending clinic confirmation.</p>
+    <p class="lede">Get familiar with the treatment categories listed by the clinic. Availability, descriptions and pricing are pending clinic confirmation.</p>
   </div>
+  <p class="service-image-note">AI-generated dental model illustrations, not clinical photographs or verified treatment outcomes.</p>
   <div class="service-grid">
-    @for (var index = 0; index < PublishedClinicReference.Services.Count; index++)
+    @foreach (var service in PublishedClinicReference.ServiceCards)
     {
       <article class="service-card">
-        <div class="service-art service-art-@index">
+        <div class="service-art service-art-@service.PhotoTile">
           <img src="/images/service-photo-concepts.png" width="1536" height="1024" alt="" loading="lazy" decoding="async" />
         </div>
-        <h3>@PublishedClinicReference.Services[index]</h3>
+        <div class="service-copy">
+          <h3>@service.Name</h3>
+          <p class="service-description">@service.Description</p>
+        </div>
       </article>
     }
   </div>
-  <p class="service-image-note">AI-generated dental model illustrations, not clinical photographs or verified treatment outcomes.</p>
 </section>
