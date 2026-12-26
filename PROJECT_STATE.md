@@ -68,3 +68,8 @@ Owner approved the public website design/content preparation track and ChatGPT/C
 ### JDC-P06 Track A — warm homepage refinement (2026-12-26)
 
 Owner requested a warmer and reassuring homepage. Proposed warm cream, peach, sage and teal palette; aspirational copy, patient questions, clear next steps and labelled self-hosted illustrative media. Real clinic claims/assets, clinical intake, release and DNS remain gated. See `docs/JDC-P06-TRACK-A-DESIGN.md`; exact new-head CI and visual review pending.
+
+
+## JDC-BRAND-001 — owner-approved brand identity (2026-12-26)
+
+Owner approved Brand Identity v1.0 and authorized isolated website/staff PWA presentation integration. Observed develop `a5ce14f75ed59bd0b466e4c734ad109a4530671a` (PR #26, exact push CI `51964536280` success). Feature candidate only: local logo, favicon, brand tokens, PWA shell/loading and manifest icons plus additive render/asset regression and runtime smoke checks. See `docs/JDC-BRAND-001-INTEGRATION.md`. Owner approval is limited to design and integration, not trademark/clinic publication or release. Existing restricted preview remains unchanged. Exact candidate CI, full visual/accessibility/browser/PWA and staging review remain pending. No P03 functionality, clinic bridge, clinical data, service worker/offline logic, P04/P05 activation, merges, deployment or other gate changes authorized; all previously outstanding gates remain open.
