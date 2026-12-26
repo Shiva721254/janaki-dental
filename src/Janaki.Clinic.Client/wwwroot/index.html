@@ -3,11 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#15574E" />
   <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="images/brand/app-icon-light-192.png" />
+  <link rel="apple-touch-icon" href="images/brand/app-icon-light-192.png" />
+  <link rel="stylesheet" href="css/brand-tokens.css" />
+  <link rel="stylesheet" href="css/brand-shell.css" />
   <title>Janaki Dental Clinic — Staff PWA</title>
 </head>
 <body>
-  <div id="app">Loading…</div>
+  <div id="app">
+    <div class="brand-loading" role="status">
+      <img src="images/brand/app-icon-light-192.png" width="96" height="96" alt="" />
+      <p>Loading…</p>
+    </div>
+  </div>
   <script src="_framework/blazor.webassembly.js"></script>
   <script>navigator.serviceWorker?.register('service-worker.js');</script>
 </body>

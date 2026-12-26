@@ -1,0 +1,10 @@
+/* JDC concept 51 - brand-only tokens. No changes to existing UI contrast tokens. */
+:root {
+  --jdc-brand-eucalyptus: #638B7C;
+  --jdc-brand-peach: #D39A84;
+  --jdc-brand-wordmark: #557D6E;
+  --jdc-brand-cream: #FBF7F0;
+  --jdc-brand-sage: #E2EBDF;
+  --jdc-ui-action: #15574E;
+  --jdc-ui-ink: #253E38;
+}

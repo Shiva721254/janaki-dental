@@ -55,4 +55,25 @@ grep -Fq "Synthetic preview only." <<< "$PUBLIC_HOME"
 grep -Fq "not a photograph of Janaki Dental Clinic" <<< "$PUBLIC_HOME"
 curl -sf -o /dev/null http://127.0.0.1:18081/images/janaki-consultation-concept.jpg
 
+echo "8. Approved local brand assets (public and staff PWA)"
+for asset in website-header.svg favicon.svg favicon-32.png; do
+  curl -sf -o /dev/null "http://127.0.0.1:18081/images/brand/$asset"
+done
+curl -sf -o /dev/null http://127.0.0.1:18081/css/brand-tokens.css
+for asset in website-header.svg app-icon-light-192.png app-icon-light-512.png app-icon-maskable-512.png; do
+  curl -sf -o /dev/null "http://127.0.0.1:18080/images/brand/$asset"
+done
+curl -sf -o /dev/null http://127.0.0.1:18080/css/brand-shell.css
+curl -sf -o /dev/null http://127.0.0.1:18080/css/brand-tokens.css
+curl -sf http://127.0.0.1:18080/manifest.webmanifest | python3 -c '
+import json, sys
+manifest = json.load(sys.stdin)
+assert manifest["theme_color"] == "#15574E"
+assert {(i["src"], i["sizes"], i["purpose"]) for i in manifest["icons"]} == {
+    ("images/brand/app-icon-light-192.png", "192x192", "any"),
+    ("images/brand/app-icon-light-512.png", "512x512", "any"),
+    ("images/brand/app-icon-maskable-512.png", "512x512", "maskable"),
+}
+'
+
 echo "All P01 container smoke tests PASSED."

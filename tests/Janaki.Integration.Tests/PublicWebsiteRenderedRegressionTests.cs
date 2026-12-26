@@ -70,6 +70,40 @@ public sealed class PublicWebsiteRenderedRegressionTests
         Assert.Equal("noindex, nofollow", response.Headers.GetValues("X-Robots-Tag").Single());
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/Treatments")]
+    [InlineData("/Team")]
+    [InlineData("/Contact")]
+    [InlineData("/Privacy")]
+    [InlineData("/Request")]
+    public async Task AllPagesRenderApprovedLogoAndNamedHomeLink(string route)
+    {
+        await using var factory = new WebApplicationFactory<Janaki.Public.Web.Program>();
+        using var client = CreateClient(factory);
+        var html = await client.GetStringAsync(route);
+        var link = ReadSingleValue(html, @"<a\b[^>]*\baria-label=""Janaki Dental Clinic home""[^>]*>(.*?)</a>");
+        Assert.Contains("src=\"/images/brand/website-header.svg\"", link, StringComparison.Ordinal);
+        Assert.Contains("alt=\"\"", link, StringComparison.Ordinal);
+        Assert.Contains("href=\"/images/brand/favicon.svg\"", html, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("/images/brand/website-header.svg", "image/svg+xml")]
+    [InlineData("/images/brand/favicon.svg", "image/svg+xml")]
+    [InlineData("/images/brand/favicon-32.png", "image/png")]
+    [InlineData("/css/brand-tokens.css", "text/css")]
+    public async Task BrandAssetsAreServedLocallyWithoutPreviewCaching(string path, string mediaType)
+    {
+        await using var factory = new WebApplicationFactory<Janaki.Public.Web.Program>();
+        using var client = CreateClient(factory);
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(mediaType, response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.CacheControl?.NoStore == true);
+        Assert.Equal("noindex, nofollow", response.Headers.GetValues("X-Robots-Tag").Single());
+    }
+
     [Fact]
     public async Task HomepagePrioritisesPracticalInformationWithoutUnverifiedContactLinks()
     {
