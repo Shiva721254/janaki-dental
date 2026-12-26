@@ -50,7 +50,7 @@ else
             <option value="self">Myself (demo)</option>
             <option value="other">Another person (demo)</option>
         </select>
-        <p class="form-note">Only fictional information is stored. Read our <a asp-page="/Privacy">preview privacy notice</a>.</p>
+        <p class="form-note">@(Model.IsAvailable ? "Only fictional information is stored." : "You can explore the fields using fictional values. Example requests are not saved while submission is disabled.") Read our <a asp-page="/Privacy">preview privacy notice</a>.</p>
         <button type="submit" disabled="@(!Model.IsAvailable)">Submit example request</button>
     </form>
 }

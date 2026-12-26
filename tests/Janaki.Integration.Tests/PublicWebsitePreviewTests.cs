@@ -70,6 +70,20 @@ public sealed class PublicWebsitePreviewTests
         using var client = factory.CreateClient();
         var html = await client.GetStringAsync("/Request");
         Assert.Contains("Request submission is disabled", html, StringComparison.Ordinal);
+        Assert.Contains("Example requests are not saved while submission is disabled.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Only fictional information is stored.", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AvailableSyntheticFixtureDescribesFictionalStorage()
+    {
+        using var repository = new PreviewRepository();
+        await using var factory = CreateFixtureFactory(repository);
+        using var client = CreateHttpsClient(factory);
+        var html = await client.GetStringAsync("/Request");
+        Assert.Contains("Only fictional information is stored.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Example requests are not saved while submission is disabled.", html, StringComparison.Ordinal);
+        Assert.Empty(repository.Rows);
     }
 
     [Fact]
