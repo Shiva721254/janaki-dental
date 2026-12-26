@@ -1,7 +1,7 @@
-name: JDC combined brand/hero actual Chrome 200% zoom evidence
+name: JDC combined brand/hero native 200% scrolled evidence
 on:
   push:
-    branches: [review/jdc-brand-hero-combined-visual]
+    branches: [review/jdc-brand-hero-zoom-scroll-evidence]
 permissions:
   contents: read
 jobs:
@@ -106,12 +106,23 @@ jobs:
           const windowId=await waitFor(async()=>{try{return execFileSync('xdotool',['search','--onlyvisible','--class','google-chrome'],{encoding:'utf8'}).trim().split(/\s+/).at(-1);}catch{return false;}},'visible Chrome window');
           assert(/^\d+$/.test(windowId),'Chrome window ID');
           const focus=()=>execFileSync('xdotool',['windowfocus','--sync',windowId],{stdio:'inherit'});
-          const shot=async(name,full=false)=>{
-            let opts={format:'png',captureBeyondViewport:full};
-            if(full){const {cssContentSize:s}=await call('Page.getLayoutMetrics');opts.clip={x:0,y:0,width:s.width,height:s.height,scale:1};}
-            const r=await call('Page.captureScreenshot',opts);
-            writeFileSync(dir+'/'+name+'.png',Buffer.from(r.data,'base64'));
+          // Use physical viewport captures only. CDP full-page CSS clips can
+          // incorrectly crop physical content at DPR=2 on native Chrome zoom.
+          const shot=async(name)=>{
+            const r=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+            const b=Buffer.from(r.data,'base64'),m=await metrics();
+            const pw=b.readUInt32BE(16),ph=b.readUInt32BE(20);
+            assert(Math.abs(pw-m.width*m.dpr)<=2&&Math.abs(ph-m.height*m.dpr)<=2,
+              name+' physical screenshot dimensions '+JSON.stringify({pw,ph,m}));
+            writeFileSync(dir+'/'+name+'.png',b);
           };
+          const scrollVisible=async(selector)=>{
+            await evaluate('document.querySelector('+JSON.stringify(selector)+').scrollIntoView({block:"center",inline:"nearest",behavior:"instant"})');
+            await sleep(200);
+            return evaluate('(()=>{const e=document.querySelector('+JSON.stringify(selector)+'),r=e.getBoundingClientRect();return {selector:'+JSON.stringify(selector)+',x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height,client:document.documentElement.clientWidth,viewport:innerHeight,dpr:devicePixelRatio,scrollY:scrollY};})()');
+          };
+          const allVisible=r=>r.x>=-1&&r.right<=r.client+1&&r.y>=-1&&r.bottom<=r.viewport+1&&r.dpr===2;
+          const heroPositions=[];
           // No device emulation, CSS zoom, pageScaleFactor or pinch gestures:
           // the real browser window receives normal Ctrl+0 and Ctrl+= keys.
           await call('Page.enable');
@@ -164,8 +175,17 @@ jobs:
                   assert.equal(c.columns,zoomed.width>760?3:zoomed.width>540?2:1,name+' responsive columns');
                 }
                 }
-                await shot(name+'-200',false);
-                await shot(name+'-200-full',true);
+                await shot(name+'-200');
+                if(route==='/'){
+                  const image=await scrollVisible('.hero-media img');
+                  assert(allVisible(image),name+' complete hero image inside scrolled native viewport '+JSON.stringify(image));
+                  await shot(name+'-200-hero-image');
+                  const caption=await scrollVisible('.hero-media figcaption');
+                  assert(allVisible(caption),name+' complete caption inside scrolled native viewport '+JSON.stringify(caption));
+                  await shot(name+'-200-hero-caption');
+                  heroPositions.push({outer,image,caption});
+                  console.log(name+' scrolled image and caption PASS',JSON.stringify({image,caption}));
+                }
                 if(route==='/'||route==='/Treatments'){
                   await evaluate("document.querySelector('.service-gallery').scrollIntoView({block:'start'})");
                   await shot(name+'-200-gallery',false);
@@ -178,15 +198,17 @@ jobs:
             }
           }finally{
             writeFileSync(dir+'/results.json',JSON.stringify(results,null,2));
+            writeFileSync(dir+'/hero-positions.json',JSON.stringify(heroPositions,null,2));
             ws.close();
           }
           assert.equal(results.length,12);
+          assert.equal(heroPositions.length,2);
           JS
       - name: Upload private one-day review evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: janaki-pr24-native-zoom-evidence
+          name: janaki-combined-hero-native-scroll-evidence
           path: ${{ runner.temp }}/janaki-pr24-native-zoom/
           retention-days: 1
           if-no-files-found: warn
