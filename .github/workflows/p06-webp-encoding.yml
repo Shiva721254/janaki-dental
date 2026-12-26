@@ -1,0 +1,51 @@
+name: P06 service illustration compression evidence (isolated)
+on:
+  push:
+    branches: [review/jdc-pr23-webp-encoding]
+permissions:
+  contents: read
+jobs:
+  encode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          ref: f9f5a294c8ef8d18b230a781a7bada490d95faa5
+      - name: Encode exact existing service photos
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v convert >/dev/null || ! command -v cwebp >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends imagemagick webp
+          fi
+          source=src/Janaki.Public.Web/wwwroot/images/service-photo-concepts.png
+          test "$(git hash-object "$source")" = d53182fdd7222f1a5a8bca2f9da88e1022cf0731
+          test "$(identify -format '%wx%h' "$source")" = 1536x1024
+          out="$RUNNER_TEMP/optimized-service-photos"
+          mkdir "$out"
+          names=(root-canal oral-surgery cosmetic-dentistry teeth-whitening orthodontics dental-implants)
+          total=0
+          for i in "${!names[@]}"; do
+            x=$((i % 3 * 512))
+            y=$((i / 3 * 512))
+            convert "$source" -crop "512x512+${x}+${y}" +repage -resize 384x384 -strip "$RUNNER_TEMP/tile.png"
+            cwebp -quiet -q 85 -m 6 -metadata none "$RUNNER_TEMP/tile.png" -o "$out/${names[$i]}.webp"
+            test "$(identify -format '%wx%h' "$out/${names[$i]}.webp")" = 384x384
+            size=$(stat -c %s "$out/${names[$i]}.webp")
+            total=$((total + size))
+            printf '%s %s bytes\n' "${names[$i]}" "$size" | tee -a "$out/metrics.txt"
+          done
+          original=$(stat -c %s "$source")
+          printf 'Original PNG: %s bytes\nOptimized six tiles: %s bytes\n' "$original" "$total" | tee -a "$out/metrics.txt"
+          test "$total" -lt "$((original / 5))"
+          (cd "$out" && sha256sum *.webp > SHA256SUMS)
+          montage "$out/root-canal.webp" "$out/oral-surgery.webp" "$out/cosmetic-dentistry.webp" "$out/teeth-whitening.webp" "$out/orthodontics.webp" "$out/dental-implants.webp" -tile 3x2 -geometry 384x384+8+8 -background white "$out/contact-sheet.png"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: janaki-optimized-service-photos
+          path: ${{ runner.temp }}/optimized-service-photos/
+          retention-days: 1
+          if-no-files-found: error
