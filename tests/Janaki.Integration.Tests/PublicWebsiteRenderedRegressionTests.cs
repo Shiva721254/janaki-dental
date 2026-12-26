@@ -7,6 +7,7 @@ namespace Janaki.Integration.Tests;
 
 public sealed class PublicWebsiteRenderedRegressionTests
 {
+    private static readonly string[] PracticalInformationLabels = ["Services", "Opening hours", "Telephone", "Email", "Location"];
     private const string HeadingPattern = @"<h1\b[^>]*>([^<]+)</h1>";
 
     [Theory]
@@ -76,7 +77,7 @@ public sealed class PublicWebsiteRenderedRegressionTests
         using var client = CreateClient(factory);
         var html = await client.GetStringAsync("/");
         var section = ReadSingleValue(html, @"<section\b[^>]*\bclass=""visit-guide""[^>]*>(.*?)</section>");
-        Assert.Equal(new[] { "Services", "Opening hours", "Telephone", "Email", "Location" }, Matches(section, @"<dt>([^<]+)</dt>").Select(match => match.Groups[1].Value));
+        Assert.Equal(PracticalInformationLabels, Matches(section, @"<dt>([^<]+)</dt>").Select(match => match.Groups[1].Value));
         Assert.Contains("pending confirmation before publication.", section, StringComparison.Ordinal);
         Assert.DoesNotContain("href=\"tel:", section, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("href=\"mailto:", section, StringComparison.OrdinalIgnoreCase);
