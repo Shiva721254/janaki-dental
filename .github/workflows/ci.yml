@@ -26,6 +26,9 @@ jobs:
       - name: Verify offline staging release evidence policy (synthetic only)
         run: python3 -m unittest discover -s deploy -p test_release_bundle.py
 
+      - name: Verify bounded artifact retrieval (synthetic only)
+        run: python3 -m unittest discover -s deploy -p test_retrieve_approved_artifact.py
+
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
