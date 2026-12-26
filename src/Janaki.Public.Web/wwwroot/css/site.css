@@ -50,7 +50,7 @@ h2, h3 { line-height: 1.3; font-size: 1.3rem; margin: 0 0 .6rem; }
 .visit-details { margin: .75rem 0 1rem; }
 .visit-details div { padding: .85rem 0; border-bottom: 1px solid var(--line); }
 .visit-details dt { font-weight: 700; font-size: .9rem; }
-.visit-details dd { margin: .15rem 0 0; color: var(--muted); }
+.visit-details dd { margin: .15rem 0 0; color: var(--muted); overflow-wrap: anywhere; }
 .section-block { margin-top: clamp(2rem, 5vw, 4rem); }
 .section-title { font-family: Georgia, serif; font-size: clamp(1.7rem, 3vw, 2.45rem); font-weight: 500; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1.1rem; margin: 1.25rem 0 2rem; }
@@ -126,3 +126,16 @@ h2, h3 { line-height: 1.3; font-size: 1.3rem; margin: 0 0 .6rem; }
   .home-hero .actions { margin-top: 1.25rem; }
   .visit-guide { gap: .7rem; }
 }
+
+/* Photo concepts are six square tiles in a local, shared 3-by-2 image atlas. */
+.service-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.15rem; }
+.service-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: white; }
+.service-card h3 { margin: 0; padding: 1.1rem 1.2rem 1.3rem; font-size: 1.25rem; overflow-wrap: anywhere; }
+.service-art { position: relative; overflow: hidden; aspect-ratio: 1; background: var(--sage); }
+.service-art img { display: block; position: absolute; width: 300%; height: 200%; max-width: none; top: 0; left: 0; }
+.service-art-1 img, .service-art-4 img { left: -100%; }
+.service-art-2 img, .service-art-5 img { left: -200%; }
+.service-art-3 img, .service-art-4 img, .service-art-5 img { top: -100%; }
+.service-image-note { font-size: .85rem; color: var(--muted); margin: .85rem 0 2rem; }
+@media (max-width: 900px) { .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 540px) { .service-grid { grid-template-columns: 1fr; } }
