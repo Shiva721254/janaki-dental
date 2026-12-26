@@ -66,3 +66,17 @@ Record approved text/asset revision, source, permission/evidence, approver, date
 | Media and performance | Approved actual media and AT09/AT10 execution under documented conditions | Pending |
 
 No new gate closure. No additional clinical implementation, production credentials, real patient data, actual clinic connection or production release authorized.
+
+
+## Second restricted staging checkpoint — request-copy release (2026-12-26)
+
+This checkpoint supersedes the earlier technical baseline and Public UX pending row only. It is not clinical acceptance, operating permission, or production release.
+
+- Latest verified develop: `391d5ebe924ded7491cb1f658c37adb2ee6236c9` (PRs #17 and #18 merged after exact-head CI and independent assistant reviews; post-merge CI `51870973968` successful).
+- Isolated visual run `51873394193` used workflow-only review commit `1d946ebfa292b63321969a494c2f02e5605a3068`; exact application source tree `687bf30202fc48f07f88a20df5e47ec924adcf43`. Verified artifact digest `470efcc96b7c4b38b60e77196001a70342ead5856c7c28b3a3cb2413004e3d84`; 24/24 real Chromium route/viewport and keyboard checks; four full updated Request screenshots inspected. No actual browser zoom or human auditory acceptance.
+- Pinned handoff run `51873458109` successful, source commit matches latest develop. Archive SHA-256 `66be4f86d235d3cd25ee3e135d6aa529318a6a87c9c90f03b72c30d9cb4d0829`, inner SHA-256 `732534e763b99b4d5684bc68ed8b39bdb07bce95bc77c52eedfa24c6ae144a83`, image ID `sha256:2f0bbc060e6101a33d208d74a883da9c7f8ed03b839ff428dc1d4aad50089318`.
+- Initial helper preflight stopped before mutation because it expected a public Boekhouding 2xx/3xx; owner diagnostic confirmed the correct protected anonymous baseline was HTTP 401. Corrected helper v2 requires 401 before and after (no access change) and retained all release checks. Owner terminal evidence confirmed helper SHA-256 `12473cdd90819c225aaf0cfceccfdb56c4845c74a83bc3cbb7cd4e444fa41515`, Bash syntax, archive/config/inner checksum checks, old rollback tag `janaki-public-web:rollback-20261226-020031` retained, exact image load and only Janaki public-web recreated. Initial health connection refused during startup; retry returned JSON status ok. Helper reported successful staging update; all seven anonymous Janaki routes and health protected 401, Boekhouding anonymous HTTP 401 before/after. No Caddy or DNS changes.
+- Authenticated browser follow-up directly observed all six pages load; synthetic warning and unpublished preview visible; all six HTML robots meta values `noindex,nofollow`. Refreshed Request renders “You can explore the fields using fictional values. Example requests are not saved while submission is disabled.” Submit control disabled; no request was submitted. HTTP response headers and authenticated Boekhouding landing continuity not independently reverified as of this checkpoint; HTML metadata and anonymous 401 are bounded evidence, not replacements.
+- Evidence: [PR #17 post-merge rehearsal](https://github.com/Shiva721254/janaki-dental/pull/17#issuecomment-8080686427), [initial preflight stop](https://github.com/Shiva721254/janaki-dental/pull/17#issuecomment-8080724334), [successful release and authenticated follow-up](https://github.com/Shiva721254/janaki-dental/pull/17#issuecomment-8080792110).
+
+No fresh clinical, security, production or operational acceptance. All P03/E06, P04/P05, V16/V18, manual actual zoom/auditory, WEB-01 and real media AT09/AT10, WP08/R9 and operational gates remain unresolved as recorded above.
