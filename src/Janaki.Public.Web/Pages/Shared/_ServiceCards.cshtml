@@ -8,8 +8,8 @@
     @foreach (var service in PublishedClinicReference.ServiceCards)
     {
       <article class="service-card">
-        <div class="service-art service-art-@service.PhotoTile">
-          <img src="/images/service-photo-concepts.png" width="1536" height="1024" alt="" loading="lazy" decoding="async" />
+        <div class="service-art">
+          <img src="/images/services/@service.PhotoFile" width="384" height="384" alt="" loading="lazy" decoding="async" />
         </div>
         <div class="service-copy">
           <h3>@service.Name</h3>
