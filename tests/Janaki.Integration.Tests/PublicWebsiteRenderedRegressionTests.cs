@@ -120,7 +120,7 @@ public sealed class PublicWebsiteRenderedRegressionTests
         var gallery = ReadSingleValue(html, @"<section\b[^>]*\bclass=""service-gallery section-block""[^>]*>(.*?)</section>");
         Assert.Equal(Janaki.Public.Web.Pages.PublishedClinicReference.Services, Matches(gallery, @"<h3>([^<]+)</h3>").Select(match => match.Groups[1].Value));
         Assert.Equal(6, Matches(gallery, @"<img src=""/images/service-photo-concepts.png""[^>]*alt=""""[^>]*>").Count());
-        Assert.Contains("not actual Janaki Dental Clinic patients, staff or treatment outcomes", gallery, StringComparison.Ordinal);
+        Assert.Contains("not clinical photographs or verified treatment outcomes", gallery, StringComparison.Ordinal);
     }
 
     [Fact]
