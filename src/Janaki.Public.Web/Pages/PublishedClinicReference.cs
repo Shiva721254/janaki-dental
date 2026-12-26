@@ -12,16 +12,16 @@ public static class PublishedClinicReference
 
     public static IReadOnlyList<ClinicServiceReference> ServiceCards { get; } = Array.AsReadOnly(new[]
     {
-        new ClinicServiceReference("Root canal treatment", "Care for the soft tissue inside an affected tooth.", 0),
-        new ClinicServiceReference("Oral surgery", "Surgical dental care for teeth and surrounding tissues.", 1),
-        new ClinicServiceReference("Cosmetic dentistry", "Dental treatment options focused on the appearance of your smile.", 2),
-        new ClinicServiceReference("Teeth whitening", "Options for changing the shade of natural teeth.", 3),
-        new ClinicServiceReference("Orthodontic treatment", "Care focused on the alignment of teeth and the bite.", 4),
-        new ClinicServiceReference("Dental implants", "Tooth replacement options using an implant-supported restoration.", 5)
+        new ClinicServiceReference("Root canal treatment", "Care for the soft tissue inside an affected tooth.", "root-canal.webp"),
+        new ClinicServiceReference("Oral surgery", "Surgical dental care for teeth and surrounding tissues.", "oral-surgery.webp"),
+        new ClinicServiceReference("Cosmetic dentistry", "Dental treatment options focused on the appearance of your smile.", "cosmetic-dentistry.webp"),
+        new ClinicServiceReference("Teeth whitening", "Options for changing the shade of natural teeth.", "teeth-whitening.webp"),
+        new ClinicServiceReference("Orthodontic treatment", "Care focused on the alignment of teeth and the bite.", "orthodontics.webp"),
+        new ClinicServiceReference("Dental implants", "Tooth replacement options using an implant-supported restoration.", "dental-implants.webp")
     });
 
     public static IReadOnlyList<string> Services { get; } =
         Array.AsReadOnly(ServiceCards.Select(service => service.Name).ToArray());
 }
 
-public sealed record ClinicServiceReference(string Name, string Description, int PhotoTile);
+public sealed record ClinicServiceReference(string Name, string Description, string PhotoFile);
