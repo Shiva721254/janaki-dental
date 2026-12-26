@@ -1,0 +1,161 @@
+name: JDC combined brand/hero authenticated HTTPS rehearsal (isolated CI only)
+
+on:
+  push:
+    branches: [review/jdc-brand-hero-https-rehearsal]
+
+permissions:
+  contents: read
+
+jobs:
+  preview-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Build public image for verification only
+        run: |
+          printf 'Review commit: %s\nPublic source tree: %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD:src/Janaki.Public.Web)"
+          docker build -f deploy/Dockerfile.public -t janaki-public-web:ci .
+
+      - name: Rehearse restricted preview on disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          export COMPOSE_FILE="$work/compose.yml"
+          export COMPOSE_PROJECT_NAME="janaki-stg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          reviewer_password=$(openssl rand -hex 24)
+          echo "::add-mask::$reviewer_password"
+          docker pull caddy:2.11-alpine
+          docker image inspect --format '{{index .RepoDigests 0}}' caddy:2.11-alpine
+          docker image inspect --format '{{.Id}}' janaki-public-web:ci
+          export PREVIEW_HASH=$(docker run --rm caddy:2.11-alpine caddy hash-password --plaintext "$reviewer_password")
+          echo "::add-mask::$PREVIEW_HASH"
+          cat >"$work/Caddyfile" <<'CADDY'
+          https://janaki.preview.test:8443 {
+              tls internal
+              basic_auth {
+                  reviewer {$PREVIEW_HASH}
+              }
+              reverse_proxy public-web:8081
+          }
+          CADDY
+          cat >"$COMPOSE_FILE" <<'COMPOSE'
+          services:
+            public-web:
+              image: janaki-public-web:ci
+              environment:
+                ASPNETCORE_ENVIRONMENT: Staging
+                ASPNETCORE_URLS: http://+:8081
+              networks: [preview]
+              mem_limit: 512m
+              security_opt:
+                - no-new-privileges:true
+              cap_drop:
+                - ALL
+            proxy:
+              image: caddy:2.11-alpine
+              environment:
+                PREVIEW_HASH: ${PREVIEW_HASH:?Required rehearsal-only reviewer hash}
+              ports:
+                - "127.0.0.1::8443"
+              volumes:
+                - ./Caddyfile:/etc/caddy/Caddyfile:ro
+                - proxy-data:/data
+                - proxy-config:/config
+              networks: [preview, ingress]
+          networks:
+            preview:
+              internal: true
+            ingress:
+          volumes:
+            proxy-data:
+            proxy-config:
+          COMPOSE
+          cleanup() {
+            docker compose down -v --remove-orphans
+            rm -f "$work/Caddyfile" "$work/compose.yml" "$work/root.crt" "$work/headers" "$work/body"
+            rmdir "$work"
+          }
+          trap cleanup EXIT
+          docker compose config --quiet
+          docker compose up -d --no-build
+          endpoint=$(docker compose port proxy 8443)
+          [[ "$endpoint" == 127.0.0.1:* ]]
+          port=${endpoint##*:}
+          base="https://janaki.preview.test:$port"
+          for attempt in {1..30}; do
+            if docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt "$work/root.crt" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          test -s "$work/root.crt"
+          tls=(--silent --show-error --noproxy '*' --max-time 5 --resolve "janaki.preview.test:$port:127.0.0.1" --cacert "$work/root.crt")
+          auth=(--user "reviewer:$reviewer_password")
+          for attempt in {1..30}; do
+            if curl "${tls[@]}" "${auth[@]}" --fail "$base/health" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl "${tls[@]}" "${auth[@]}" --fail "$base/health" | grep -Fq 'Janaki.Public.Web'
+          for route in / /Treatments /Team /Contact /Request /Privacy /health /images/brand/website-header.svg /images/brand/favicon.svg /images/brand/favicon-32.png /css/brand-tokens.css /images/janaki-consultation-concept.jpg; do
+            denied=$(curl "${tls[@]}" --output /dev/null --write-out '%{http_code}' "$base$route")
+            test "$denied" = 401
+          done
+          echo "PASS: anonymous requests denied across all preview routes and health"
+          for route in / /Treatments /Team /Contact /Request /Privacy; do
+            status=$(curl "${tls[@]}" "${auth[@]}" --dump-header "$work/headers" --output "$work/body" --write-out '%{http_code}' "$base$route")
+            echo "Checking $route: HTTP $status"
+            test "$status" = 200 || { echo "FAIL: expected HTTP 200 on $route"; exit 1; }
+            grep -iE '^(x-robots-tag|cache-control):' "$work/headers"
+            grep -iEq '^x-robots-tag:[[:space:]]*noindex, nofollow' "$work/headers" || { echo "FAIL: robots header on $route"; exit 1; }
+            grep -iEq '^cache-control:.*[[:space:],]no-store([,[:space:]]|$)' "$work/headers" || { echo "FAIL: no-store directive on $route"; exit 1; }
+            grep -iEq '^x-content-type-options:[[:space:]]*nosniff[[:space:]]*$' "$work/headers"
+            grep -iEq '^referrer-policy:[[:space:]]*no-referrer[[:space:]]*$' "$work/headers"
+            grep -iFq "content-security-policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'" "$work/headers"
+            grep -Fq 'Synthetic preview only.' "$work/body" || { echo "FAIL: synthetic notice on $route"; exit 1; }
+            grep -Fq 'src="/images/brand/website-header.svg"' "$work/body"
+            if [[ "$route" == / ]]; then
+              grep -Fq 'src="/images/janaki-consultation-concept.jpg" width="1536" height="1024"' "$work/body"
+              grep -Fq 'alt="Illustration of a smiling dentist and patient talking in a warm dental treatment room"' "$work/body"
+              grep -Fq 'AI-generated fictional consultation, not a photograph of Janaki Dental Clinic or an actual patient visit.' "$work/body"
+              if grep -Fq 'dental-room-concept.jpg' "$work/body"; then
+                echo "FAIL: obsolete homepage image rendered"
+                exit 1
+              fi
+            fi
+            if [[ "$route" == /Request ]]; then
+              grep -Fq 'Request submission is disabled' "$work/body" || { echo "FAIL: intake disabled message"; exit 1; }
+              grep -Fq 'Example requests are not saved while submission is disabled.' "$work/body"
+              grep -Eq '<button[^>]*type="submit"[^>]*disabled[^>]*>Submit example request</button>' "$work/body"
+            fi
+          done
+          for asset in images/brand/website-header.svg images/brand/favicon.svg images/brand/favicon-32.png css/brand-tokens.css images/janaki-consultation-concept.jpg; do
+            curl "${tls[@]}" "${auth[@]}" --fail --dump-header "$work/headers" "$base/$asset" -o "$work/body"
+            cmp "$work/body" "src/Janaki.Public.Web/wwwroot/$asset"
+            grep -iEq '^cache-control:.*[[:space:],]no-store([,[:space:]]|$)' "$work/headers"
+            grep -iEq '^x-robots-tag:[[:space:]]*noindex, nofollow' "$work/headers"
+            if [[ "$asset" == images/janaki-consultation-concept.jpg ]]; then
+              grep -iEq '^content-type:[[:space:]]*image/jpeg([;[:space:]]|$)' "$work/headers"
+              test "$(wc -c < "$work/body")" -eq 247550
+            fi
+            printf '%s  ' "$asset"; sha256sum "$work/body" | cut -d' ' -f1
+          done
+          echo "PASS: exact source-matching logo/hero assets, six authenticated TLS routes, preview protections and disabled intake"
+          app=$(docker compose ps -q public-web)
+          bindings=$(docker inspect --format '{{json .HostConfig.PortBindings}}' "$app")
+          [[ "$bindings" == '{}' || "$bindings" == null ]]
+          test "$(docker inspect --format '{{.HostConfig.Memory}}' "$app")" = 536870912
+          test "$(docker compose ps -q | wc -l)" = 2
+          echo "PASS: app has no published host port, 512 MiB limit, two isolated services only"
+          docker compose down -v --remove-orphans
+          test -z "$(docker compose ps -q)"
+          echo "PASS: disposable rehearsal service cleanup"
+
