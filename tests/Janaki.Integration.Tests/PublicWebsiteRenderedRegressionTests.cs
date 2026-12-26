@@ -109,6 +109,30 @@ public sealed class PublicWebsiteRenderedRegressionTests
         Assert.DoesNotContain("href=\"mailto:", html, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/Treatments")]
+    public async Task PublishedServicesHaveSixDecorativePhotoCards(string route)
+    {
+        await using var factory = new WebApplicationFactory<Janaki.Public.Web.Program>();
+        using var client = CreateClient(factory);
+        var html = await client.GetStringAsync(route);
+        var gallery = ReadSingleValue(html, @"<section\b[^>]*\bclass=""service-gallery section-block""[^>]*>(.*?)</section>");
+        Assert.Equal(Janaki.Public.Web.Pages.PublishedClinicReference.Services, Matches(gallery, @"<h3>([^<]+)</h3>").Select(match => match.Groups[1].Value));
+        Assert.Equal(6, Matches(gallery, @"<img src=""/images/service-photo-concepts.png""[^>]*alt=""""[^>]*>").Count());
+        Assert.Contains("not actual Janaki Dental Clinic patients, staff or treatment outcomes", gallery, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ServicePhotoConceptIsServedLocally()
+    {
+        await using var factory = new WebApplicationFactory<Janaki.Public.Web.Program>();
+        using var client = CreateClient(factory);
+        using var response = await client.GetAsync("/images/service-photo-concepts.png");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+    }
+
     [Fact]
     public async Task PreviewRobotsFileDisallowsAllPaths()
     {
