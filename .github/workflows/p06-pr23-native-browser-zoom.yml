@@ -53,10 +53,10 @@ jobs:
           Xvfb "$DISPLAY" -screen 0 1600x1200x24 -nolisten tcp >"$RUNNER_TEMP/janaki-xvfb.log" 2>&1 &
           xvfb_pid=$!
           for i in $(seq 1 30); do
-            if xdpyinfo >/dev/null 2>&1; then break; fi
+            if xdotool getdisplaygeometry >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          xdpyinfo >/dev/null
+          xdotool getdisplaygeometry >/dev/null
           google-chrome --disable-gpu --disable-background-networking --disable-extensions \
             --no-first-run --no-default-browser-check --force-device-scale-factor=1 \
             --window-position=0,0 --window-size=1440,1000 \
@@ -103,7 +103,7 @@ jobs:
           };
           const metrics=()=>evaluate("({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,visualScale:visualViewport.scale,outerWidth,scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth})");
           const key=(...keys)=>execFileSync('xdotool',['key','--clearmodifiers','--delay','150',...keys],{stdio:'inherit'});
-          const windowId=execFileSync('xdotool',['search','--onlyvisible','--class','google-chrome'],{encoding:'utf8'}).trim().split(/\s+/).at(-1);
+          const windowId=await waitFor(async()=>{try{return execFileSync('xdotool',['search','--onlyvisible','--class','google-chrome'],{encoding:'utf8'}).trim().split(/\s+/).at(-1);}catch{return false;}},'visible Chrome window');
           assert(/^\d+$/.test(windowId),'Chrome window ID');
           const focus=()=>execFileSync('xdotool',['windowfocus','--sync',windowId],{stdio:'inherit'});
           const shot=async(name,full=false)=>{
