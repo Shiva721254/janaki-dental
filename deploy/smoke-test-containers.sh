@@ -53,6 +53,6 @@ PUBLIC_HOME=$(curl -sf http://127.0.0.1:18081/)
 grep -Fq "Your smile deserves care." <<< "$PUBLIC_HOME"
 grep -Fq "Synthetic preview only." <<< "$PUBLIC_HOME"
 grep -Fq "not a photograph of Janaki Dental Clinic" <<< "$PUBLIC_HOME"
-curl -sf -o /dev/null http://127.0.0.1:18081/images/dental-room-concept.jpg
+curl -sf -o /dev/null http://127.0.0.1:18081/images/janaki-consultation-concept.jpg
 
 echo "All P01 container smoke tests PASSED."
