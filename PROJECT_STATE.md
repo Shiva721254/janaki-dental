@@ -3,7 +3,9 @@
 - Project: Janaki Dental Clinic Digital Platform
 - Architecture: JDC-ARCH-001 revision 1.0; 12 source ADRs accepted; `SS-STD-001 v1.0` (`Shiva721254/shiva-engineering` @ `5fcd88a646e4b869c2d71b426580175b7aa2eee9`) pinned locally in `docs/engineering/`.
 - Current phase: **P06 WP01–WP07 standalone synthetic slice conditionally accepted (owner-reported AG-14 disposition) and merged; post-merge CI verified green.** P00–P02 remain accepted; P03 conditional milestone only (5/8 formal WP acceptance), P04/P05 implementation held. WP08/R9, E06 specialist decision and operational readiness are not accepted.
-- Verified accepted baseline: `develop` @ `1fd998ac9f452a8f62bf4dec885b36a3c4606958` (PR #8 merge; post-merge push CI `51834317295` green). See the consolidated post-merge checkpoint below.
+- Latest verified `develop` baseline: `ca98605fb68ac1f3d724ffc691006f0a6afad098` (PR #13 merged; post-merge push CI `51865595370` green). This is a technical baseline, not a new clinical acceptance.
+- Restricted synthetic public preview: warm design deployed 2026-12-26 to `https://janaki-dev.sannasoft.com/`; owner-reported deployment evidence and bounded observed browser checks recorded in `docs/JDC-POST-STAGING-PARALLEL-READINESS-20261226.md`. Request submission remains disabled, authentication remains required, no production approval.
+- Historical checkpoints below are preserved for traceability. The latest checkpoint supersedes older release/develop pointers only; all unresolved gates and acceptance distinctions remain in force.
 - Completed gates & recorded decisions:
   - **P00 Accepted (`JDC-REV-004`):** PR #1 (`437d4b54c0fb138a65ffc5dd8cc9c9708da04e24`) merged into `develop` @ `16d421c0a4f8127273b0f572a1605a745d908a05`.
   - **P01 Accepted (`JDC-REV-007`):** PR #2 (`7d1c1adf22a1e40c45b8bdcad34ab4892dd72fc5`) merged into `develop` @ `a49b27a9ae8e533dbef685825ba13841ab38ecbd` (CI push `51398298839` + PR `51398313012` verified green).
