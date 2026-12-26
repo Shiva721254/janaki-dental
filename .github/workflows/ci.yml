@@ -81,6 +81,35 @@ jobs:
         shell: bash
         run: bash deploy/verify-compose-db.sh
 
+      - name: Package exact verified public image (no deployment)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          handoff="$RUNNER_TEMP/janaki-public-release"
+          mkdir -p "$handoff"
+          cd "$handoff"
+          docker save janaki-public-web:ci | gzip -n > janaki-public-web.tar.gz
+          gzip -t janaki-public-web.tar.gz
+          sha256sum janaki-public-web.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          printf 'source_commit=%s\nimage_id=%s\nworkflow_run=%s\nworkflow_attempt=%s\n' \
+            "$GITHUB_SHA" "$(docker image inspect --format '{{.Id}}' janaki-public-web:ci)" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > provenance.txt
+          cat provenance.txt SHA256SUMS
+
+      # A complete successful workflow (including secrets-scan) and explicit release
+      # approval are required before any consumer may use this private artifact.
+      - name: Upload private develop release artifact (no deployment)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: janaki-public-preview-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/janaki-public-release/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
   secrets-scan:
     runs-on: ubuntu-latest
     permissions:
