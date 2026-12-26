@@ -3,8 +3,8 @@
 - Project: Janaki Dental Clinic Digital Platform
 - Architecture: JDC-ARCH-001 revision 1.0; 12 source ADRs accepted; `SS-STD-001 v1.0` (`Shiva721254/shiva-engineering` @ `5fcd88a646e4b869c2d71b426580175b7aa2eee9`) pinned locally in `docs/engineering/`.
 - Current phase: **P06 WP01–WP07 standalone synthetic slice conditionally accepted (owner-reported AG-14 disposition) and merged; post-merge CI verified green.** P00–P02 remain accepted; P03 conditional milestone only (5/8 formal WP acceptance), P04/P05 implementation held. WP08/R9, E06 specialist decision and operational readiness are not accepted.
-- Latest verified `develop` baseline: `ca98605fb68ac1f3d724ffc691006f0a6afad098` (PR #13 merged; post-merge push CI `51865595370` green). This is a technical baseline, not a new clinical acceptance.
-- Restricted synthetic public preview: warm design deployed 2026-12-26 to `https://janaki-dev.sannasoft.com/`; owner-reported deployment evidence and bounded observed browser checks recorded in `docs/JDC-POST-STAGING-PARALLEL-READINESS-20261226.md`. Request submission remains disabled, authentication remains required, no production approval.
+- Latest verified `develop` baseline: `391d5ebe924ded7491cb1f658c37adb2ee6236c9` (PRs #17 and #18 merged; post-merge push CI `51870973968` green). This is a technical baseline, not a new clinical acceptance.
+- Restricted synthetic public preview: warm design and updated disabled-request guidance deployed 2026-12-26 to `https://janaki-dev.sannasoft.com/`; owner-reported deployment evidence and bounded observed browser checks recorded in `docs/JDC-POST-STAGING-PARALLEL-READINESS-20261226.md`. Request submission remains disabled, authentication remains required, no production approval.
 - Historical checkpoints below are preserved for traceability. The latest checkpoint supersedes older release/develop pointers only; all unresolved gates and acceptance distinctions remain in force.
 - Completed gates & recorded decisions:
   - **P00 Accepted (`JDC-REV-004`):** PR #1 (`437d4b54c0fb138a65ffc5dd8cc9c9708da04e24`) merged into `develop` @ `16d421c0a4f8127273b0f572a1605a745d908a05`.
