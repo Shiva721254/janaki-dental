@@ -19,26 +19,31 @@
     <figcaption>AI-generated design concept, not a photograph of Janaki Dental Clinic.</figcaption>
   </figure>
 </section>
+<section class="visit-guide" aria-labelledby="visit-title">
+  <div>
+    <h2 id="visit-title" class="section-title">Services, opening hours and contact</h2>
+    <p>Information from the clinic’s existing website, pending confirmation before publication.</p>
+    <div class="actions">
+      <a asp-page="/Treatments" class="secondary">View treatment information</a>
+      <a asp-page="/Contact" class="secondary">View contact information</a>
+    </div>
+  </div>
+  <dl class="visit-details">
+    <div><dt>Services</dt><dd>@(string.Join(", ", PublishedClinicReference.Services))</dd></div>
+    <div><dt>Opening hours</dt><dd>@PublishedClinicReference.OpeningHours</dd></div>
+    <div><dt>Telephone</dt><dd>@PublishedClinicReference.Telephone</dd></div>
+    <div><dt>Email</dt><dd>@PublishedClinicReference.Email</dd></div>
+    <div><dt>Location</dt><dd>@PublishedClinicReference.Location</dd></div>
+  </dl>
+</section>
 <section class="section-block home-journey" aria-labelledby="explore-title">
   <div class="section-heading">
     <h2 id="explore-title" class="section-title">A little clarity before your visit.</h2>
     <p class="lede">Start with the questions that matter to you.</p>
   </div>
   <div class="cards journey-cards">
-    <article><h3>What are my options?</h3><p>Explore the illustrative treatment categories and how pricing information will be presented.</p><a asp-page="/Treatments">Explore treatments <span aria-hidden="true">→</span></a></article>
+    <article><h3>What are my options?</h3><p>Explore the published treatment categories and the planned pricing information.</p><a asp-page="/Treatments">Explore treatments <span aria-hidden="true">→</span></a></article>
     <article><h3>Who will I meet?</h3><p>Get a preview of how verified dentist profiles, qualifications and registration information will be displayed.</p><a asp-page="/Team">Meet the team <span aria-hidden="true">→</span></a></article>
     <article><h3>How do I arrange a visit?</h3><p>Explore the fictional request process at your own pace. A request does not reserve a clinic chair.</p><a asp-page="/Request">See the request process <span aria-hidden="true">→</span></a></article>
   </div>
-</section>
-<section class="visit-guide" aria-labelledby="visit-title">
-  <div>
-    <h2 id="visit-title" class="section-title">Planning your visit</h2>
-    <p>Verified clinic details will be added after approval.</p>
-    <a asp-page="/Contact" class="secondary">View contact information</a>
-  </div>
-  <dl class="visit-details">
-    <div><dt>Opening hours</dt><dd>Awaiting clinic approval</dd></div>
-    <div><dt>Location</dt><dd>Verified address pending</dd></div>
-    <div><dt>Contact</dt><dd>Approved phone and email pending</dd></div>
-  </dl>
 </section>

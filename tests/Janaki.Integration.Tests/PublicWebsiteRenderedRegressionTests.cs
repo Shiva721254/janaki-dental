@@ -7,6 +7,7 @@ namespace Janaki.Integration.Tests;
 
 public sealed class PublicWebsiteRenderedRegressionTests
 {
+    private static readonly string[] PracticalInformationLabels = ["Services", "Opening hours", "Telephone", "Email", "Location"];
     private const string HeadingPattern = @"<h1\b[^>]*>([^<]+)</h1>";
 
     [Theory]
@@ -67,6 +68,45 @@ public sealed class PublicWebsiteRenderedRegressionTests
         Assert.Contains("Synthetic", ReadSingleValue(html, @"<meta name=""description"" content=""([^""]+)""\s*/?>"), StringComparison.OrdinalIgnoreCase);
         Assert.Equal("noindex,nofollow", ReadSingleValue(html, @"<meta name=""robots"" content=""([^""]+)""\s*/?>"));
         Assert.Equal("noindex, nofollow", response.Headers.GetValues("X-Robots-Tag").Single());
+    }
+
+    [Fact]
+    public async Task HomepagePrioritisesPracticalInformationWithoutUnverifiedContactLinks()
+    {
+        await using var factory = new WebApplicationFactory<Janaki.Public.Web.Program>();
+        using var client = CreateClient(factory);
+        var html = await client.GetStringAsync("/");
+        var section = ReadSingleValue(html, @"<section\b[^>]*\bclass=""visit-guide""[^>]*>(.*?)</section>");
+        Assert.Equal(PracticalInformationLabels, Matches(section, @"<dt>([^<]+)</dt>").Select(match => match.Groups[1].Value));
+        Assert.Contains("pending confirmation before publication.", section, StringComparison.Ordinal);
+        Assert.DoesNotContain("href=\"tel:", section, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("href=\"mailto:", section, StringComparison.OrdinalIgnoreCase);
+        Assert.True(html.IndexOf("class=\"visit-guide\"", StringComparison.Ordinal) < html.IndexOf("class=\"section-block home-journey\"", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("/", "Root canal treatment")]
+    [InlineData("/", "Every day, 09:00–20:00")]
+    [InlineData("/", "+977 9745610120")]
+    [InlineData("/", "info@janakidentalkathmandu.com")]
+    [InlineData("/Contact", "Every day, 09:00–20:00")]
+    [InlineData("/Contact", "+977 9745610120")]
+    [InlineData("/Contact", "info@janakidentalkathmandu.com")]
+    [InlineData("/Contact", "Tripureswor, Kathmandu")]
+    [InlineData("/Treatments", "Root canal treatment")]
+    [InlineData("/Treatments", "Oral surgery")]
+    [InlineData("/Treatments", "Cosmetic dentistry")]
+    [InlineData("/Treatments", "Teeth whitening")]
+    [InlineData("/Treatments", "Orthodontic treatment")]
+    [InlineData("/Treatments", "Dental implants")]
+    public async Task PreviewDisplaysPublishedReferenceWithoutContactActivation(string route, string value)
+    {
+        await using var factory = new WebApplicationFactory<Janaki.Public.Web.Program>();
+        using var client = CreateClient(factory);
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync(route));
+        Assert.Contains(value, html, StringComparison.Ordinal);
+        Assert.DoesNotContain("href=\"tel:", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("href=\"mailto:", html, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
