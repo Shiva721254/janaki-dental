@@ -1,0 +1,133 @@
+name: JDC-BRAND-001 develop baseline PWA diagnostic
+on:
+  push:
+    branches: [review/jdc-brand-001-baseline-pwa-diagnostic]
+permissions:
+  contents: read
+jobs:
+  visual-keyboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Build exact staff PWA application image
+        run: docker build -f deploy/Dockerfile.clinic -t janaki-accessibility-review:ci .
+      - name: Isolated browser evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          google-chrome --version
+          evidence="$RUNNER_TEMP/janaki-accessibility-evidence"
+          mkdir -p "$evidence"
+          export EVIDENCE="$evidence"
+          name="janaki-a11y-$GITHUB_RUN_ID"
+          profile="$(mktemp -d)"
+          chrome_pid=""
+          cleanup() {
+            if [ -n "$chrome_pid" ]; then kill "$chrome_pid" 2>/dev/null || true; fi
+            docker rm -f "$name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --rm -d --name "$name" --env ASPNETCORE_ENVIRONMENT=Staging \
+            -e JANAKI_ALLOW_INMEMORY_STORES=true -p 127.0.0.1:18081:8080 --cap-drop ALL \
+            --security-opt no-new-privileges:true janaki-accessibility-review:ci >/dev/null
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18081/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:18081/health >/dev/null
+          google-chrome --headless --disable-gpu --disable-background-networking \
+            --disable-extensions --no-first-run --no-default-browser-check \
+            --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+            --user-data-dir="$profile" about:blank >"$RUNNER_TEMP/janaki-chrome.log" 2>&1 &
+          chrome_pid=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:9222/json/list >/dev/null; then break; fi
+            sleep 1
+          done
+          printf 'Source commit: %s\nApp source tree: %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD:src/Janaki.Clinic.Client)" > "$evidence/source.txt"
+          google-chrome --version >> "$evidence/source.txt"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {writeFileSync} from 'node:fs';
+          const dir=process.env.EVIDENCE;
+          const base='http://127.0.0.1:18081';
+          const pages=await (await fetch('http://127.0.0.1:9222/json/list')).json();
+          const ws=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);
+          await new Promise((ok,fail)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',fail,{once:true});});
+          let counter=0;
+          const pending=new Map();
+          ws.addEventListener('message',e=>{
+            const m=JSON.parse(e.data);
+            if(!m.id || !pending.has(m.id)) return;
+            const [ok,fail]=pending.get(m.id);pending.delete(m.id);
+            m.error?fail(Error(JSON.stringify(m.error))):ok(m.result);
+          });
+          const call=(method,params={})=>new Promise((ok,fail)=>{
+            const id=++counter;pending.set(id,[ok,fail]);ws.send(JSON.stringify({id,method,params}));
+            setTimeout(()=>{if(pending.delete(id))fail(Error('Timeout: '+method));},15000).unref();
+          });
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          const evaluate=async expression=>{
+            const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+            assert(!r.exceptionDetails,JSON.stringify(r.exceptionDetails));
+            return r.result.value;
+          };
+          const key=async (key,code,vk,modifiers=0)=>{
+            for(const type of ['rawKeyDown','keyUp']) await call('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode:vk,nativeVirtualKeyCode:vk,modifiers});
+            await sleep(100);
+          };
+          const tab=()=>key('Tab','Tab',9);
+          const active=()=>evaluate("({tag:document.activeElement?.tagName,id:document.activeElement?.id,cls:document.activeElement?.className,outline:getComputedStyle(document.activeElement).outlineStyle,focusVisible:document.activeElement.matches(':focus-visible')})");
+          const shot=async(name,full=false)=>{
+            let opts={format:'png',captureBeyondViewport:full};
+            if(full){const {cssContentSize:s}=await call('Page.getLayoutMetrics');opts.clip={x:0,y:0,width:s.width,height:s.height,scale:1};}
+            const r=await call('Page.captureScreenshot',opts);
+            writeFileSync(dir+'/'+name+'.png',Buffer.from(r.data,'base64'));
+          };
+          await call('Page.enable');
+          const results=[];
+          const diagnostics=[];
+          ws.addEventListener('message',e=>{
+            const m=JSON.parse(e.data);
+            if(['Runtime.exceptionThrown','Runtime.consoleAPICalled','Log.entryAdded','Network.loadingFailed'].includes(m.method))diagnostics.push({method:m.method,params:m.params});
+          });
+          await call('Runtime.enable');
+          await call('Log.enable');
+          await call('Network.enable');
+          try {
+            for(const [w,h] of [[320,844]]) {
+              await call('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});
+              await call('Page.navigate',{url:base});
+              let ready=false;
+              for(let i=0;i<240;i++){if(await evaluate("Boolean(document.querySelector('#app h1'))")){ready=true;break;}await sleep(250);}
+              if(!ready){
+                await shot('boot-timeout-'+w);
+                const state=await evaluate("({url:location.href,ready:document.readyState,app:document.querySelector('#app')?.innerText,framework:performance.getEntriesByType('resource').filter(e=>e.name.includes('_framework')).map(e=>({url:e.name,status:e.responseStatus,size:e.decodedBodySize})).slice(0,40)})");
+                console.log('BOOT_DIAGNOSTICS',JSON.stringify(state));
+                console.log('BROWSER_DIAGNOSTICS',JSON.stringify(diagnostics.slice(-20)));
+                throw Error('Clean navigation did not render Blazor shell');
+              }
+              const shell=await evaluate("({title:document.querySelector('#app h1').textContent.trim(),overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth})");
+              assert(shell.title==='Janaki Dental Clinic'&&!shell.overflow,'baseline staff shell');
+              await shot('staff-shell-'+w);
+              results.push({w,h,shell});console.log('PWA shell PASS',w,JSON.stringify(shell));
+              await call('Page.navigate',{url:'about:blank'});
+              await sleep(250);
+            }
+          } finally {
+            writeFileSync(dir+'/results.json',JSON.stringify(results,null,2));writeFileSync(dir+'/diagnostics.json',JSON.stringify(diagnostics,null,2));ws.close();
+          }
+          assert.equal(results.length,1);
+          JS
+      - name: Upload private one-day review evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: janaki-brand-pwa-evidence
+          path: ${{ runner.temp }}/janaki-accessibility-evidence/
+          retention-days: 1
+          if-no-files-found: warn
