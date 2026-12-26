@@ -1,0 +1,187 @@
+name: JDC-BRAND-001 actual Chrome 200% zoom evidence
+on:
+  push:
+    branches: [review/jdc-brand-001-visual-evidence]
+permissions:
+  contents: read
+jobs:
+  zoom-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Install only missing runner display tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v Xvfb >/dev/null || ! command -v xdotool >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends xvfb xdotool
+          fi
+          google-chrome --version
+          node --version
+      - name: Build exact public application image
+        run: docker build -f deploy/Dockerfile.public -t janaki-pr24-native-zoom:ci .
+      - name: Actual Chrome UI zoom and layout evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/janaki-pr24-native-zoom"
+          mkdir -p "$evidence"
+          export EVIDENCE="$evidence"
+          name="janaki-zoom-$GITHUB_RUN_ID"
+          profile="$(mktemp -d)"
+          export DISPLAY=:98
+          xvfb_pid=''
+          chrome_pid=''
+          cleanup() {
+            if [ -n "$chrome_pid" ]; then kill "$chrome_pid" 2>/dev/null || true; fi
+            if [ -n "$xvfb_pid" ]; then kill "$xvfb_pid" 2>/dev/null || true; fi
+            docker rm -f "$name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --rm -d --name "$name" --env ASPNETCORE_ENVIRONMENT=Staging \
+            -p 127.0.0.1:18081:8081 --cap-drop ALL \
+            --security-opt no-new-privileges:true janaki-pr24-native-zoom:ci >/dev/null
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18081/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:18081/health >/dev/null
+          Xvfb "$DISPLAY" -screen 0 1600x1200x24 -nolisten tcp >"$RUNNER_TEMP/janaki-xvfb.log" 2>&1 &
+          xvfb_pid=$!
+          for i in $(seq 1 30); do
+            if xdotool getdisplaygeometry >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          xdotool getdisplaygeometry >/dev/null
+          google-chrome --disable-gpu --disable-background-networking --disable-extensions \
+            --no-first-run --no-default-browser-check --force-device-scale-factor=1 \
+            --window-position=0,0 --window-size=1440,1000 \
+            --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+            --user-data-dir="$profile" about:blank >"$RUNNER_TEMP/janaki-native-chrome.log" 2>&1 &
+          chrome_pid=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:9222/json/list >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:9222/json/list >/dev/null
+          printf 'Source commit: %s\nApp source tree: %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD:src/Janaki.Public.Web)" > "$evidence/source.txt"
+          google-chrome --version >> "$evidence/source.txt"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {writeFileSync} from 'node:fs';
+          const dir=process.env.EVIDENCE;
+          const base='http://127.0.0.1:18081';
+          const pages=await (await fetch('http://127.0.0.1:9222/json/list')).json();
+          const ws=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);
+          await new Promise((ok,fail)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',fail,{once:true});});
+          let counter=0;
+          const pending=new Map();
+          ws.addEventListener('message',e=>{
+            const m=JSON.parse(e.data);
+            if(!m.id || !pending.has(m.id))return;
+            const [ok,fail]=pending.get(m.id);pending.delete(m.id);
+            m.error?fail(Error(JSON.stringify(m.error))):ok(m.result);
+          });
+          const call=(method,params={})=>new Promise((ok,fail)=>{
+            const id=++counter;pending.set(id,[ok,fail]);ws.send(JSON.stringify({id,method,params}));
+            setTimeout(()=>{if(pending.delete(id))fail(Error('Timeout: '+method));},15000).unref();
+          });
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          const evaluate=async expression=>{
+            const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+            assert(!r.exceptionDetails,JSON.stringify(r.exceptionDetails));
+            return r.result.value;
+          };
+          const waitFor=async(fn,label)=>{
+            for(let i=0;i<60;i++){const val=await fn();if(val)return val;await sleep(150);}
+            throw Error('Timed out: '+label);
+          };
+          const metrics=()=>evaluate("({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,visualScale:visualViewport.scale,outerWidth,scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth})");
+          const key=(...keys)=>execFileSync('xdotool',['key','--clearmodifiers','--delay','150',...keys],{stdio:'inherit'});
+          const windowId=await waitFor(async()=>{try{return execFileSync('xdotool',['search','--onlyvisible','--class','google-chrome'],{encoding:'utf8'}).trim().split(/\s+/).at(-1);}catch{return false;}},'visible Chrome window');
+          assert(/^\d+$/.test(windowId),'Chrome window ID');
+          const focus=()=>execFileSync('xdotool',['windowfocus','--sync',windowId],{stdio:'inherit'});
+          const shot=async(name,full=false)=>{
+            let opts={format:'png',captureBeyondViewport:full};
+            if(full){const {cssContentSize:s}=await call('Page.getLayoutMetrics');opts.clip={x:0,y:0,width:s.width,height:s.height,scale:1};}
+            const r=await call('Page.captureScreenshot',opts);
+            writeFileSync(dir+'/'+name+'.png',Buffer.from(r.data,'base64'));
+          };
+          // No device emulation, CSS zoom, pageScaleFactor or pinch gestures:
+          // the real browser window receives normal Ctrl+0 and Ctrl+= keys.
+          await call('Page.enable');
+          const results=[];
+          try {
+            for(const outer of [1280,640]){
+              execFileSync('xdotool',['windowsize','--sync',windowId,String(outer),'1000'],{stdio:'inherit'});
+              for(const route of ['/','/Treatments','/Team','/Contact','/Request','/Privacy']){
+                const name=(route.slice(1)||'Home')+'-window-'+outer;
+                await call('Page.navigate',{url:base+route});
+                await waitFor(()=>evaluate("location.href==="+JSON.stringify(base+route)+" && document.readyState==='complete'"),name+' page loaded');
+                focus();key('ctrl+0');
+                const normal=await waitFor(async()=>{const m=await metrics();return Math.abs(m.dpr-1)<.01&&Math.abs(m.outerWidth-outer)<10&&m;},name+' 100% baseline');
+                assert(normal.width>0&&normal.visualScale===1,name+' baseline viewport');
+                await shot(name+'-100');
+                focus();key('ctrl+equal','ctrl+equal','ctrl+equal','ctrl+equal','ctrl+equal');
+                const zoomed=await waitFor(async()=>{const m=await metrics();return Math.abs(m.dpr-2)<.01&&m;},name+' native zoom DPR=2');
+                assert(Math.abs(zoomed.width*2-normal.width)<=3,name+' layout viewport truly halved '+JSON.stringify({normal,zoomed}));
+                assert(zoomed.visualScale===1,name+' not pinch zoom');
+                assert(Math.abs(zoomed.outerWidth-normal.outerWidth)<=2,name+' physical window unchanged');
+                assert(zoomed.scroll<=zoomed.client+1,name+' no page horizontal overflow');
+                const cards=await evaluate(`(async()=>{
+                  const list=[...document.querySelectorAll('.service-card')];
+                  for(const c of list){c.scrollIntoView({block:'center'});await c.querySelector('img').decode();}
+                  const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height};};
+                  const lines=e=>{const range=document.createRange();range.selectNodeContents(e);return Array.from(range.getClientRects(),r=>({x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height}));};
+                  const contains=(a,b)=>b.x>=a.x-1&&b.right<=a.right+1&&b.y>=a.y-1&&b.bottom<=a.bottom+1;
+                  const separate=(a,b)=>a.right<=b.x+1||b.right<=a.x+1||a.bottom<=b.y+1||b.bottom<=a.y+1;
+                  const result=list.map((c,i)=>{
+                    const a=c.querySelector('.service-art'),img=a.querySelector('img'),copy=c.querySelector('.service-copy'),h=c.querySelector('h3'),p=c.querySelector('.service-description');
+                    const cr=rect(c),ar=rect(a),ir=rect(img),cor=rect(copy),hr=rect(h),pr=rect(p);
+                    const checkText=e=>e.scrollWidth<=e.clientWidth+1&&lines(e).every(l=>contains(rect(e),l)&&contains(cr,l));
+                    return {name:h.textContent.trim(),description:p.textContent.trim(),card:cr,art:ar,copy:cor,heading:hr,paragraph:pr,columns:getComputedStyle(c.parentElement).gridTemplateColumns.split(' ').length,loaded:img.naturalWidth===384&&img.naturalHeight===384,source:img.getAttribute('src'),decorative:img.alt==='',tile:a.className,position:[getComputedStyle(img).left,getComputedStyle(img).top],inside:contains(cr,ar)&&contains(cr,cor)&&contains(cr,hr)&&contains(cr,pr),text:checkText(h)&&checkText(p)&&copy.scrollWidth<=copy.clientWidth+1,noOverlap:separate(ar,cor)&&separate(hr,pr),crop:Math.abs(ar.width-ar.height)<=1&&contains(ar,ir)&&Math.abs(ir.width-ar.width)<=2&&Math.abs(ir.height-ar.height)<=2,compact:ar.width<=cr.width*.45+1};
+                  });
+                  window.scrollTo(0,0);
+                  return result;
+                })()`);
+                const brand=await evaluate("(async()=>{const i=document.querySelector('.brand img');await i.decode();const r=i.getBoundingClientRect();return {width:r.width,height:r.height,inside:r.left>=0&&r.right<=document.documentElement.clientWidth+1,source:i.getAttribute('src')};})()");
+                assert(brand.inside&&brand.source==='/images/brand/website-header.svg'&&Math.abs(brand.width/brand.height-410/140)<.05,name+' logo remains visible at zoom');
+                if(route==='/'||route==='/Treatments'){
+                assert.deepEqual(cards.map(c=>c.name),['Root canal treatment','Oral surgery','Cosmetic dentistry','Teeth whitening','Orthodontic treatment','Dental implants'],name+' six service cards');
+                assert.deepEqual(cards.map(c=>c.source),['root-canal','oral-surgery','cosmetic-dentistry','teeth-whitening','orthodontics','dental-implants'].map(file=>'/images/services/'+file+'.webp'),name+' exact optimized photo mapping');
+                for(const c of cards){
+                  assert(c.description&&c.inside&&c.text&&c.noOverlap&&c.loaded&&c.decorative&&c.crop&&c.compact,name+' card geometry '+JSON.stringify(c));
+                  assert.equal(c.columns,zoomed.width>760?3:zoomed.width>540?2:1,name+' responsive columns');
+                }
+                }
+                await shot(name+'-200',false);
+                await shot(name+'-200-full',true);
+                if(route==='/'||route==='/Treatments'){
+                  await evaluate("document.querySelector('.service-gallery').scrollIntoView({block:'start'})");
+                  await shot(name+'-200-gallery',false);
+                }
+                results.push({route,outer,normal,zoomed,cards});
+                console.log(name+' PASS actual Chrome UI 200%',JSON.stringify({normal,zoomed,cards}));
+                key('ctrl+0');
+                await waitFor(async()=>Math.abs((await metrics()).dpr-1)<.01,name+' reset');
+              }
+            }
+          }finally{
+            writeFileSync(dir+'/results.json',JSON.stringify(results,null,2));
+            ws.close();
+          }
+          assert.equal(results.length,12);
+          JS
+      - name: Upload private one-day review evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: janaki-pr24-native-zoom-evidence
+          path: ${{ runner.temp }}/janaki-pr24-native-zoom/
+          retention-days: 1
+          if-no-files-found: warn
