@@ -29,13 +29,14 @@
     </div>
   </div>
   <dl class="visit-details">
-    <div><dt>Services</dt><dd>@(string.Join(", ", PublishedClinicReference.Services))</dd></div>
+    <div><dt>Services</dt><dd>Explore the six service cards below.</dd></div>
     <div><dt>Opening hours</dt><dd>@PublishedClinicReference.OpeningHours</dd></div>
     <div><dt>Telephone</dt><dd>@PublishedClinicReference.Telephone</dd></div>
     <div><dt>Email</dt><dd>@PublishedClinicReference.Email</dd></div>
     <div><dt>Location</dt><dd>@PublishedClinicReference.Location</dd></div>
   </dl>
 </section>
+<partial name="_ServiceCards" />
 <section class="section-block home-journey" aria-labelledby="explore-title">
   <div class="section-heading">
     <h2 id="explore-title" class="section-title">A little clarity before your visit.</h2>

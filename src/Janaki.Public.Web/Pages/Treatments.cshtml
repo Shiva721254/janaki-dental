@@ -6,12 +6,7 @@
   <h1>Treatments and pricing</h1>
   <p class="lede">Service categories from the clinic’s existing website. Availability, descriptions and prices require confirmation before publication.</p>
 </header>
-<section class="cards" aria-label="Published treatment categories pending confirmation">
-  @foreach (var service in PublishedClinicReference.Services)
-  {
-    <article><h2>@service</h2><p>Details and pricing pending clinic confirmation.</p></article>
-  }
-</section>
+<partial name="_ServiceCards" />
 <section class="info-panel next-step">
   <div><h2>Planning a visit?</h2><p>Final prices are subject to examination. No medical advice or confirmed pricing is provided in this preview.</p></div>
   <a class="button" asp-page="/Request">Request a visit</a>
