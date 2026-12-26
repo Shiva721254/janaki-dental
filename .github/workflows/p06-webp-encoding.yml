@@ -42,7 +42,9 @@ jobs:
           printf 'Original PNG: %s bytes\nOptimized six tiles: %s bytes\n' "$original" "$total" | tee -a "$out/metrics.txt"
           test "$total" -lt "$((original / 5))"
           (cd "$out" && sha256sum *.webp > SHA256SUMS)
-          montage "$out/root-canal.webp" "$out/oral-surgery.webp" "$out/cosmetic-dentistry.webp" "$out/teeth-whitening.webp" "$out/orthodontics.webp" "$out/dental-implants.webp" -tile 3x2 -geometry 384x384+8+8 -background white "$out/contact-sheet.png"
+          convert "$out/root-canal.webp" "$out/oral-surgery.webp" "$out/cosmetic-dentistry.webp" +append "$RUNNER_TEMP/row-one.png"
+          convert "$out/teeth-whitening.webp" "$out/orthodontics.webp" "$out/dental-implants.webp" +append "$RUNNER_TEMP/row-two.png"
+          convert "$RUNNER_TEMP/row-one.png" "$RUNNER_TEMP/row-two.png" -append "$out/contact-sheet.png"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: janaki-optimized-service-photos
