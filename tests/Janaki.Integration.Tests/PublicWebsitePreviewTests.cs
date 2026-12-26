@@ -43,9 +43,11 @@ public sealed class PublicWebsitePreviewTests
         var html = await client.GetStringAsync("/");
         Assert.Contains("Your smile deserves", html, StringComparison.Ordinal);
         Assert.Contains("not a photograph of Janaki Dental Clinic", html, StringComparison.Ordinal);
-        Assert.Contains("/images/dental-room-concept.jpg", html, StringComparison.Ordinal);
-        using var image = await client.GetAsync("/images/dental-room-concept.jpg");
+        Assert.Contains("/images/janaki-consultation-concept.jpg", html, StringComparison.Ordinal);
+        using var image = await client.GetAsync("/images/janaki-consultation-concept.jpg");
         Assert.Equal(HttpStatusCode.OK, image.StatusCode);
+        Assert.Equal("image/jpeg", image.Content.Headers.ContentType?.MediaType);
+        Assert.InRange((await image.Content.ReadAsByteArrayAsync()).Length, 1, 300_000);
     }
 
     [Theory]
