@@ -56,7 +56,7 @@ public sealed class Program
         app.UseNoStoreApiHeaders();
         app.UseExceptionHandler();
         app.UseDefaultFiles();
-        app.UseStaticFiles();
+        app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = new FrameworkAssetContentTypes() });
         app.UseAuthentication();
         app.UseAuthorization();
         MapEndpoints(app);

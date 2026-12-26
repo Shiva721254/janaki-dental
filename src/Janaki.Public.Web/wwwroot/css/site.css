@@ -2,15 +2,15 @@
 :root {
   color-scheme: light;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #253e38;
-  background: #fbf7f0;
-  --ink: #253e38;
-  --teal: #15574e;
+  color: var(--jdc-ui-ink);
+  background: var(--jdc-brand-cream);
+  --ink: var(--jdc-ui-ink);
+  --teal: var(--jdc-ui-action);
   --muted: #4b625a;
   --line: #ded8cb;
-  --cream: #fbf7f0;
+  --cream: var(--jdc-brand-cream);
   --peach: #f5e1d8;
-  --sage: #e2ebdf;
+  --sage: var(--jdc-brand-sage);
   --sand: #f1e7d5;
   --terracotta: #92533f;
   --white: #fff;
@@ -25,10 +25,8 @@ input[type="date"]:focus-within { outline: 3px solid #8a4c13; outline-offset: 3p
 .skip:focus { position: static; transform: none; align-self: flex-start; margin: .4rem 1rem; max-width: calc(100% - 2rem); overflow-wrap: anywhere; }
 .notice { padding: .55rem 1rem; color: #593712; background: #fff0cf; text-align: center; font-size: .85rem; }
 .site-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; background: white; padding: 1.25rem max(1rem, calc((100% - 74rem)/2)); border-bottom: 1px solid var(--line); }
-.brand { display: flex; flex-direction: column; text-decoration: none; color: var(--ink); line-height: 1; padding: .25rem 0; }
-.brand strong { font-family: Georgia, serif; font-size: 2rem; letter-spacing: -.05em; }
-.brand-accent { color: var(--terracotta); }
-.brand-subtitle { font-size: .8rem; letter-spacing: .09em; font-weight: 650; margin-top: .3rem; }
+.brand { display: inline-flex; align-items: center; max-width: 100%; min-height: 44px; padding: .25rem 0; }
+.brand img { display: block; width: 13.125rem; max-width: 100%; height: auto; }
 nav { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
 nav a { display: inline-flex; min-height: 44px; align-items: center; padding: .5rem .75rem; font-size: .95rem; font-weight: 600; text-decoration: none; }
 nav a[aria-current="page"]:not(.nav-action), nav a:not(.nav-action):hover { text-decoration: underline; text-decoration-thickness: 2px; }
@@ -82,7 +80,7 @@ h2, h3 { line-height: 1.3; font-size: 1.3rem; margin: 0 0 .6rem; }
   .hero, .profile-panel, .contact-cards { grid-template-columns: 1fr; }
   .notice { padding: .4rem .8rem; }
   .site-header { padding: .5rem 1rem; gap: .25rem; }
-  .brand strong { font-size: 1.65rem; }
+  .brand img { width: 11.25rem; }
   nav { width: 100%; gap: 0; }
   nav a { padding: .35rem .3rem; font-size: .85rem; min-width: 44px; justify-content: center; }
   .desktop-break { display: none; }
