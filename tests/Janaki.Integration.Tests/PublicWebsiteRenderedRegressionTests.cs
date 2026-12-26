@@ -70,6 +70,20 @@ public sealed class PublicWebsiteRenderedRegressionTests
     }
 
     [Fact]
+    public async Task HomepagePrioritisesPracticalInformationWithoutUnverifiedContactLinks()
+    {
+        await using var factory = new WebApplicationFactory<Janaki.Public.Web.Program>();
+        using var client = CreateClient(factory);
+        var html = await client.GetStringAsync("/");
+        var section = ReadSingleValue(html, @"<section\b[^>]*\bclass=""visit-guide""[^>]*>(.*?)</section>");
+        Assert.Equal(new[] { "Services", "Opening hours", "Telephone", "Email", "Location" }, Matches(section, @"<dt>([^<]+)</dt>").Select(match => match.Groups[1].Value));
+        Assert.Contains("availability is not yet confirmed.", section, StringComparison.Ordinal);
+        Assert.DoesNotContain("href=\"tel:", section, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("href=\"mailto:", section, StringComparison.OrdinalIgnoreCase);
+        Assert.True(html.IndexOf("class=\"visit-guide\"", StringComparison.Ordinal) < html.IndexOf("class=\"section-block home-journey\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task PreviewRobotsFileDisallowsAllPaths()
     {
         await using var factory = new WebApplicationFactory<Janaki.Public.Web.Program>();
