@@ -1,0 +1,38 @@
+@using Janaki.Proofs.SyntheticComponents.Appointments
+
+<main>
+    <header>
+        <p>Janaki Dental Clinic · V3 component review</p>
+        <h1>Staff workspace</h1>
+        <p class="notice">Fictional review data only. No clinic API, persistent storage, live bookings, PWA installation or deployment. Changes reset on reload.</p>
+    </header>
+    <nav class="preview-nav" aria-label="Review components">
+        <button type="button" aria-pressed="@(_view == "clinic")" @onclick='() => ChangeView("clinic")'>Clinic</button>
+        <button type="button" aria-pressed="@(_view == "mobile")" @onclick='() => ChangeView("mobile")'>Mobile</button>
+        <button type="button" aria-pressed="@(_view == "appointments")" @onclick='() => ChangeView("appointments")'>Appointments</button>
+    </nav>
+    <div class="preview-body">
+        @if (_view == "clinic")
+        {
+            <ClinicPatientPanel PatientService="_clinicService" />
+        }
+        else if (_view == "mobile")
+        {
+            <MobileWorkspacePanel />
+        }
+        else
+        {
+            <AppointmentPanel />
+        }
+    </div>
+</main>
+
+@code {
+    private string _view = "clinic";
+    private readonly ISyntheticPatientService _clinicService = new SyntheticPatientService(new InMemorySyntheticPatientRepository());
+
+    private void ChangeView(string view)
+    {
+        _view = view;
+    }
+}

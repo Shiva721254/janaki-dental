@@ -1,0 +1,271 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Clinic
+@using System
+@using System.Collections.Generic
+@using System.Threading.Tasks
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+
+<section class="clinic-panel" aria-labelledby="@Id("title")">
+    <header class="clinic-heading">
+        <div>
+            <p class="eyebrow">Synthetic clinic workspace</p>
+            <h2 id="@Id("title")">Patient registry</h2>
+        </div>
+        <div class="field role-picker">
+            <label for="@Id("role")">Demo role</label>
+            <select id="@Id("role")" value="@_role" @onchange="ChangeRole" data-testid="clinic-role">
+                <option value="@ClinicDemoRole.Receptionist">Receptionist</option>
+                <option value="@ClinicDemoRole.Dentist">Dentist (scoped)</option>
+            </select>
+        </div>
+    </header>
+    <p class="notice"><strong>Fictional data only.</strong> This isolated component does not connect to a clinic, store records persistently or establish real authorization.</p>
+
+    <form class="search-form" @onsubmit="Search" @onsubmit:preventDefault>
+        <div class="field search-field">
+            <label for="@Id("query")">Demo name, clinic number or exact demo phone token</label>
+            <input id="@Id("query")" @ref="_queryRef" @bind="_query" @bind:event="oninput" placeholder="Demo Patient A"
+                   autocomplete="off" maxlength="60" data-testid="clinic-query" />
+        </div>
+        <button type="submit" class="primary" data-testid="clinic-search">Search</button>
+        <button type="button" @onclick="ClearSearch">Clear</button>
+    </form>
+    <p role="status" class="feedback" data-testid="clinic-search-feedback">@_searchMessage</p>
+    @if (_results.Count > 0)
+    {
+        <ul class="results" aria-label="Visible fictional patient matches">
+            @foreach (var patient in _results)
+            {
+                <li @key="patient.ClinicNumber">
+                    <div><strong>@patient.Name</strong><small>@patient.ClinicNumber</small></div>
+                    <span class="patient-status @(!patient.Active ? "inactive" : "")">@(patient.Active ? "Active" : "Inactive")</span>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (_role == ClinicDemoRole.Receptionist)
+    {
+        <div class="registration">
+            @if (!_registering)
+            {
+                <button type="button" class="primary" @ref="_startRef" @onclick="StartRegistration" data-testid="clinic-register">
+                    Register synthetic patient
+                </button>
+            }
+            else if (_preview is not null)
+            {
+                <div class="registration-card">
+                    <h3 tabindex="-1" @ref="_previewRef">Review synthetic registration</h3>
+                    <dl>
+                        <div><dt>Fictional name</dt><dd>@_preview.Name</dd></div>
+                        <div><dt>Demo phone token</dt><dd>@_preview.PhoneToken</dd></div>
+                        <div><dt>Status</dt><dd>Active</dd></div>
+                    </dl>
+                    <p class="muted">Nothing has been registered. Confirm only to add this fictional record to memory.</p>
+                    <div class="actions">
+                        <button class="primary" type="button" @onclick="ConfirmRegistration" data-testid="clinic-confirm">Confirm synthetic registration</button>
+                        <button type="button" @onclick="EditRegistration" data-testid="clinic-edit">Edit details</button>
+                        <button type="button" @onclick="CancelRegistration" data-testid="clinic-cancel-preview">Cancel</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <form class="registration-card" @onsubmit="ReviewRegistration" @onsubmit:preventDefault novalidate>
+                    <h3>Register synthetic patient</h3>
+                    <p class="muted" id="@Id("registration-help")">Use letter-coded demo names and DEMO tokens, never actual patient information.</p>
+                    <div class="registration-fields">
+                        <div class="field">
+                            <label for="@Id("name")">Synthetic name</label>
+                            <input id="@Id("name")" @ref="_nameRef" @bind="_name" @bind:event="oninput"
+                                   aria-invalid="@NameInvalid" aria-describedby="@Description" required
+                                   autocomplete="off" maxlength="18" placeholder="Demo Patient E" data-testid="clinic-name" />
+                        </div>
+                        <div class="field">
+                            <label for="@Id("token")">Synthetic phone token</label>
+                            <input id="@Id("token")" @ref="_tokenRef" @bind="_token" @bind:event="oninput"
+                                   aria-invalid="@TokenInvalid" aria-describedby="@Description" required
+                                   autocomplete="off" maxlength="13" placeholder="DEMO-1005" data-testid="clinic-token" />
+                        </div>
+                    </div>
+                    <p id="@Id("issue")" role="alert" class="error" data-testid="clinic-registration-issue">@IssueMessage(_issue)</p>
+                    <div class="actions">
+                        <button class="primary" type="submit" data-testid="clinic-review">Review registration</button>
+                        <button type="button" @onclick="CancelRegistration" data-testid="clinic-cancel">Cancel</button>
+                    </div>
+                </form>
+            }
+        </div>
+    }
+    else
+    {
+        <p class="scope-note">@(_role == ClinicDemoRole.Dentist ? "Dentist demo: matching assigned fictional patients only, no registration action." : "Unknown demo role: no patient access.")</p>
+    }
+    <p class="feedback" role="status" data-testid="clinic-action-feedback">@_actionMessage</p>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public ISyntheticPatientService PatientService { get; set; } = default!;
+
+    private readonly string _instance = $"clinic-{Guid.NewGuid():N}";
+    private ClinicDemoRole _role = ClinicDemoRole.Receptionist;
+    private string _query = "", _name = "", _token = "";
+    private string _searchMessage = "Search explicitly to see matching, role-scoped records.";
+    private string _actionMessage = "";
+    private IReadOnlyList<SyntheticPatient> _results = [];
+    private bool _registering;
+    private SyntheticRegistrationDraft? _preview;
+    private RegistrationIssue _issue;
+    private ElementReference _queryRef, _nameRef, _tokenRef, _previewRef, _startRef;
+    private FocusTarget _focus;
+    private enum FocusTarget { None, Query, Name, Token, Preview, Start }
+
+    private string Id(string suffix) => $"{_instance}-{suffix}";
+    private string Description => $"{Id("registration-help")} {Id("issue")}";
+    private string NameInvalid => (_issue is RegistrationIssue.InvalidName or RegistrationIssue.DuplicateName).ToString().ToLowerInvariant();
+    private string TokenInvalid => (_issue is RegistrationIssue.InvalidToken or RegistrationIssue.DuplicateToken).ToString().ToLowerInvariant();
+
+    private void ChangeRole(ChangeEventArgs args)
+    {
+        _role = args.Value?.ToString() switch
+        {
+            nameof(ClinicDemoRole.Receptionist) => ClinicDemoRole.Receptionist,
+            nameof(ClinicDemoRole.Dentist) => ClinicDemoRole.Dentist,
+            _ => ClinicDemoRole.Unknown
+        };
+        ClearResults();
+        ResetRegistration();
+        _actionMessage = "Demo role changed. Previous results and any registration draft were cleared.";
+    }
+
+    private void Search()
+    {
+        _results = PatientService.Search(_role, _query);
+        _searchMessage = string.IsNullOrWhiteSpace(_query) ? "Enter a demo search term."
+            : _results.Count == 0 ? "No matching accessible demo records."
+            : $"{_results.Count} matching demo record(s). Maximum 50 results.";
+    }
+
+    private void ClearResults()
+    {
+        _query = "";
+        _results = [];
+        _searchMessage = "Search explicitly to see matching, role-scoped records.";
+    }
+
+    private void ClearSearch()
+    {
+        ClearResults();
+        _focus = FocusTarget.Query;
+    }
+
+    private void StartRegistration()
+    {
+        if (_role != ClinicDemoRole.Receptionist)
+            return;
+        ResetRegistration();
+        _registering = true;
+        _actionMessage = "";
+        _focus = FocusTarget.Name;
+    }
+
+    private void ReviewRegistration()
+    {
+        if (!_registering || _preview is not null)
+            return;
+        var draft = new SyntheticRegistrationDraft(_name.Trim(), _token.Trim());
+        _issue = PatientService.ReviewRegistration(_role, draft);
+        if (_issue != RegistrationIssue.None)
+        {
+            FocusIssue();
+            return;
+        }
+        _preview = draft;
+        _focus = FocusTarget.Preview;
+    }
+
+    private void ConfirmRegistration()
+    {
+        if (!_registering || _preview is null)
+            return;
+        var result = PatientService.ConfirmRegistration(_role, _preview);
+        if (!result.Succeeded)
+        {
+            ShowConfirmIssue(result.Issue);
+            return;
+        }
+        FinishRegistration(result.Patient!);
+    }
+
+    private void ShowConfirmIssue(RegistrationIssue issue)
+    {
+        _preview = null;
+        _issue = issue;
+        FocusIssue();
+    }
+
+    private void FinishRegistration(SyntheticPatient patient)
+    {
+        ResetRegistration();
+        _query = patient.ClinicNumber;
+        Search();
+        _actionMessage = $"Fictional registration {patient.ClinicNumber} created in memory.";
+        _focus = FocusTarget.Query;
+    }
+
+    private void EditRegistration()
+    {
+        _preview = null;
+        _issue = RegistrationIssue.None;
+        _focus = FocusTarget.Name;
+    }
+
+    private void CancelRegistration()
+    {
+        ResetRegistration();
+        _actionMessage = "Registration cancelled. No fictional patient added.";
+        _focus = FocusTarget.Start;
+    }
+
+    private void ResetRegistration()
+    {
+        _registering = false;
+        _preview = null;
+        _name = "";
+        _token = "";
+        _issue = RegistrationIssue.None;
+    }
+
+    private void FocusIssue()
+        => _focus = _issue is RegistrationIssue.InvalidToken or RegistrationIssue.DuplicateToken ? FocusTarget.Token : FocusTarget.Name;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var target = _focus;
+        _focus = FocusTarget.None;
+        if (target != FocusTarget.None)
+            await FocusReference(target).FocusAsync();
+    }
+
+    private ElementReference FocusReference(FocusTarget target) => target switch
+    {
+        FocusTarget.Name => _nameRef,
+        FocusTarget.Token => _tokenRef,
+        FocusTarget.Preview => _previewRef,
+        FocusTarget.Start => _startRef,
+        _ => _queryRef
+    };
+
+    private static string IssueMessage(RegistrationIssue issue) => issue switch
+    {
+        RegistrationIssue.RestrictedRole => "Registration is unavailable in this demo role.",
+        RegistrationIssue.InvalidName => "Use a label such as Demo Patient E, with one to three letters.",
+        RegistrationIssue.InvalidToken => "Use a fictional token such as DEMO-1005.",
+        RegistrationIssue.DuplicateName => "Possible duplicate name. Review the existing synthetic record.",
+        RegistrationIssue.DuplicateToken => "Possible duplicate token. Review the existing synthetic record.",
+        RegistrationIssue.Duplicate => "Possible duplicate. Review the existing synthetic record.",
+        _ => ""
+    };
+}

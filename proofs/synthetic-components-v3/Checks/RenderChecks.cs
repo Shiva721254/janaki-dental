@@ -1,0 +1,43 @@
+using Janaki.Proofs.SyntheticComponents.Appointments;
+using Janaki.Proofs.SyntheticComponents.Components.Clinic;
+using Janaki.Proofs.SyntheticComponents.Components.Mobile;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+internal static class RenderChecks
+{
+    public static async Task<int> RunAsync()
+    {
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
+        var clinic = await RenderClinic(renderer);
+        var mobile = await Render<MobileWorkspacePanel>(renderer, ParameterView.Empty);
+        var appointments = await Render<AppointmentPanel>(renderer, ParameterView.Empty);
+        Require(clinic, "Patient registry", "Fictional data only");
+        Require(mobile, "Synthetic review only", "Schedule");
+        Require(appointments, "Synthetic appointment lab", "LAB-01");
+        return 6;
+    }
+
+    private static Task<string> RenderClinic(HtmlRenderer renderer)
+    {
+        var service = new SyntheticPatientService(new InMemorySyntheticPatientRepository());
+        var parameters = ParameterView.FromDictionary(new Dictionary<string, object?> { ["PatientService"] = service });
+        return Render<ClinicPatientPanel>(renderer, parameters);
+    }
+
+    private static Task<string> Render<T>(HtmlRenderer renderer, ParameterView parameters) where T : IComponent =>
+        renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var root = await renderer.RenderComponentAsync<T>(parameters);
+            return root.ToHtmlString();
+        });
+
+    private static void Require(string html, string heading, string fixture)
+    {
+        if (!html.Contains(heading, StringComparison.Ordinal) || !html.Contains(fixture, StringComparison.Ordinal))
+            throw new InvalidOperationException($"Missing expected synthetic render markers: {heading}, {fixture}");
+    }
+}
