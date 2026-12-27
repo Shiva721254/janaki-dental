@@ -1,0 +1,86 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Billing
+@using Microsoft.AspNetCore.Components.Web
+
+<section class="billing-panel" aria-labelledby="billing-heading">
+    <header class="billing-header">
+        <p class="eyebrow">Janaki Dental Clinic · Isolated review</p>
+        <h2 id="billing-heading">Synthetic billing workspace</h2>
+        <p class="notice"><strong>Fictional draft only.</strong> Demo NPR prices are illustrative, not approved fees. No invoice issuance, actual charges, tax calculation, payment provider or persistence. P05 remains held.</p>
+    </header>
+    @{ var draft = DraftService.View(); }
+    <div class="draft-overview" aria-label="Fictional draft totals">
+        <div><span>Line items</span><strong>@draft.Lines.Count</strong></div>
+        <div><span>Units</span><strong>@draft.ItemCount</strong></div>
+        <div><span>Illustrative total</span><strong>@FormatNpr(draft.Total)</strong></div>
+    </div>
+    <div class="billing-layout">
+        <section class="panel" aria-labelledby="add-heading">
+            <h3 id="add-heading">Choose an illustrative item</h3>
+            <form @onsubmit="Add" @onsubmit:preventDefault>
+                <div class="field">
+                    <label for="billing-item">Demo catalogue item</label>
+                    <select id="billing-item" @bind="selectedCode">
+                        @foreach (var item in DraftService.Catalogue)
+                        {
+                            <option value="@item.Code">@item.Name · @FormatNpr(item.UnitPrice)</option>
+                        }
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="billing-qty">Quantity</label>
+                    <select id="billing-qty" @bind="quantity">
+                        @foreach (var value in Enumerable.Range(1, BillingDraftService.MaximumQuantity))
+                        {
+                            <option value="@value">@value</option>
+                        }
+                    </select>
+                </div>
+                <p class="muted">A repeated item combines quantities, up to 10 units per item.</p>
+                <button class="primary" type="submit" data-testid="billing-add">Add to draft</button>
+            </form>
+        </section>
+        <section class="panel" aria-labelledby="draft-heading">
+            <h3 id="draft-heading">Draft lines</h3>
+            @if (draft.Lines.Count == 0)
+            {
+                <p class="empty">No fictional items yet. Choose an item to start the review.</p>
+            }
+            else
+            {
+                <ul class="line-list" aria-label="Fictional draft line items">
+                    @foreach (var line in draft.Lines)
+                    {
+                        <li @key="line.Item.Code">
+                            <div><strong>@line.Item.Name</strong><span>@line.Quantity × @FormatNpr(line.Item.UnitPrice)</span></div>
+                            <strong>@FormatNpr(line.Amount)</strong>
+                            <button type="button" class="remove" aria-label="@($"Remove {line.Item.Name} from draft")" @onclick="() => Remove(line.Item.Code)">Remove</button>
+                        </li>
+                    }
+                </ul>
+            }
+            <div class="actions">
+                <button type="button" class="primary" @onclick="Review" @ref="reviewButton" disabled="@(draft.Lines.Count == 0)" data-testid="billing-preview">Review fictional draft</button>
+                <button type="button" @onclick="Reset" data-testid="billing-reset">Reset draft</button>
+            </div>
+            <p class="feedback" role="status" aria-live="polite">@feedback</p>
+        </section>
+    </div>
+    @if (preview is not null)
+    {
+        <section class="preview" aria-labelledby="billing-preview-heading" tabindex="-1" @ref="previewHeading">
+            <div class="preview-header">
+                <div><p class="eyebrow">Review copy only</p><h3 id="billing-preview-heading">Fictional draft review — not an invoice</h3></div>
+                <button type="button" @onclick="ClosePreview">Close review</button>
+            </div>
+            <p>These are fictional services and prices for UI evaluation only.</p>
+            <ul class="preview-lines">
+                @foreach (var line in preview.Lines)
+                {
+                    <li @key="line.Item.Code"><span>@line.Item.Name × @line.Quantity</span><strong>@FormatNpr(line.Amount)</strong></li>
+                }
+            </ul>
+            <div class="preview-total"><span>Illustrative total</span><strong>@FormatNpr(preview.Total)</strong></div>
+            <p class="muted">Not approved pricing. No tax or actual payment calculation, invoice number or patient record.</p>
+        </section>
+    }
+</section>

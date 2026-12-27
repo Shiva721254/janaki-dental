@@ -1,0 +1,277 @@
+@namespace Janaki.Proofs.SyntheticComponents.Appointments
+@using System.Globalization
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+
+<section class="appointment-workspace" aria-labelledby="appointment-panel-title">
+    <h2 id="appointment-panel-title">Synthetic appointment lab</h2>
+    <p class="notice">Fictional patients, chairs and demo days only; no real bookings or persistence. All times are Nepal time (Asia/Kathmandu).</p>
+
+    <section class="agenda" aria-labelledby="appt-agenda-heading">
+        <div class="section-heading">
+            <h3 id="appt-agenda-heading">Day agenda</h3>
+            <label for="appt-agenda-day">Demo day
+                <select id="appt-agenda-day" data-testid="appt-agenda-day" @bind="agendaDay"
+                        @bind:after="ChangeAgendaDay" disabled="@IsEditing">
+                    @foreach (var day in AppointmentEditorState.DemoDays)
+                    {
+                        <option value="@day">@day</option>
+                    }
+                </select>
+            </label>
+        </div>
+        @if (Agenda.Count == 0)
+        {
+            <p data-testid="appt-empty">No fictional appointments on this demo day.</p>
+        }
+        <ul class="agenda-list">
+            @foreach (var row in Agenda)
+            {
+                <li @key="row.Id" class="agenda-row" data-testid="@($"appt-row-{row.Id}")">
+                    <div class="row-details">
+                        <strong>@row.Id</strong>
+                        <span>@PatientName(row.PatientId) (@row.PatientId)</span>
+                        <span>@TreatmentName(row.TreatmentId)</span>
+                        <span>@AppointmentEditorState.TimeText(row.Start)–@AppointmentEditorState.TimeText(row.End) · Chair @row.Chair</span>
+                    </div>
+                    <span class="status-pill">@StatusLabel(row.Status)</span>
+                    <div class="row-actions">
+                        @if (row.Status == AppointmentStatus.Scheduled)
+                        {
+                            <button type="button" data-testid="@($"appt-reschedule-{row.Id}")" aria-label="@($"Reschedule {row.Id}")"
+                                    disabled="@IsEditing" @onclick="() => StartReschedule(row)">Reschedule</button>
+                            <button type="button" data-testid="@($"appt-checkin-{row.Id}")" aria-label="@($"Check in {row.Id}")"
+                                    disabled="@IsEditing" @onclick="() => Update(row.Id, AppointmentStatus.CheckedIn)">Check in</button>
+                        }
+                        @if (row.Status == AppointmentStatus.CheckedIn)
+                        {
+                            <button type="button" data-testid="@($"appt-complete-{row.Id}")" aria-label="@($"Complete {row.Id}")"
+                                    disabled="@IsEditing" @onclick="() => Update(row.Id, AppointmentStatus.Completed)">Complete</button>
+                        }
+                        @if (row.Status is AppointmentStatus.Scheduled or AppointmentStatus.CheckedIn)
+                        {
+                            <button type="button" data-testid="@($"appt-cancel-{row.Id}")" aria-label="@($"Cancel {row.Id}")"
+                                    disabled="@IsEditing" @onclick="() => Update(row.Id, AppointmentStatus.Cancelled)">Cancel</button>
+                        }
+                    </div>
+                </li>
+            }
+        </ul>
+    </section>
+
+    <section class="editor" aria-labelledby="appt-editor-heading">
+        <h3 id="appt-editor-heading" tabindex="-1" @ref="editorHeading">@(IsEditing ? "Reschedule fictional appointment" : "Simulate booking")</h3>
+        @if (editor.Original is { } original)
+        {
+            <p class="notice" data-testid="appt-original">
+                Editing @original.Id: @AppointmentEditorState.DayText(original.Day), @AppointmentEditorState.TimeText(original.Start)–@AppointmentEditorState.TimeText(original.End), chair @original.Chair. Patient and treatment stay fixed. The original slot stays unchanged until a valid confirmation.
+            </p>
+        }
+        <div class="editor-grid">
+            <label for="appt-draft-day">Proposed day
+                <select id="appt-draft-day" data-testid="appt-draft-day" @bind="editor.Day" disabled="@HasPreview">
+                    @foreach (var day in AppointmentEditorState.DemoDays)
+                    {
+                        <option value="@day">@day</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-patient">Demo patient
+                <select id="appt-patient" data-testid="appt-patient" @bind="editor.PatientId" disabled="@IsEditing">
+                    @foreach (var patient in AppointmentFixture.Patients)
+                    {
+                        <option value="@patient.Id">@patient.Name (@patient.Id)</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-treatment">Demo treatment
+                <select id="appt-treatment" data-testid="appt-treatment" @bind="editor.TreatmentId" disabled="@IsEditing">
+                    @foreach (var treatment in AppointmentFixture.Treatments)
+                    {
+                        <option value="@treatment.Id">@treatment.Name (@treatment.DurationMinutes min)</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-time">Start time (NPT)
+                <select id="appt-time" data-testid="appt-time" @bind="editor.StartTime" disabled="@HasPreview">
+                    @foreach (var time in AppointmentEditorState.DemoTimes)
+                    {
+                        <option value="@time">@time</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-chair">Demo chair
+                <select id="appt-chair" data-testid="appt-chair" @bind="editor.Chair" disabled="@HasPreview">
+                    <option value="1">Chair 1</option>
+                    <option value="2">Chair 2</option>
+                </select>
+            </label>
+        </div>
+        <p>Demo opening hours are 09:00–17:00 NPT. The service validates full duration and overlapping patients/chairs.</p>
+        @if (!IsEditing)
+        {
+            <button type="button" class="primary" data-testid="appt-book" @onclick="Schedule">Simulate booking</button>
+        }
+        else if (editor.Preview is { } preview)
+        {
+            <div class="preview" data-testid="appt-preview-summary" aria-labelledby="appt-preview-heading">
+                <h4 id="appt-preview-heading" tabindex="-1" @ref="previewHeading">Review proposed reschedule</h4>
+                <dl>
+                    <dt>Demo day</dt><dd>@AppointmentEditorState.DayText(preview.Day)</dd>
+                    <dt>Start</dt><dd>@AppointmentEditorState.TimeText(preview.Start) NPT</dd>
+                    <dt>Duration</dt><dd>@preview.DurationMinutes minutes</dd>
+                    <dt>Patient</dt><dd>@PatientName(preview.PatientId) (@preview.PatientId)</dd>
+                    <dt>Treatment</dt><dd>@TreatmentName(preview.TreatmentId)</dd>
+                    <dt>Chair</dt><dd>@preview.Chair</dd>
+                </dl>
+                <div class="editor-actions">
+                    <button type="button" class="primary" data-testid="appt-confirm" @onclick="ConfirmReschedule">Confirm fictional reschedule</button>
+                    <button type="button" data-testid="appt-edit-draft" @onclick="ReopenDraft">Edit proposed changes</button>
+                    <button type="button" data-testid="appt-discard" @onclick="Discard">Discard changes</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="editor-actions">
+                <button type="button" class="primary" data-testid="appt-preview" @onclick="PreviewReschedule">Preview proposed changes</button>
+                <button type="button" data-testid="appt-discard" @onclick="Discard">Discard changes</button>
+            </div>
+        }
+    </section>
+
+    <p class="feedback" role="status" aria-live="polite" tabindex="-1" @ref="feedbackElement" data-testid="appt-feedback">@feedback</p>
+    <button type="button" data-testid="appt-reset" @onclick="Reset">Reset fictional agenda</button>
+</section>
+
+@code {
+    private IAppointmentService service = NewService();
+    private readonly AppointmentEditorState editor = new();
+    private string agendaDay = AppointmentEditorState.DayText(AppointmentFixture.DemoDay);
+    private int serial = 5;
+    private string feedback = "Choose a fictional slot. Try 09:15 for an overlap or 16:50 for an out-of-hours result.";
+    private ElementReference editorHeading;
+    private ElementReference previewHeading;
+    private ElementReference feedbackElement;
+    private FocusTarget focusTarget;
+
+    private enum FocusTarget { None, Editor, Preview, Feedback }
+    private bool IsEditing => editor.Original is not null;
+    private bool HasPreview => editor.Preview is not null;
+    private IReadOnlyList<Appointment> Agenda => service.GetDay(DateOnly.ParseExact(agendaDay, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+    private static IAppointmentService NewService() => new AppointmentService(new InMemoryAppointmentRepository());
+
+    private static string PatientName(string id) => AppointmentFixture.Patients.Single(item => item.Id == id).Name;
+    private static string TreatmentName(string id) => AppointmentFixture.Treatments.Single(item => item.Id == id).Name;
+    private static string StatusLabel(AppointmentStatus status) => status == AppointmentStatus.CheckedIn ? "Checked in" : status.ToString();
+
+    private void ChangeAgendaDay() => editor.Day = agendaDay;
+
+    private void StartReschedule(Appointment row)
+    {
+        if (!editor.TryBegin(row))
+            return;
+        feedback = $"Editing {row.Id}. No simulated change saved yet.";
+        focusTarget = FocusTarget.Editor;
+    }
+
+    private void PreviewReschedule()
+    {
+        if (editor.TryPreview())
+        {
+            focusTarget = FocusTarget.Preview;
+            return;
+        }
+        feedback = "No valid fictional draft could be prepared.";
+        focusTarget = FocusTarget.Feedback;
+    }
+
+    private void ConfirmReschedule()
+    {
+        if (editor.Original is not { } original || editor.Preview is not { } draft)
+            return;
+        var result = service.Reschedule(original.Id, draft);
+        if (result.IsSuccess)
+            FinishReschedule(draft.Day);
+        DisplayResult(result, "Fictional reschedule saved in memory. No real record changed.");
+    }
+
+    private void FinishReschedule(DateOnly day)
+    {
+        agendaDay = AppointmentEditorState.DayText(day);
+        editor.Reset(agendaDay);
+    }
+
+    private void ReopenDraft()
+    {
+        editor.Reopen();
+        feedback = "Editing the proposed changes. The original slot is unchanged.";
+        focusTarget = FocusTarget.Editor;
+    }
+
+    private void Discard()
+    {
+        editor.Reset(agendaDay);
+        feedback = "Fictional draft discarded. The original slot is unchanged.";
+        focusTarget = FocusTarget.Feedback;
+    }
+
+    private void Schedule()
+    {
+        var result = service.Schedule(FormattableString.Invariant($"LAB-{serial:D2}"), editor.CreateDraft());
+        if (result.IsSuccess)
+            FinishBooking(result.Value!);
+        DisplayResult(result, "Fictional change saved in memory. No real record changed.");
+    }
+
+    private void FinishBooking(Appointment value)
+    {
+        serial++;
+        agendaDay = AppointmentEditorState.DayText(value.Day);
+    }
+
+    private void Update(string id, AppointmentStatus status) =>
+        DisplayResult(service.ChangeStatus(id, status), "Fictional change saved in memory. No real record changed.");
+
+    private void DisplayResult(AppointmentResult result, string success)
+    {
+        feedback = result.IsSuccess ? success : $"No simulated change saved: {ErrorLabel(result.Error)}";
+        focusTarget = FocusTarget.Feedback;
+    }
+
+    private static string ErrorLabel(AppointmentError error) => error switch
+    {
+        AppointmentError.ConflictPatient => "the demo patient has an overlapping appointment.",
+        AppointmentError.ConflictChair => "the selected chair is already occupied.",
+        AppointmentError.InvalidTime => "the full appointment must fit between 09:00 and 17:00 NPT.",
+        AppointmentError.InvalidStatusTransition => "the current appointment status does not allow this change.",
+        _ => error.ToString()
+    };
+
+    private void Reset()
+    {
+        service = NewService();
+        serial = 5;
+        agendaDay = AppointmentEditorState.DayText(AppointmentFixture.DemoDay);
+        editor.Reset(agendaDay);
+        feedback = "Fictional seed appointments restored.";
+        focusTarget = FocusTarget.Feedback;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusTarget == FocusTarget.None)
+            return;
+        var target = TargetElement();
+        focusTarget = FocusTarget.None;
+        await target.FocusAsync();
+    }
+
+    private ElementReference TargetElement() => focusTarget switch
+    {
+        FocusTarget.Editor => editorHeading,
+        FocusTarget.Preview => previewHeading,
+        _ => feedbackElement
+    };
+}
