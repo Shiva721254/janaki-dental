@@ -550,20 +550,27 @@ async function verifyJourneyContinuity(client) {
   await expect(client, 'V19 deselecting patient keeps same-snapshot reviews', `${count('.reschedule-result', 1)} && ${count('.lifecycle-result', 1)} && document.querySelector('#v17-original-slot').value === '0' && document.querySelector('#v18-lifecycle-slot').value === '0'`);
 }
 
+async function activateButton(client) {
+  const fields = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 };
+  await client.send('Input.dispatchKeyEvent', { type: 'keyDown', text: ' ', unmodifiedText: ' ', ...fields });
+  await client.send('Input.dispatchKeyEvent', { type: 'keyUp', ...fields });
+}
+
 async function pressActive(client, selector) {
   const focused = await evaluate(client, `(() => {const button=document.querySelector(${quote(selector)});if(!button || button.disabled)return false;button.focus();return document.activeElement===button;})()`);
   if (!focused) throw new Error('Review navigation button could not receive focus');
-  await key(client, 'Enter', 'Enter', 13);
+  await activateButton(client);
 }
 
 async function verifyKeyboardNavigation(client) {
   await pressActive(client, '.agenda-review-next');
+  await expect(client, 'V19 native Space activates next appointment', has('.agenda-review-position', 'Slot 2 of 3'));
   await expect(client, 'V19 keyboard next moves focus to equivalent enabled control', `${has('.agenda-review-position', 'Slot 2 of 3')} && document.activeElement.matches('.agenda-review-next')`);
-  await key(client, 'Enter', 'Enter', 13);
+  await activateButton(client);
   await expect(client, 'V19 last slot has safe focus fallback', `${has('.agenda-review-position', 'Slot 3 of 3')} && document.activeElement.matches('.agenda-selected-detail') && document.querySelector('.agenda-review-next').disabled`);
   await pressActive(client, '.agenda-review-previous');
   await expect(client, 'V19 keyboard previous returns focus to equivalent button', `${has('.agenda-review-position', 'Slot 2 of 3')} && document.activeElement.matches('.agenda-review-previous')`);
-  await key(client, 'Enter', 'Enter', 13);
+  await activateButton(client);
   await expect(client, 'V19 first slot has safe focus fallback', `${has('.agenda-review-position', 'Slot 1 of 3')} && document.activeElement.matches('.agenda-selected-detail') && document.querySelector('.agenda-review-previous').disabled`);
   await click(client, '.agenda-reset');
 }
@@ -638,7 +645,7 @@ async function runChrome(profile) {
     client = createClient(await connect(await pageEndpoint(await activePort(profile))));
     await verify(client);
   } catch (error) {
-    if (client) console.log(`Current synthetic UI: ${await evaluate(client, `document.querySelector('main')?.innerText.slice(0, 900)`).catch(() => '<unavailable>')}`);
+    if (client) console.log(`Current synthetic UI: ${await evaluate(client, `JSON.stringify({ position:document.querySelector('.agenda-review-position')?.textContent, active:document.activeElement?.className, main:document.querySelector('main')?.innerText.slice(0,900) })`).catch(() => '<unavailable>')}`);
     if (errors.length) console.log(`Runtime errors: ${errors.join(' | ')}`);
     throw state.error || error;
   }
