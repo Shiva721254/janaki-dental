@@ -3,6 +3,7 @@
 
 @{
     var rows = VisibleAppointments();
+    var reviewableIds = ReviewableIds();
 }
 
 <section class="appointment-panel" aria-label="Appointments">
@@ -13,7 +14,7 @@
         </div>
         <label class="status-filter">
             Status
-            <select @bind="_status">
+            <select @bind="_status" @bind:after="ClearHiddenHandoff">
                 <option value="">All statuses</option>
                 <option value="@AppointmentStatus.Scheduled">Scheduled</option>
                 <option value="@AppointmentStatus.Completed">Completed</option>
@@ -25,7 +26,7 @@
     @if (FocusedPatientIsScoped)
     {
         <label class="patient-only-filter" for="jdc-v18-patient-only">
-            <input id="jdc-v18-patient-only" type="checkbox" @bind="showFocusedOnly" />
+            <input id="jdc-v18-patient-only" type="checkbox" @bind="showFocusedOnly" @bind:after="ClearHiddenHandoff" />
             Show selected patient only
         </label>
     }
@@ -52,6 +53,14 @@
                         <span>Chair @row.ChairNumber</span>
                     </div>
                     <span class="appointment-status">@JdcV14ClinicDay.StatusLabel(row.Status)</span>
+                    @if (OnReviewSelectionChanged.HasDelegate && reviewableIds.Contains(row.AppointmentId))
+                    {
+                        <button type="button" class="appointment-review-link"
+                                aria-pressed="@(ReviewAppointmentId == row.AppointmentId ? "true" : "false")"
+                                @onclick="() => ToggleReviewSource(row.AppointmentId)">
+                            @(ReviewAppointmentId == row.AppointmentId ? "Clear linked selection" : "Use in both reviews")
+                        </button>
+                    }
                 </li>
             }
         </ul>
@@ -69,6 +78,8 @@
     public DateOnly ClinicDate { get; set; }
 
     [Parameter] public Guid? FocusedPatientId { get; set; }
+    [Parameter] public Guid? ReviewAppointmentId { get; set; }
+    [Parameter] public EventCallback<Guid?> OnReviewSelectionChanged { get; set; }
 
     private string _status = string.Empty;
     private bool showFocusedOnly;
@@ -92,6 +103,20 @@
             .Where(row => !filterPatient || row.PatientId == FocusedPatientId)
             .ToArray();
     }
+
+    private HashSet<Guid> ReviewableIds() => JdcV17ReschedulePreview.Eligible(ClinicDate, Patients, Appointments)
+        .Select(row => row.AppointmentId).ToHashSet();
+
+    private Task ToggleReviewSource(Guid id)
+    {
+        if (!ReviewableIds().Contains(id) || !VisibleAppointments().Any(row => row.AppointmentId == id))
+            return Task.CompletedTask;
+        return OnReviewSelectionChanged.InvokeAsync(ReviewAppointmentId == id ? null : id);
+    }
+
+    private Task ClearHiddenHandoff() => ReviewAppointmentId is Guid id &&
+        !VisibleAppointments().Any(row => row.AppointmentId == id)
+        ? OnReviewSelectionChanged.InvokeAsync(null) : Task.CompletedTask;
 
     private string DisplayTime(DateTimeOffset instant) => JdcV14ClinicDay.DisplayTime(instant, ClinicDate);
 }

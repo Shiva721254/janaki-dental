@@ -41,6 +41,27 @@
   outline-offset: 2px;
 }
 
+.agenda-patient-filter {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: .625rem;
+  padding: .25rem .5rem;
+  cursor: pointer;
+}
+
+.agenda-patient-filter input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: #31574e;
+}
+
+.agenda-patient-filter input:focus-visible {
+  outline: 3px solid #31574e;
+  outline-offset: 3px;
+}
+
 .agenda-reset {
   margin-top: .25rem;
   font-weight: 600;

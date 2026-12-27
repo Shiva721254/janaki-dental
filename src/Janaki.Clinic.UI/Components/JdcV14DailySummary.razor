@@ -31,13 +31,20 @@
                         <option value="@chair">@chair</option>
                     }
                 </select>
-                <button type="button" class="scheduled-worklist-reset" @onclick="ClearChairFilter">Show all scheduled slots</button>
+                <label for="jdc-v20-worklist-time">Start time (Kathmandu)</label>
+                <select id="jdc-v20-worklist-time" @bind="selectedStartBand">
+                    <option value="">All times</option>
+                    <option value="am">Starts before noon</option>
+                    <option value="pm">Starts at or after noon</option>
+                </select>
+                <button type="button" class="scheduled-worklist-reset" @onclick="ClearWorklistFilters">Show all scheduled slots</button>
             </div>
+            <p class="scheduled-worklist-time-note">Time filters include only starts on the selected Kathmandu date. All times also shows overlapping appointments starting on an earlier date.</p>
         }
         <p class="scheduled-worklist-count" role="status">@scheduledRows.Length scheduled slot(s)</p>
         @if (scheduledRows.Length == 0)
         {
-            <p class="scheduled-worklist-empty">@(selectedChair.HasValue ? "No scheduled slots for this chair on the selected clinic date." : "No scheduled slots for this clinic date.")</p>
+            <p class="scheduled-worklist-empty">@(selectedStartBand.Length > 0 ? "No scheduled slots match the selected start time and chair." : selectedChair.HasValue ? "No scheduled slots for this chair on the selected clinic date." : "No scheduled slots for this clinic date.")</p>
         }
         else
         {
@@ -89,22 +96,38 @@
     private DateOnly? filterDate;
     private IReadOnlyList<AppointmentDto>? filterSnapshot;
     private int? selectedChair;
+    private string selectedStartBand = string.Empty;
 
     protected override void OnParametersSet()
     {
         if (filterDate == ClinicDate && ReferenceEquals(filterSnapshot, Appointments)) return;
-        ClearChairFilter();
+        ClearWorklistFilters();
         filterDate = ClinicDate;
         filterSnapshot = Appointments;
     }
 
     private void ClearChairFilter() => selectedChair = null;
 
+    private void ClearWorklistFilters()
+    {
+        ClearChairFilter();
+        selectedStartBand = string.Empty;
+    }
+
     private static IEnumerable<int> ChairNumbers(AppointmentDto[] rows) => rows.Select(row => row.ChairNumber).Distinct().Order();
 
     private AppointmentDto[] ScheduledRows(AppointmentDto[] rows) => rows
         .Where(row => row.Status == AppointmentStatus.Scheduled && (!selectedChair.HasValue || row.ChairNumber == selectedChair))
+        .Where(MatchesStartBand)
         .ToArray();
+
+    private bool MatchesStartBand(AppointmentDto row)
+    {
+        if (selectedStartBand.Length == 0) return true;
+        if (JdcV14ClinicDay.Date(row.StartUtc) != ClinicDate) return false;
+        var beforeNoon = string.CompareOrdinal(JdcV14ClinicDay.Time(row.StartUtc), "12:00") < 0;
+        return selectedStartBand == "am" && beforeNoon || selectedStartBand == "pm" && !beforeNoon;
+    }
 
     private static int Count(AppointmentDto[] rows, string status) => rows
         .Count(row => string.Equals(row.Status, status, StringComparison.Ordinal));

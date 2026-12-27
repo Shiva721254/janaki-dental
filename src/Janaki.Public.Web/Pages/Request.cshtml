@@ -100,7 +100,12 @@ else
             <p><a id="request-review-edit" href="#Treatment">Edit fictional choices</a> · <a id="request-review-clear" asp-page="/Request" asp-page-handler="">Clear review and start another example</a></p>
         </section>
     }
-    <form method="post" asp-page="/Request" asp-page-handler="" class="request-form">
+    <form method="post" asp-page="/Request" asp-page-handler="" class="request-form" aria-labelledby="request-choices-heading">
+        <h2 id="request-choices-heading">Choose fictional request details</h2>
+        @if (Model.IsReview)
+        {
+            <p class="form-note"><a id="request-choices-last-review" href="#request-review-heading">Return to last reviewed choices</a>. Any edits here need a new review.</p>
+        }
         <input asp-for="RequestId" type="hidden" />
         <label asp-for="Treatment">Example treatment</label>
         <select asp-for="Treatment" required aria-invalid="@(treatmentInvalid ? "true" : null)" aria-describedby="@(treatmentInvalid ? "request-treatment-error" : null)">

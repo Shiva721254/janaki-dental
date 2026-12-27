@@ -25,4 +25,5 @@
 .scheduled-worklist-count { margin: 0 0 .5rem; font-weight: 600; }
 .scheduled-worklist-list { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; }
 .scheduled-worklist-slot { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; padding: .5rem; background: #eff5f0; border-radius: .4rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
-.scheduled-worklist-empty, .scheduled-worklist-note { margin: .5rem 0 0; color: #31574e; font-size: .85rem; }
+.scheduled-worklist-empty, .scheduled-worklist-note, .scheduled-worklist-time-note { margin: .5rem 0 0; color: #31574e; font-size: .85rem; }
+.scheduled-worklist-time-note { margin: 0 0 .75rem; }

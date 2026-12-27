@@ -14,7 +14,7 @@ public static class JdcV18LifecyclePreview
 {
     public static AppointmentDto[] Eligible(DateOnly day, IReadOnlyList<PatientDetailsDto> patients, IReadOnlyList<AppointmentDto> appointments)
     {
-        if (patients.Count != 1 || !patients[0].IsActive) return [];
+        if (patients.Count != 1 || !patients[0].IsActive || patients[0].PatientId == Guid.Empty) return [];
         return JdcV14ClinicDay.Rows(appointments, day)
             .Where(row => IsEligible(row, patients[0].PatientId, day))
             .Where(row => appointments.Count(item => item.AppointmentId == row.AppointmentId) == 1)

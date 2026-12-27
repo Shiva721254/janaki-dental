@@ -59,3 +59,19 @@
     .appointment-card { grid-template-columns: minmax(0, 1fr); }
     .status-filter, .status-filter select { width: 100%; }
 }
+
+.appointment-review-link {
+    grid-column: 1 / -1;
+    justify-self: start;
+    min-height: 44px;
+    max-width: 100%;
+    border: 1px solid #15574e;
+    border-radius: 0.375rem;
+    padding: 0.5rem 0.75rem;
+    color: #15574e;
+    background: #fff;
+    font: inherit;
+    cursor: pointer;
+}
+.appointment-review-link[aria-pressed="true"] { background: #e2ebdf; }
+.appointment-review-link:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }

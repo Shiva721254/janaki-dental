@@ -33,6 +33,13 @@
                 <option value="@AppointmentStatus.Cancelled">Cancelled</option>
                 <option value="@AppointmentStatus.NoShow">No-show</option>
             </select>
+            @if (RetrievedPatientId.HasValue)
+            {
+                <label class="agenda-patient-filter" for="jdc-v20-agenda-patient-only">
+                    <input id="jdc-v20-agenda-patient-only" type="checkbox" @bind:get="retrievedPatientOnly" @bind:set="SetRetrievedPatientOnly" />
+                    Show retrieved patient only
+                </label>
+            }
             <button type="button" class="agenda-reset" @onclick="ResetFilters">Reset agenda filters</button>
         </div>
         <p class="agenda-filter-count" role="status">@visibleAppointments.Length of @dayAppointments.Length appointments shown.</p>
@@ -85,9 +92,11 @@
     private DateOnly? filterDate;
     private int? selectedChair;
     private string selectedStatus = string.Empty;
+    private bool retrievedPatientOnly;
     private Guid? selectedAppointmentId;
     private IReadOnlyList<AppointmentDto>? snapshotAppointments;
     private IReadOnlyList<PatientDetailsDto>? snapshotPatients;
+    private Guid? snapshotRetrievedPatientId;
     private ElementReference previousButton;
     private ElementReference nextButton;
     private ElementReference selectedDetail;
@@ -102,6 +111,7 @@
     }
 
     private AppointmentDto[] DayAppointments => JdcV14ClinicDay.Rows(Appointments, ClinicDate);
+    private Guid? RetrievedPatientId => Patients.Count == 1 && Patients[0].PatientId != Guid.Empty ? Patients[0].PatientId : null;
 
     protected override void OnParametersSet()
     {
@@ -117,10 +127,12 @@
 
     private void ResetSelectionForNewSnapshot()
     {
-        if (!ReferenceEquals(snapshotAppointments, Appointments) || !ReferenceEquals(snapshotPatients, Patients))
-            ClearSelection();
+        if (!ReferenceEquals(snapshotAppointments, Appointments) || !ReferenceEquals(snapshotPatients, Patients)
+            || snapshotRetrievedPatientId != RetrievedPatientId)
+            SetRetrievedPatientOnly(false);
         snapshotAppointments = Appointments;
         snapshotPatients = Patients;
+        snapshotRetrievedPatientId = RetrievedPatientId;
     }
 
     protected override Task OnAfterRenderAsync(bool firstRender)
@@ -141,12 +153,19 @@
     private AppointmentDto[] VisibleRows(AppointmentDto[] rows) => rows
         .Where(row => !selectedChair.HasValue || row.ChairNumber == selectedChair)
         .Where(row => selectedStatus.Length == 0 || string.Equals(row.Status, selectedStatus, StringComparison.Ordinal))
+        .Where(row => !retrievedPatientOnly || row.PatientId == RetrievedPatientId)
         .ToArray();
 
     private void ResetFilters()
     {
         selectedChair = null;
         selectedStatus = string.Empty;
+        SetRetrievedPatientOnly(false);
+    }
+
+    private void SetRetrievedPatientOnly(bool enabled)
+    {
+        retrievedPatientOnly = enabled && RetrievedPatientId.HasValue;
         ClearSelection();
     }
 

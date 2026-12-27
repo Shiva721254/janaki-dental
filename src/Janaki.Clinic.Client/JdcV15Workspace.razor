@@ -40,12 +40,12 @@
         <JdcV14DailySummary Appointments="appointments" ClinicDate="clinicDate" />
         <div class="workspace-grid">
             <JdcV14PatientRegistry Patients="patients" Appointments="appointments" ClinicDate="clinicDate" OnPatientSelectionChanged="SetFocusedPatient" />
-            <JdcV14Appointments Appointments="appointments" Patients="patients" ClinicDate="clinicDate" FocusedPatientId="focusedPatientId" />
+            <JdcV14Appointments Appointments="appointments" Patients="patients" ClinicDate="clinicDate" FocusedPatientId="focusedPatientId" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
         </div>
         <JdcV14MobileAgenda Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
         <JdcV16AppointmentDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
-        <JdcV17RescheduleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
-        <JdcV18LifecycleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
+        <JdcV17RescheduleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" ReviewAppointmentId="reviewAppointmentId" />
+        <JdcV18LifecycleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" ReviewAppointmentId="reviewAppointmentId" />
     }
 </main>
 
@@ -56,6 +56,7 @@
     private string selectedDay = "first";
     private string search = "Synthetic Patient A";
     private Guid? focusedPatientId;
+    private Guid? reviewAppointmentId;
     private bool loading;
     private bool failed;
     private IReadOnlyList<PatientDetailsDto> patients = [];
@@ -78,11 +79,19 @@
 
     private void SetFocusedPatient(Guid? patientId) => focusedPatientId = patientId;
 
+    private void SetReviewAppointment(Guid? id)
+    {
+        reviewAppointmentId = id is Guid candidate &&
+            JdcV17ReschedulePreview.Eligible(clinicDate, patients, appointments).Any(row => row.AppointmentId == candidate)
+            ? id : null;
+    }
+
     private void BeginRefresh()
     {
         loading = true;
         failed = false;
         focusedPatientId = null;
+        reviewAppointmentId = null;
         patients = [];
         appointments = [];
     }
