@@ -376,7 +376,7 @@ async function clinicalFlow(client, width) {
   await click(client, id('clinical-slot-1'));
   await choose(client, id('clinical-category'), 'ReviewMarker');
   await click(client, id('clinical-preview'));
-  await waitText(client, id('clinical-draft'), 'Demonstration draft - not saved');
+  await waitText(client, id('clinical-draft'), 'Demonstration draft \u2014 not saved');
   await geometry(client, width, 'Clinical draft preview');
   await click(client, id('clinical-reset'));
   await waitText(client, id('clinical-draft'), 'No annotation preview.');
@@ -390,7 +390,7 @@ async function billingAdd(client) {
   await click(client, id('billing-add'));
   await waitText(client, '.billing-panel .draft-overview', 'NPR 1,000.00');
   await click(client, id('billing-preview'));
-  await waitText(client, '#billing-preview-heading', 'Fictional draft review - not an invoice');
+  await waitText(client, '#billing-preview-heading', 'Fictional draft review \u2014 not an invoice');
 }
 
 async function billingFlow(client, width) {
