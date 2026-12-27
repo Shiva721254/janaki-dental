@@ -1,0 +1,16 @@
+.appointment-billing { margin-top:1rem; padding:1rem; border:1px solid #cbd9ce; border-radius:12px; background:#fffdf9; min-width:0; }
+.appointment-billing h3,.appointment-billing h4 { margin:0 0 .75rem; color:#15574e; }
+.appointment-billing h4 { margin-top:1rem; }
+.appointment-billing label { display:block; font-weight:650; }
+.appointment-billing select,.appointment-billing button { font:inherit; border:1px solid #15574e; border-radius:8px; color:#253e38; background:white; min-height:44px; padding:.5rem .75rem; max-width:100%; }
+.appointment-billing select { width:min(100%,18rem); }
+.appointment-billing button { cursor:pointer; }
+.appointment-billing button.primary { color:white; background:#15574e; }
+.appointment-billing :is(button,select,.appointment-preview):focus-visible { outline:3px solid #15574e; outline-offset:3px; }
+.appointment-list { list-style:none; margin:0; padding:0; }
+.appointment-list li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.75rem; padding:.75rem 0; border-bottom:1px solid #cbd9ce; overflow-wrap:anywhere; }
+.appointment-list li span { display:block; color:#4b655d; }
+.appointment-preview { margin-top:1rem; padding:.75rem; border:1px solid #15574e; border-radius:10px; background:#e2ebdf; }
+.appointment-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
+.appointment-feedback { color:#4b655d; min-height:1.5rem; }
+

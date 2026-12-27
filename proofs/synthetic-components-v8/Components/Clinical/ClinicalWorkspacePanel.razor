@@ -1,0 +1,65 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Clinical
+
+<section class="clinical-workspace" aria-labelledby="clinical-title">
+    <header class="clinical-header">
+        <p class="eyebrow">Isolated synthetic review</p>
+        <h2 id="clinical-title">Clinical workspace demonstrator</h2>
+        <p>Fictional dental chart layout and documentation draft preview.</p>
+    </header>
+    <aside class="gate-notice" aria-label="Clinical scope restriction">
+        <strong>Clinical gates P04 and E06 remain held.</strong>
+        <p>Illustration slots and marker categories are invented for interface review. They do not identify real teeth, indicate a condition, suggest care or represent a clinical record. Nothing is saved.</p>
+    </aside>
+    <div class="clinical-layout">
+        <section class="chart-card" aria-labelledby="chart-title">
+            <h3 id="chart-title">Illustrative dental chart</h3>
+            <p class="chart-note">Select one numbered visual slot. Numbers are demo labels, not a dental numbering standard.</p>
+            @foreach (var row in State.Slots.Chunk(14))
+            {
+                <fieldset class="chart-row">
+                    <legend>Illustration slots @row[0].Number.ToString("00")–@row[^1].Number.ToString("00")</legend>
+                    <div class="chart-grid">
+                        @foreach (var slot in row)
+                        {
+                            <button type="button" class="chart-slot" aria-label="@slot.Caption"
+                                    aria-pressed="@(State.SelectedSlot == slot.Number ? "true" : "false")"
+                                    data-testid="clinical-slot-@slot.Number" @onclick="() => SelectSlot(slot.Number)">
+                                <span class="tooth-icon" aria-hidden="true"></span>
+                                <span>@slot.Number.ToString("00")</span>
+                            </button>
+                        }
+                    </div>
+                </fieldset>
+            }
+        </section>
+        <section class="draft-card" aria-labelledby="draft-title">
+            <h3 id="draft-title">Fictional annotation draft</h3>
+            <p class="selection" data-testid="clinical-selection">@SelectionLabel</p>
+            <label for="clinical-category">Interface marker category</label>
+            <select id="clinical-category" data-testid="clinical-category" value="@CategoryValue" @onchange="SelectCategory">
+                <option value="">Choose a demo marker</option>
+                @foreach (var category in State.Categories)
+                {
+                    <option value="@category">@CategoryLabel(category)</option>
+                }
+            </select>
+            <p class="field-note">Fixed labels only. No personal details, diagnoses or free-text notes.</p>
+            <div class="draft-actions">
+                <button type="button" class="primary" data-testid="clinical-preview" disabled="@(!State.CanPreview)" @onclick="Preview">Preview draft</button>
+                <button type="button" data-testid="clinical-reset" @onclick="Reset">Reset</button>
+            </div>
+            <div class="preview" role="status" aria-live="polite" data-testid="clinical-draft">
+                @if (State.Draft is { } draft)
+                {
+                    <strong>Demonstration draft — not saved</strong>
+                    <dl><dt>Visual slot</dt><dd>@draft.SlotNumber.ToString("00")</dd><dt>Marker</dt><dd>@CategoryLabel(draft.Category)</dd></dl>
+                    <p>This preview represents UI state only.</p>
+                }
+                else
+                {
+                    <p>No annotation preview. Select a visual slot and marker category.</p>
+                }
+            </div>
+        </section>
+    </div>
+</section>

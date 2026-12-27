@@ -1,0 +1,65 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Billing
+@using Janaki.Proofs.SyntheticComponents.Appointments
+
+<section class="appointment-billing" aria-labelledby="appointment-billing-heading" data-testid="billing-appointment-lab">
+    <h3 id="appointment-billing-heading">Completed appointment draft preparation</h3>
+    <p>Separate fictional drafts from the shared appointment lab. One illustrative catalogue item per completed appointment. No clinical confirmation, invoice, tax or payment.</p>
+    <label for="billing-appointment-day">Synthetic appointment day</label>
+    <select id="billing-appointment-day" data-testid="billing-appointment-day" value="@DateLabel(day)" @onchange="ChangeDay">
+        @foreach (var value in Enumerable.Range(0, AppointmentFixture.DemoDayCount).Select(offset => AppointmentFixture.DemoDay.AddDays(offset)))
+        {
+            <option value="@DateLabel(value)">@DateLabel(value)</option>
+        }
+    </select>
+    <h4>Eligible completed appointments</h4>
+    @{ var eligible = Service.Eligible(day); var prepared = Service.Prepared(day); }
+    @if (eligible.Count == 0)
+    {
+        <p data-testid="billing-appointment-empty">No unprepared completed appointments on this day.</p>
+    }
+    else
+    {
+        <ul class="appointment-list">
+            @foreach (var row in eligible)
+            {
+                <li @key="row.AppointmentId">
+                    <div><strong>@row.AppointmentId</strong> · @row.PatientId <span>@row.Item.Code @row.Item.Name · @FormatNpr(row.Total)</span></div>
+                    <button type="button" data-testid="@($"billing-appointment-{row.AppointmentId}")" @onclick="() => Begin(row.AppointmentId)">Preview @row.AppointmentId</button>
+                </li>
+            }
+        </ul>
+    }
+    @if (Service.Preview is { } preview && preview.Draft.Day == day)
+    {
+        <section class="appointment-preview" tabindex="-1" @ref="previewElement" aria-labelledby="appointment-billing-preview-heading" data-testid="billing-appointment-preview">
+            <h4 id="appointment-billing-preview-heading">Review exact fictional draft: @preview.Draft.AppointmentId</h4>
+            <p>@preview.Draft.PatientId · @preview.Draft.Item.Code @preview.Draft.Item.Name × 1 · <strong>@FormatNpr(preview.Draft.Total)</strong></p>
+            <p>@DateLabel(preview.Draft.Day) · @TimeLabel(preview.Draft.Start) NPT · Chair @preview.Draft.Chair · @preview.Draft.DurationMinutes minutes</p>
+            <p>Confirm to prepare this in-memory illustrative draft only.</p>
+            <div class="appointment-actions">
+                <button class="primary" type="button" data-testid="billing-appointment-confirm" @onclick="() => Confirm(preview.Token)">Confirm draft preparation</button>
+                <button type="button" data-testid="billing-appointment-discard" @onclick="() => Discard(preview.Token)">Discard preview</button>
+            </div>
+        </section>
+    }
+    <p class="appointment-feedback" data-testid="billing-appointment-feedback" role="status" tabindex="-1" @ref="feedbackElement">@feedback</p>
+    <h4>Prepared illustrative drafts</h4>
+    @if (prepared.Count == 0)
+    {
+        <p>None prepared for this day.</p>
+    }
+    else
+    {
+        <ul class="appointment-list">
+            @foreach (var row in prepared)
+            {
+                <li data-testid="@($"billing-appointment-prepared-{row.AppointmentId}")" @key="row.AppointmentId">
+                    <div><strong>@row.AppointmentId</strong> · @row.PatientId <span>@row.Item.Code @row.Item.Name · @FormatNpr(row.Total)</span></div>
+                    <span>Prepared — fictional only</span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+

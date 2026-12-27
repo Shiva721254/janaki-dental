@@ -1,0 +1,33 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Mobile
+
+@if (State.CanUseDailyWorkflow)
+{
+    var view = State.SharedAgenda(Model);
+    <section class="shared-agenda" aria-labelledby="mobile-shared-agenda-heading" data-testid="mobile-shared-agenda">
+        <h3 id="mobile-shared-agenda-heading">Shared fictional appointment agenda</h3>
+        <p>Read-only view of the same appointment lab in this synthetic session. The independent mobile fixture agenda above is unchanged; no network or device synchronization is used.</p>
+        <label for="mobile-shared-agenda-status">Shared appointment status</label>
+        <select id="mobile-shared-agenda-status" data-testid="mobile-shared-agenda-status" value="@State.SharedAgendaFilter" @onchange="ChangeStatus">
+            @foreach (var status in Enum.GetValues<MobileSharedAgendaStatus>())
+            {
+                <option value="@status">@StatusLabel(status)</option>
+            }
+        </select>
+        <p role="status" data-testid="mobile-shared-agenda-count">@view.Rows.Count of @view.Total shared appointments</p>
+        @if (view.Rows.Count == 0)
+        {
+            <p class="empty">No matching shared fictional appointments on this demo day.</p>
+        }
+        <div class="shared-records">
+            @foreach (var item in view.Rows)
+            {
+                <article class="shared-record" @key="item.Id" data-testid="@RowTestId(item.Id)">
+                    <h4>@item.Id — @item.PatientName</h4>
+                    <p>@item.PatientId · @item.TreatmentId</p>
+                    <p>@TimeLabel(item) NPT · Chair @item.Chair</p>
+                    <p class="shared-status">@StatusLabel(item.Status)</p>
+                </article>
+            }
+        </div>
+    </section>
+}
