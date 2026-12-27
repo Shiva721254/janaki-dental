@@ -47,7 +47,7 @@ class ProtectedHandoffTests(unittest.TestCase):
             handoff._read_record(io.BytesIO(raw), "0" * 64)
 
     def test_invalid_json(self):
-        for raw in (b'{"n":1,"n":2}', b'[]', b'\xff', b' ', b'x' * (handoff.JSON_LIMIT + 1)):
+        for raw in (b'{"n":1,"n":2}', b'[]', b'{"n":NaN}', b'\xff', b' ', b'x' * (handoff.JSON_LIMIT + 1)):
             with self.assertRaises(ValueError):
                 handoff._read_record(io.BytesIO(raw), pin(raw))
 
@@ -66,6 +66,14 @@ class ProtectedHandoffTests(unittest.TestCase):
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         return fixture
+
+    def test_metadata_identifiers_reject_coercion(self):
+        fixture = self.fixture()
+        handoff._check_records(fixture.approval, fixture.run, fixture.artifact)
+        for value in (101.0, True, "101"):
+            fixture.run["id"] = value
+            with self.assertRaises(ValueError):
+                handoff._check_records(fixture.approval, fixture.run, fixture.artifact)
 
     def test_same_stream_archive(self):
         fixture = self.fixture()
@@ -92,6 +100,17 @@ class ProtectedHandoffTests(unittest.TestCase):
         with patch.object(handoff, "_open_checked", opened), ExitStack() as stack:
             self.assertEqual(handoff._records(stack, 12, handoff.EvidencePins(*([pin(raw)] * 3))), [{"synthetic": True}] * 3)
         self.assertEqual(names, ["approval.json", "run.json", "artifact.json"])
+
+    def test_entrypoint_closes_duplicate_on_outcomes(self):
+        for failure in (None, ValueError("invalid")):
+            with patch.object(handoff, "_require_platform"), patch.object(handoff.os, "dup", return_value=42), patch.object(handoff.os, "close") as close:
+                with patch.object(handoff, "_inspect", side_effect=failure):
+                    if failure:
+                        with self.assertRaisesRegex(ValueError, "protected evidence rejected"):
+                            handoff.inspect_handoff(10, None)
+                    else:
+                        handoff.inspect_handoff(10, None)
+                close.assert_called_once_with(42)
 
     @unittest.skipUnless(os.name == "posix" and hasattr(os, "O_NOFOLLOW"), "POSIX kernel fixture")
     def test_symlink_rejected_by_open(self):
