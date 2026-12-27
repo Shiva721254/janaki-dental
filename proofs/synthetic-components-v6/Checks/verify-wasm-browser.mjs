@@ -1,0 +1,592 @@
+// Isolated browser smoke: no npm dependencies, profile reuse, external page traffic, or live integrations.
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const origin = 'http://127.0.0.1:18743';
+const deadlineMs = 20_000;
+const outcomes = [];
+const external = [];
+const errors = [];
+const id = name => `[data-testid="${name}"]`;
+const quote = value => JSON.stringify(value);
+const chromeArguments = profile => [
+  '--headless', '--disable-gpu', '--disable-background-networking', '--disable-component-update',
+  '--disable-default-apps', '--no-first-run', '--no-default-browser-check',
+  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+  '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
+  `--user-data-dir=${profile}`, 'about:blank'
+];
+
+function record(name) {
+  outcomes.push(name);
+  console.log(`PASS ${name}`);
+}
+
+async function until(name, condition) {
+  const end = Date.now() + deadlineMs;
+  while (Date.now() < end) {
+    if (await condition()) return;
+    await delay(100);
+  }
+  throw new Error(`Timed out: ${name}`);
+}
+
+async function activePort(profile) {
+  let port;
+  await until('Chrome loopback debugging port', async () => {
+    const data = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
+    port = Number(data.split(/\r?\n/)[0]);
+    return Number.isInteger(port) && port > 0 && port <= 65535;
+  });
+  return port;
+}
+
+async function pageEndpoint(port) {
+  const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(deadlineMs) });
+  if (!response.ok) throw new Error(`CDP endpoint status ${response.status}`);
+  const target = (await response.json()).find(item => item.type === 'page');
+  if (!target?.webSocketDebuggerUrl) throw new Error('No Chrome page target');
+  const endpoint = new URL(target.webSocketDebuggerUrl);
+  if (endpoint.hostname !== '127.0.0.1' || Number(endpoint.port) !== port || endpoint.protocol !== 'ws:')
+    throw new Error('Rejected non-loopback CDP endpoint');
+  return endpoint.href;
+}
+
+function settleSocket(timer, handler, value) {
+  clearTimeout(timer);
+  handler(value);
+}
+
+async function connect(endpoint) {
+  const socket = new WebSocket(endpoint);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('CDP connection timeout')), deadlineMs);
+    socket.addEventListener('open', () => settleSocket(timer, resolve), { once: true });
+    socket.addEventListener('error', () => settleSocket(timer, reject, new Error('CDP socket error')), { once: true });
+  });
+  return socket;
+}
+
+function responseHandler(pending, message) {
+  const item = pending.get(message.id);
+  if (!item) return;
+  pending.delete(message.id);
+  clearTimeout(item.timer);
+  if (message.error) item.reject(new Error(`${item.method}: ${message.error.message}`));
+  else item.resolve(message.result);
+}
+
+function sendCommand(socket, pending, sequence, method, params) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(sequence);
+      reject(new Error(`CDP timeout: ${method}`));
+    }, deadlineMs);
+    pending.set(sequence, { resolve, reject, timer, method });
+    socket.send(JSON.stringify({ id: sequence, method, params }));
+  });
+}
+
+function createClient(socket) {
+  const pending = new Map();
+  let sequence = 0;
+  const send = (method, params = {}) => sendCommand(socket, pending, ++sequence, method, params);
+  socket.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    if (message.id !== undefined) responseHandler(pending, message);
+    else handleEvent(send, message);
+  });
+  return { send, close: () => socket.close() };
+}
+
+function permitted(url) {
+  if (url.startsWith('data:') || url.startsWith(`blob:${origin}/`) || url === 'about:blank') return true;
+  try {
+    return new URL(url).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+function intercept(send, params) {
+  const allow = permitted(params.request.url);
+  if (!allow) external.push(params.request.url);
+  const method = allow ? 'Fetch.continueRequest' : 'Fetch.failRequest';
+  const details = allow ? { requestId: params.requestId }
+    : { requestId: params.requestId, errorReason: 'BlockedByClient' };
+  send(method, details).catch(error => errors.push(`Fetch decision: ${error.message}`));
+}
+
+function handleEvent(send, message) {
+  if (message.method === 'Fetch.requestPaused') intercept(send, message.params);
+  if (message.method === 'Network.requestWillBeSent' && !permitted(message.params.request.url))
+    external.push(message.params.request.url);
+  if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.text);
+  if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error')
+    errors.push(message.params.args.map(item => item.value ?? item.description ?? item.type).join(' ').slice(0, 1000));
+}
+
+async function configure(client) {
+  await client.send('Page.enable');
+  await client.send('Runtime.enable');
+  await client.send('Network.enable');
+  await client.send('Network.setCacheDisabled', { cacheDisabled: true });
+  await client.send('Fetch.enable', { patterns: [{ urlPattern: 'http*', requestStage: 'Request' }] });
+}
+
+async function evaluate(client, expression) {
+  const result = await client.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (result.exceptionDetails) throw new Error(`Browser expression failed: ${result.exceptionDetails.text}`);
+  return result.result.value;
+}
+
+function exists(client, selector) {
+  return evaluate(client, `Boolean(document.querySelector(${quote(selector)}))`);
+}
+
+function hasText(client, selector, expected) {
+  return evaluate(client, `document.querySelector(${quote(selector)})?.textContent.includes(${quote(expected)}) === true`);
+}
+
+function hasValue(client, selector, value) {
+  return evaluate(client, `document.querySelector(${quote(selector)})?.value === ${quote(value)}`);
+}
+
+async function expect(name, test) {
+  await until(name, test);
+  record(name);
+}
+
+async function waitText(client, selector, expected, message = expected) {
+  try {
+    await expect(message, () => hasText(client, selector, expected));
+  } catch (error) {
+    const observed = await evaluate(client, `document.querySelector(${quote(selector)})?.textContent.trim().slice(0, 300) ?? '<element absent>'`);
+    throw new Error(`${error.message}; observed ${selector}: ${JSON.stringify(observed)}`);
+  }
+}
+
+function pointOf(selector) {
+  const el = document.querySelector(selector);
+  if (!el || el.disabled) return null;
+  el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  const rect = el.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+}
+
+async function point(client, selector) {
+  const expression = `(${pointOf.toString()})(${quote(selector)})`;
+  let position;
+  await until(`clickable ${selector}`, async () => {
+    position = await evaluate(client, expression);
+    return Boolean(position);
+  });
+  return position;
+}
+
+async function mouseClick(client, position) {
+  await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...position, button: 'left', clickCount: 1 });
+}
+
+async function click(client, selector) {
+  await mouseClick(client, await point(client, selector));
+}
+
+async function key(client, keyName, code, windowsVirtualKeyCode, modifiers = 0) {
+  const fields = { key: keyName, code, windowsVirtualKeyCode, modifiers };
+  await client.send('Input.dispatchKeyEvent', { type: 'keyDown', ...fields });
+  await client.send('Input.dispatchKeyEvent', { type: 'keyUp', ...fields });
+}
+
+async function fill(client, selector, value) {
+  await click(client, selector);
+  await key(client, 'a', 'KeyA', 65, 2);
+  await key(client, 'Backspace', 'Backspace', 8);
+  if (value) await client.send('Input.insertText', { text: value });
+  await until(`input ${selector}`, () => hasValue(client, selector, value));
+}
+
+function chooseOption(selector, value) {
+  const el = document.querySelector(selector);
+  if (el.disabled || ![...el.options].some(option => option.value === value)) return false;
+  el.value = value;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}
+
+async function choose(client, selector, value) {
+  await until(`select ${selector}`, () => exists(client, selector));
+  const success = await evaluate(client, `(${chooseOption.toString()})(${quote(selector)},${quote(value)})`);
+  if (!success) throw new Error(`Unknown or disabled option ${value} on ${selector}`);
+  await until(`selected ${selector}`, () => hasValue(client, selector, value));
+}
+
+function hasLabel(selector) {
+  const el = document.querySelector(selector);
+  return Boolean(el && ([...(el.labels || [])].some(label => label.textContent.trim().length) || el.getAttribute('aria-label')));
+}
+
+async function labelled(client, selector, name) {
+  await expect(name, () => evaluate(client, `(${hasLabel.toString()})(${quote(selector)})`));
+}
+
+async function geometry(client, width, section) {
+  const expression = `window.innerWidth===${width} && document.documentElement.scrollWidth <= window.innerWidth+1`;
+  await expect(`${width}px ${section}: no page-level horizontal overflow`, () => evaluate(client, expression));
+}
+
+async function nav(client, label, selector, width) {
+  const query = `Array.from(document.querySelectorAll('nav.preview-nav button')).find(el=>el.textContent.trim()===${quote(label)})`;
+  const index = await evaluate(client, `Array.from(document.querySelectorAll('nav.preview-nav button')).indexOf(${query})`);
+  if (index < 0) throw new Error(`Missing preview tab: ${label}`);
+  await click(client, `nav.preview-nav button:nth-of-type(${index + 1})`);
+  await expect(`${width}px ${label}: rendered`, () => exists(client, selector));
+  await geometry(client, width, label);
+}
+
+async function open(client, width, visit) {
+  await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+  const url = `${origin}/?qa=${width}-${visit}`;
+  const response = await client.send('Page.navigate', { url });
+  if (response.errorText) throw new Error(response.errorText);
+  await until('WASM registry startup', () => evaluate(client, `location.href===${quote(url)} && !!document.querySelector(${quote(id('clinic-register'))})`));
+  await geometry(client, width, 'Clinic startup');
+}
+
+async function keyboardEntry(client, width) {
+  await key(client, 'Tab', 'Tab', 9);
+  await expect(`${width}px keyboard entry reaches a visible focusable control`, () => evaluate(client,
+    'Boolean(document.activeElement?.matches("a,button,input,select,[tabindex]"))'));
+}
+
+async function draftPatient(client) {
+  await click(client, id('clinic-register'));
+  await labelled(client, id('clinic-name'), 'Clinic registration name has a label');
+  await labelled(client, id('clinic-token'), 'Clinic registration token has a label');
+  await fill(client, id('clinic-name'), 'Demo Patient E');
+  await fill(client, id('clinic-token'), 'DEMO-1005');
+  await click(client, id('clinic-review'));
+  await expect('Clinic draft preview displays fictional name', () => hasText(client, '.registration-card', 'Demo Patient E'));
+  await expect('Clinic preview confirmation available', () => exists(client, id('clinic-confirm')));
+}
+
+async function searchClinic(client, query) {
+  await fill(client, id('clinic-query'), query);
+  await click(client, id('clinic-search'));
+}
+
+async function cancellation(client) {
+  await draftPatient(client);
+  await click(client, id('clinic-cancel-preview'));
+  await waitText(client, id('clinic-action-feedback'), 'Registration cancelled. No fictional patient added.');
+  await searchClinic(client, 'Demo Patient E');
+  await waitText(client, id('clinic-search-feedback'), 'No matching accessible demo records.');
+}
+
+async function confirmClinic(client) {
+  await draftPatient(client);
+  await click(client, id('clinic-confirm'));
+  await waitText(client, id('clinic-action-feedback'), 'Fictional registration JD-1005 created in memory.');
+  await waitText(client, '.clinic-panel .results', 'Demo Patient E');
+  await choose(client, id('clinic-role'), 'Dentist');
+  await expect('Clinic scoped role hides registration', async () => !(await exists(client, id('clinic-register'))));
+  await searchClinic(client, 'JD-1005');
+  await waitText(client, id('clinic-search-feedback'), 'No matching accessible demo records.');
+}
+
+
+async function clinicProfile(client, width) {
+  await searchClinic(client, 'JD-1001');
+  await click(client, id('clinic-open-profile-JD-1001'));
+  await waitText(client, id('clinic-profile'), 'Demo Patient A');
+  await expect('Clinic detail omits phone token', async () => !(await hasText(client, id('clinic-profile'), 'DEMO-1001')));
+  await expect('Profile heading receives focus', () => evaluate(client, 'document.activeElement?.textContent.trim()===\"Fictional patient profile\"'));
+  await click(client, id('clinic-prepare-encounter'));
+  await expect('Scoped dentist encounter preview visible', () => exists(client, id('clinic-encounter-preview')));
+  await geometry(client, width, 'Clinic encounter preparation');
+  await click(client, id('clinic-encounter-discard'));
+  await expect('Discard clears encounter preview', async () => !(await exists(client, id('clinic-encounter-preview'))));
+}
+
+async function clinicProfileScope(client) {
+  await choose(client, id('clinic-role'), 'Receptionist');
+  await expect('Changing role clears previous profile', async () => !(await exists(client, id('clinic-profile'))));
+  await searchClinic(client, 'JD-1005');
+  await click(client, id('clinic-open-profile-JD-1005'));
+  await waitText(client, id('clinic-profile'), 'Demo Patient E');
+  await expect('Reception cannot prepare encounter', async () => !(await exists(client, id('clinic-prepare-encounter'))));
+  await click(client, id('clinic-profile-close'));
+  await expect('Closing patient detail clears it', async () => !(await exists(client, id('clinic-profile'))));
+}
+async function searchMobile(client, query) {
+  await click(client, id('mobile-nav-patients'));
+  await labelled(client, id('mobile-patient-query'), 'Mobile patient query has a label');
+  await fill(client, id('mobile-patient-query'), query);
+  await click(client, id('mobile-patient-search'));
+}
+
+async function mobileFlow(client, width) {
+  await nav(client, 'Mobile', '.mobile-workspace', width);
+  await searchMobile(client, 'JD-1005');
+  await waitText(client, id('mobile-patient-results'), 'Demo Patient E', 'Mobile sees the confirmed fictional clinic registration');
+  await waitText(client, id('mobile-patient-results'), 'JD-1005');
+  await choose(client, id('mobile-patient-status'), 'Inactive');
+  await waitText(client, id('mobile-patient-count'), '0 results', 'Mobile inactive filter excludes active fictional registration');
+  await geometry(client, width, 'Mobile patient search');
+}
+
+async function mobileLock(client) {
+  await click(client, `${id('mobile-review-controls')} summary`);
+  await labelled(client, id('mobile-mode'), 'Mobile display-state preview has a label');
+  await choose(client, id('mobile-mode'), 'Locked');
+  await expect('Mobile locked preview removes patient results', async () => !(await exists(client, id('mobile-patient-results'))));
+  await waitText(client, id('mobile-availability'), 'Workspace locked');
+  await expect('Locked mobile preview removes synchronization simulation', async () => !(await exists(client, id('mobile-sync-stage'))));
+  await click(client, id('mobile-reset-preview'));
+  await expect('Mobile reset returns to accessible schedule', () => exists(client, id('mobile-nav-schedule')));
+}
+
+
+async function verifyMobileReset(client) {
+  await searchMobile(client, 'JD-1005');
+  await waitText(client, id('mobile-sync-stage'), 'No demo simulation started.');
+  await expect('Reset clears selected profile', async () => !(await exists(client, id('mobile-patient-profile'))));
+}
+async function editAppointment(client, slot) {
+  await choose(client, id('appt-time'), slot);
+  await click(client, id('appt-preview'));
+  await expect('Appointment preview confirmation visible', () => exists(client, id('appt-confirm')));
+  await click(client, id('appt-confirm'));
+}
+
+async function appointmentConflict(client) {
+  await click(client, id('appt-reschedule-LAB-02'));
+  await labelled(client, id('appt-time'), 'Appointment start time has a label');
+  await editAppointment(client, '09:00');
+  await waitText(client, id('appt-feedback'), 'the selected chair is already occupied.');
+  await waitText(client, id('appt-row-LAB-02'), '09:45', 'Rejected reschedule retains original time');
+}
+
+async function appointmentSuccess(client) {
+  await click(client, id('appt-edit-draft'));
+  await editAppointment(client, '12:00');
+  await waitText(client, id('appt-feedback'), 'Fictional reschedule saved in memory.');
+  await waitText(client, id('appt-row-LAB-02'), '12:00', 'Successful reschedule displays the new time');
+  await click(client, id('appt-checkin-LAB-02'));
+  await waitText(client, id('appt-row-LAB-02'), 'Checked in');
+  await click(client, id('appt-complete-LAB-02'));
+  await waitText(client, id('appt-row-LAB-02'), 'Completed');
+}
+
+async function appointmentDiscard(client) {
+  await click(client, id('appt-reschedule-LAB-04'));
+  await choose(client, id('appt-time'), '12:00');
+  await click(client, id('appt-discard'));
+  await waitText(client, id('appt-row-LAB-04'), '13:00', 'Discarding edit retains original appointment');
+}
+
+async function appointmentFlow(client, width) {
+  await nav(client, 'Appointments', id('appt-row-LAB-02'), width);
+  await appointmentConflict(client);
+  await appointmentSuccess(client);
+  await appointmentDiscard(client);
+  await geometry(client, width, 'Appointments after reschedule');
+}
+
+
+async function mobileProfile(client, width) {
+  await choose(client, id('mobile-patient-status'), 'All');
+  await click(client, id('mobile-patient-open-JD-1005'));
+  await waitText(client, id('mobile-patient-profile'), 'Demo Patient E');
+  await waitText(client, id('mobile-patient-profile'), 'JD-1005');
+  await expect('Mobile detail omits phone token', async () => !(await hasText(client, id('mobile-patient-profile'), 'DEMO-1005')));
+  await geometry(client, width, 'Mobile patient profile');
+  await click(client, id('mobile-patient-profile-close'));
+  await expect('Mobile profile closes', async () => !(await exists(client, id('mobile-patient-profile'))));
+}
+
+async function mobileSyncConflict(client, width) {
+  await click(client, id('mobile-sync-offline'));
+  await waitText(client, id('mobile-sync-stage'), 'Offline simulation only.');
+  await click(client, id('mobile-sync-queue'));
+  await waitText(client, id('mobile-sync-stage'), 'One fictional marker queued in memory.');
+  await click(client, id('mobile-sync-reconnect-conflict'));
+  await waitText(client, id('mobile-sync-stage'), 'Conflict requires a review decision.');
+  await expect('Simulation shows conflicting fictional markers', () => exists(client, id('mobile-sync-conflict')));
+  await geometry(client, width, 'Mobile conflict comparison');
+  await click(client, id('mobile-sync-keep-remote'));
+  await waitText(client, id('mobile-sync-stage'), 'Simulation resolved: retained remote marker.');
+}
+
+async function mobileSyncReset(client) {
+  await click(client, id('mobile-sync-reset'));
+  await waitText(client, id('mobile-sync-stage'), 'No demo simulation started.');
+  await click(client, id('mobile-sync-offline'));
+  await click(client, id('mobile-sync-queue'));
+  await waitText(client, id('mobile-sync-stage'), 'One fictional marker queued in memory.');
+}
+
+async function appointmentCancellation(client, width) {
+  await click(client, id('appt-cancel-LAB-04'));
+  await waitText(client, id('appt-cancel-preview'), 'Review fictional cancellation');
+  await click(client, id('appt-cancel-discard'));
+  await waitText(client, id('appt-feedback'), 'Fictional cancellation discarded. The original slot is unchanged.');
+  await waitText(client, id('appt-row-LAB-04'), 'Scheduled');
+  await click(client, id('appt-cancel-LAB-04'));
+  await click(client, id('appt-cancel-confirm'));
+  await waitText(client, id('appt-row-LAB-04'), 'Cancelled');
+  await geometry(client, width, 'Appointment cancellation');
+}
+
+async function sharedAppointmentPatient(client) {
+  await labelled(client, id('appt-patient'), 'Shared patient selection has a label');
+  await choose(client, id('appt-patient'), 'JD-1005');
+  await choose(client, id('appt-time'), '15:00');
+  await click(client, id('appt-book'));
+  await waitText(client, '.agenda-list', 'Demo Patient E', 'Confirmed fictional registration used in appointment selection');
+  await waitText(client, id('appt-history'), 'LAB-04', 'Cancellation recorded in history');
+  await waitText(client, id('appt-history'), 'Cancelled', 'History displays cancelled status');
+}
+async function clinicalFlow(client, width) {
+  await nav(client, 'Clinical concept', id('clinical-slot-1'), width);
+  await labelled(client, id('clinical-category'), 'Clinical marker category has a label');
+  await click(client, id('clinical-slot-1'));
+  await choose(client, id('clinical-category'), 'ReviewMarker');
+  await click(client, id('clinical-preview'));
+  await waitText(client, id('clinical-draft'), 'Demonstration draft \u2014 not saved');
+  await geometry(client, width, 'Clinical draft preview');
+  await click(client, id('clinical-reset'));
+  await waitText(client, id('clinical-draft'), 'No annotation preview.');
+}
+
+async function billingAdd(client) {
+  await labelled(client, '#billing-item', 'Billing item has a label');
+  await labelled(client, '#billing-qty', 'Billing quantity has a label');
+  await choose(client, '#billing-item', 'T01');
+  await choose(client, '#billing-qty', '2');
+  await click(client, id('billing-add'));
+  await waitText(client, '.billing-panel .draft-overview', 'NPR 1,000.00');
+  await click(client, id('billing-preview'));
+  await waitText(client, '#billing-preview-heading', 'Fictional draft review \u2014 not an invoice');
+}
+
+async function billingFlow(client, width) {
+  await nav(client, 'Billing concept', '#billing-heading', width);
+  await billingAdd(client);
+  await geometry(client, width, 'Billing draft preview');
+  await click(client, 'button[aria-label="Remove Consultation from draft"]');
+  await waitText(client, '.billing-panel .draft-overview', 'NPR 0.00');
+  await expect('Billing line removal closes stale preview', async () => !(await exists(client, '#billing-preview-heading')));
+}
+
+async function reloadCheck(client, width) {
+  await open(client, width, 'reset');
+  await nav(client, 'Mobile', '.mobile-workspace', width);
+  await searchMobile(client, 'JD-1005');
+  await waitText(client, id('mobile-patient-count'), '0 results', 'Reload resets the shared fictional patient directory');
+  await expect('No browser local/session data or service-worker registrations', () => evaluate(client,
+    'localStorage.length===0 && sessionStorage.length===0 && navigator.serviceWorker.getRegistrations().then(registrations=>registrations.length===0)'));
+}
+
+async function registryWorkflow(client, width) {
+  await cancellation(client);
+  await confirmClinic(client);
+  await clinicProfile(client, width);
+  await clinicProfileScope(client);
+}
+
+async function mobileWorkflow(client, width) {
+  await mobileFlow(client, width);
+  await mobileProfile(client, width);
+  await mobileSyncConflict(client, width);
+  await mobileSyncReset(client);
+  await mobileLock(client);
+  await verifyMobileReset(client);
+}
+
+async function schedulingWorkflow(client, width) {
+  await appointmentFlow(client, width);
+  await appointmentCancellation(client, width);
+  await sharedAppointmentPatient(client);
+}
+
+async function fullWorkflow(client, width) {
+  await open(client, width, 'start');
+  await keyboardEntry(client, width);
+  await registryWorkflow(client, width);
+  await mobileWorkflow(client, width);
+  await schedulingWorkflow(client, width);
+  await clinicalFlow(client, width);
+  await billingFlow(client, width);
+  await reloadCheck(client, width);
+}
+
+async function desktopGeometry(client) {
+  const width = 1280;
+  await open(client, width, 'overview');
+  await nav(client, 'Mobile', '.mobile-workspace', width);
+  await nav(client, 'Appointments', id('appt-row-LAB-02'), width);
+  await nav(client, 'Clinical concept', id('clinical-slot-1'), width);
+  await nav(client, 'Billing concept', '#billing-heading', width);
+  await nav(client, 'Clinic', id('clinic-register'), width);
+}
+
+async function verify(client) {
+  await configure(client);
+  await desktopGeometry(client);
+  await fullWorkflow(client, 320);
+  if (external.length) throw new Error(`External page requests: ${external.join(', ')}`);
+  if (errors.length) throw new Error(`Browser runtime errors: ${errors.join(' | ')}`);
+  record('No external page requests observed or permitted');
+  record('No browser runtime errors observed');
+  console.log(`PASS ${outcomes.length} bounded Chromium browser checks`);
+}
+
+function launchChrome(profile) {
+  const chrome = spawn(process.env.CHROME_BIN || 'google-chrome', chromeArguments(profile), { stdio: 'ignore' });
+  const state = { chrome, error: null };
+  chrome.once('error', error => {
+    state.error = error;
+  });
+  return state;
+}
+
+async function runChrome(profile) {
+  const state = launchChrome(profile);
+  let client;
+  try {
+    client = createClient(await connect(await pageEndpoint(await activePort(profile))));
+    await verify(client);
+  } catch (error) {
+    throw state.error || error;
+  } finally {
+    await closeChrome(state.chrome, client);
+  }
+}
+
+async function closeChrome(chrome, client) {
+  client?.close();
+  if (chrome.exitCode !== null || chrome.signalCode !== null || !chrome.pid) return;
+  const closed = new Promise(resolve => chrome.once('close', resolve));
+  chrome.kill('SIGTERM');
+  await Promise.race([closed, delay(3000)]);
+  if (chrome.exitCode === null && chrome.signalCode === null) chrome.kill('SIGKILL');
+}
+
+const profile = await mkdtemp(join(tmpdir(), 'jdc-v6-browser-'));
+try {
+  await runChrome(profile);
+} catch (error) {
+  console.error(`FAIL after ${outcomes.length} checks: ${error.message}`);
+  process.exitCode = 1;
+} finally {
+  await rm(profile, { recursive: true, force: true, maxRetries: 3 });
+}
