@@ -24,7 +24,7 @@ jobs:
           python3 deploy/check_action_runtime.py
 
       - name: Verify offline staging release evidence policy (synthetic only)
-        run: python3 -m unittest discover -s deploy -p test_release_bundle.py
+        run: python3 -m unittest discover -s deploy -p 'test_release*.py'
 
       - name: Verify bounded artifact retrieval (synthetic only)
         run: python3 -m unittest discover -s deploy -p test_retrieve_approved_artifact.py
