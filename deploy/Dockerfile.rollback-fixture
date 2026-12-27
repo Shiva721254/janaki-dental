@@ -1,0 +1,7 @@
+FROM python:3.12-slim-trixie@sha256:c0f2c86bffc717a7b42cb53ff6022ff5f51f25f355ef496fca4b06b316e78fcd
+ARG FIXTURE_VERSION
+ENV FIXTURE_VERSION=${FIXTURE_VERSION}
+WORKDIR /fixture
+COPY fixture_app.py /fixture/fixture_app.py
+USER 65534:65534
+CMD ["python3", "-B", "/fixture/fixture_app.py", "serve"]
