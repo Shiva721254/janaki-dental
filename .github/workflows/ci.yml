@@ -116,6 +116,36 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  isolated-root-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout test source without persisted credentials
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Run fixed root-owned synthetic fixtures in disposable container
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture_dir="$(mktemp -d "$RUNNER_TEMP/janaki-root-fixtures.XXXXXXXX")"
+          chmod 0755 "$fixture_dir"
+          for file in verify_release_bundle.py protected_handoff.py release_baseline.py release_preflight.py test_release_bundle.py test_release_handoff_integration.py run_root_fixture_ci.py; do
+            install -m 0644 -- "deploy/$file" "$fixture_dir/$file"
+          done
+          # Docker Official Image, linux/amd64 manifest from docker-library/repo-info.
+          image='python:3.12-slim-trixie@sha256:c0f2c86bffc717a7b42cb53ff6022ff5f51f25f355ef496fca4b06b316e78fcd'
+          docker pull --platform linux/amd64 "$image"
+          docker run --rm --pull=never --platform linux/amd64 --user 0:0 \
+            --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            --pids-limit 64 --memory 256m --cpus 1 \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
+            --mount "type=bind,source=$fixture_dir,target=/fixtures,readonly" \
+            --workdir /fixtures "$image" python3 -B run_root_fixture_ci.py
+
   secrets-scan:
     runs-on: ubuntu-latest
     permissions:
