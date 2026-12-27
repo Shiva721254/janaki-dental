@@ -1,0 +1,97 @@
+@using System.Globalization
+@using Janaki.Contracts
+@implements IDisposable
+@inject IJdcV15ReadClient Reader
+
+<main class="v15-workspace">
+    <header class="workspace-header">
+        <p class="workspace-brand">JANAKI DENTAL CLINIC</p>
+        <h1>Clinic API workspace</h1>
+        <p>Synthetic records only. Read-only disposable API; not connected to a clinic.</p>
+        <div class="api-controls">
+            <div>
+                <label for="v15-api-search">Retrieve by exact synthetic patient name</label>
+                <input id="v15-api-search" type="search" @bind="search" @bind:event="oninput" maxlength="200" autocomplete="off" disabled="@loading" />
+            </div>
+            <div>
+                <label for="v15-clinic-date">Clinic date (Kathmandu)</label>
+                <select id="v15-clinic-date" @bind="selectedDay" @bind:after="RefreshAsync" disabled="@loading">
+                    <option value="first">@FirstDay.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</option>
+                    <option value="next">@SecondDay.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</option>
+                </select>
+            </div>
+            <button type="button" id="v15-api-refresh" @onclick="RefreshAsync" disabled="@loading">Retrieve / refresh</button>
+        </div>
+        @if (loading)
+        {
+            <p class="v15-api-status" role="status">Loading synthetic API data.</p>
+        }
+        else if (failed)
+        {
+            <p class="v15-api-error" role="alert">Synthetic API data unavailable. Try again.</p>
+        }
+        else
+        {
+            <p class="v15-api-status" role="status">Loaded synthetic API data.</p>
+        }
+    </header>
+    @if (!loading && !failed)
+    {
+        <JdcV14DailySummary Appointments="appointments" ClinicDate="clinicDate" />
+        <div class="workspace-grid">
+            <JdcV14PatientRegistry Patients="patients" />
+            <JdcV14Appointments Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
+        </div>
+        <JdcV14MobileAgenda Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
+    }
+</main>
+
+@code {
+    private static readonly DateOnly FirstDay = new(2026, 12, 27);
+    private static readonly DateOnly SecondDay = FirstDay.AddDays(1);
+    private readonly CancellationTokenSource lifetime = new();
+    private string selectedDay = "first";
+    private string search = "Synthetic Patient A";
+    private bool loading;
+    private bool failed;
+    private IReadOnlyList<PatientDetailsDto> patients = [];
+    private IReadOnlyList<AppointmentDto> appointments = [];
+    private DateOnly clinicDate => selectedDay == "next" ? SecondDay : FirstDay;
+
+    protected override Task OnInitializedAsync() => RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        if (loading) return;
+        BeginRefresh();
+        try { await ReadSnapshotAsync(); }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidDataException or ArgumentException or OperationCanceledException or NotSupportedException)
+        {
+            failed = true;
+        }
+        finally { loading = false; }
+    }
+
+    private void BeginRefresh()
+    {
+        loading = true;
+        failed = false;
+        patients = [];
+        appointments = [];
+    }
+
+    private async Task ReadSnapshotAsync()
+    {
+        var patientRead = Reader.SearchPatientsAsync(search, lifetime.Token);
+        var appointmentRead = Reader.ListAppointmentsAsync(clinicDate, lifetime.Token);
+        await Task.WhenAll(patientRead, appointmentRead);
+        patients = await patientRead;
+        appointments = await appointmentRead;
+    }
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}
