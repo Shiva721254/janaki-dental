@@ -1,0 +1,50 @@
+[
+  {
+    "file": "clinic-desktop.html",
+    "syntax": true,
+    "uniqueStaticIds": true,
+    "connectDenied": true,
+    "formDenied": true,
+    "functions": 93,
+    "overLimit": [],
+    "commonNetworkStorageCalls": false
+  },
+  {
+    "file": "clinic-mobile.html",
+    "syntax": true,
+    "uniqueStaticIds": true,
+    "connectDenied": true,
+    "formDenied": true,
+    "functions": 63,
+    "overLimit": [],
+    "commonNetworkStorageCalls": false
+  },
+  {
+    "file": "appointment-lab.html",
+    "syntax": true,
+    "uniqueStaticIds": true,
+    "connectDenied": true,
+    "formDenied": true,
+    "functions": 64,
+    "overLimit": [],
+    "commonNetworkStorageCalls": false
+  },
+  {
+    "file": "verify-browser.cjs",
+    "syntax": true,
+    "functions": 19,
+    "overLimit": []
+  },
+  {
+    "file": "verify-source.cjs",
+    "syntax": true,
+    "functions": 15,
+    "overLimit": []
+  },
+  {
+    "file": "appointment-lab-tests.cjs",
+    "syntax": true,
+    "functions": 22,
+    "overLimit": []
+  }
+]
