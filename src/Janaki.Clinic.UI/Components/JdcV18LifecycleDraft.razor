@@ -49,10 +49,12 @@
     private string target = AppointmentStatus.Cancelled;
     private string scenario = "before";
     private JdcV18LifecycleOutcome? review;
+    private readonly JdcV19ReviewSnapshot reviewSnapshot = new();
     private AppointmentDto[] Eligible => JdcV18LifecyclePreview.Eligible(ClinicDate, Patients, Appointments);
 
     protected override void OnParametersSet()
     {
+        if (!reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments)) return;
         selectedIndex = -1;
         ClearReview();
     }

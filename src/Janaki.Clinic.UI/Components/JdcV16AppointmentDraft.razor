@@ -43,8 +43,12 @@
     private int chair = 1;
     private int minute = 600;
     private JdcV16SlotReview? review;
+    private readonly JdcV19ReviewSnapshot reviewSnapshot = new();
 
-    protected override void OnParametersSet() => ClearReview();
+    protected override void OnParametersSet()
+    {
+        if (reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments)) ClearReview();
+    }
     private void ClearReview() => review = null;
     private void Review() => review = JdcV16SlotPreview.Review(ClinicDate, chair, minute, Patients, Appointments);
 

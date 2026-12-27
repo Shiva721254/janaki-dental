@@ -53,10 +53,12 @@
     private int chair = 1;
     private int minute = 600;
     private JdcV17RescheduleOutcome? review;
+    private readonly JdcV19ReviewSnapshot reviewSnapshot = new();
     private AppointmentDto[] Eligible => JdcV17ReschedulePreview.Eligible(ClinicDate, Patients, Appointments);
 
     protected override void OnParametersSet()
     {
+        if (!reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments)) return;
         selectedIndex = -1;
         ClearReview();
     }

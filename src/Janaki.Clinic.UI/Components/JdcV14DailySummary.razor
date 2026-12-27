@@ -2,7 +2,7 @@
 
 @{
     var rows = JdcV14ClinicDay.Rows(Appointments, ClinicDate);
-    var scheduledRows = rows.Where(row => row.Status == AppointmentStatus.Scheduled).ToArray();
+    var scheduledRows = ScheduledRows(rows);
 }
 
 <section class="daily-summary" aria-label="Daily appointment totals">
@@ -20,10 +20,24 @@
     </div>
     <section class="scheduled-worklist" aria-label="Scheduled slots in loaded snapshot">
         <h3>Scheduled slots in loaded snapshot</h3>
+        @if (rows.Length > 0)
+        {
+            <div class="scheduled-worklist-filters">
+                <label for="jdc-v19-worklist-chair">Worklist chair</label>
+                <select id="jdc-v19-worklist-chair" @bind="selectedChair">
+                    <option value="">All chairs</option>
+                    @foreach (var chair in ChairNumbers(rows))
+                    {
+                        <option value="@chair">@chair</option>
+                    }
+                </select>
+                <button type="button" class="scheduled-worklist-reset" @onclick="ClearChairFilter">Show all scheduled slots</button>
+            </div>
+        }
         <p class="scheduled-worklist-count" role="status">@scheduledRows.Length scheduled slot(s)</p>
         @if (scheduledRows.Length == 0)
         {
-            <p class="scheduled-worklist-empty">No scheduled slots for this clinic date.</p>
+            <p class="scheduled-worklist-empty">@(selectedChair.HasValue ? "No scheduled slots for this chair on the selected clinic date." : "No scheduled slots for this clinic date.")</p>
         }
         else
         {
@@ -71,6 +85,26 @@
 @code {
     [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
     [Parameter] public DateOnly ClinicDate { get; set; }
+
+    private DateOnly? filterDate;
+    private IReadOnlyList<AppointmentDto>? filterSnapshot;
+    private int? selectedChair;
+
+    protected override void OnParametersSet()
+    {
+        if (filterDate == ClinicDate && ReferenceEquals(filterSnapshot, Appointments)) return;
+        ClearChairFilter();
+        filterDate = ClinicDate;
+        filterSnapshot = Appointments;
+    }
+
+    private void ClearChairFilter() => selectedChair = null;
+
+    private static IEnumerable<int> ChairNumbers(AppointmentDto[] rows) => rows.Select(row => row.ChairNumber).Distinct().Order();
+
+    private AppointmentDto[] ScheduledRows(AppointmentDto[] rows) => rows
+        .Where(row => row.Status == AppointmentStatus.Scheduled && (!selectedChair.HasValue || row.ChairNumber == selectedChair))
+        .ToArray();
 
     private static int Count(AppointmentDto[] rows, string status) => rows
         .Count(row => string.Equals(row.Status, status, StringComparison.Ordinal));

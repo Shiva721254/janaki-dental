@@ -57,7 +57,7 @@
                                 aria-label="@ReviewLabel(appointment)" @onclick="() => ToggleSelection(appointment.AppointmentId)">Review slot</button>
                         @if (selectedAppointmentId == appointment.AppointmentId)
                         {
-                            <section class="agenda-selected-detail" aria-label="Selected appointment" role="status">
+                            <section class="agenda-selected-detail" aria-label="Selected appointment" role="status" tabindex="-1" @ref="selectedDetail">
                                 <h3>Selected appointment</h3>
                                 <p>@JdcV14ClinicDay.PatientLabel(appointment.PatientId, Patients)</p>
                                 <p>@TimeLabel(appointment.StartUtc) - @TimeLabel(appointment.EndUtc) · Chair @appointment.ChairNumber</p>
@@ -66,8 +66,8 @@
                                 <p class="agenda-review-position">Slot @(selectedIndex + 1) of @visibleAppointments.Length</p>
                             </section>
                             <div class="agenda-review-navigation" aria-label="Visible slot navigation">
-                                <button type="button" class="agenda-review-previous" disabled="@(selectedIndex <= 0)" @onclick="() => MoveSelection(-1)">Previous slot</button>
-                                <button type="button" class="agenda-review-next" disabled="@(selectedIndex >= visibleAppointments.Length - 1)" @onclick="() => MoveSelection(1)">Next slot</button>
+                                <button type="button" class="agenda-review-previous" @ref="previousButton" disabled="@(selectedIndex <= 0)" @onclick="() => MoveSelection(-1)">Previous slot</button>
+                                <button type="button" class="agenda-review-next" @ref="nextButton" disabled="@(selectedIndex >= visibleAppointments.Length - 1)" @onclick="() => MoveSelection(1)">Next slot</button>
                             </div>
                         }
                     </li>
@@ -86,12 +86,26 @@
     private int? selectedChair;
     private string selectedStatus = string.Empty;
     private Guid? selectedAppointmentId;
+    private IReadOnlyList<AppointmentDto>? snapshotAppointments;
+    private IReadOnlyList<PatientDetailsDto>? snapshotPatients;
+    private ElementReference previousButton;
+    private ElementReference nextButton;
+    private ElementReference selectedDetail;
+    private NavigationFocus pendingFocus;
+
+    private enum NavigationFocus
+    {
+        None,
+        Previous,
+        Next,
+        Detail
+    }
 
     private AppointmentDto[] DayAppointments => JdcV14ClinicDay.Rows(Appointments, ClinicDate);
 
     protected override void OnParametersSet()
     {
-        ClearSelection();
+        ResetSelectionForNewSnapshot();
         if (filterDate != ClinicDate)
         {
             ResetFilters();
@@ -99,6 +113,27 @@
         }
         else if (selectedChair.HasValue && !DayAppointments.Any(row => row.ChairNumber == selectedChair))
             selectedChair = null;
+    }
+
+    private void ResetSelectionForNewSnapshot()
+    {
+        if (!ReferenceEquals(snapshotAppointments, Appointments) || !ReferenceEquals(snapshotPatients, Patients))
+            ClearSelection();
+        snapshotAppointments = Appointments;
+        snapshotPatients = Patients;
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        var target = pendingFocus;
+        pendingFocus = NavigationFocus.None;
+        return target switch
+        {
+            NavigationFocus.Previous => previousButton.FocusAsync().AsTask(),
+            NavigationFocus.Next => nextButton.FocusAsync().AsTask(),
+            NavigationFocus.Detail => selectedDetail.FocusAsync().AsTask(),
+            _ => Task.CompletedTask
+        };
     }
 
     private static IEnumerable<int> ChairNumbers(AppointmentDto[] rows) => rows.Select(row => row.ChairNumber).Distinct().Order();
@@ -115,9 +150,17 @@
         ClearSelection();
     }
 
-    private void ClearSelection() => selectedAppointmentId = null;
+    private void ClearSelection()
+    {
+        selectedAppointmentId = null;
+        pendingFocus = NavigationFocus.None;
+    }
 
-    private void ToggleSelection(Guid id) => selectedAppointmentId = selectedAppointmentId == id ? null : id;
+    private void ToggleSelection(Guid id)
+    {
+        pendingFocus = NavigationFocus.None;
+        selectedAppointmentId = selectedAppointmentId == id ? null : id;
+    }
 
     private int SelectionIndex(AppointmentDto[] rows) => Array.FindIndex(rows, row => row.AppointmentId == selectedAppointmentId);
 
@@ -127,9 +170,14 @@
         var index = SelectionIndex(rows);
         if (index < 0 || (offset != -1 && offset != 1)) return;
         var target = index + offset;
-        if (target >= 0 && target < rows.Length)
-            selectedAppointmentId = rows[target].AppointmentId;
+        if (target < 0 || target >= rows.Length) return;
+        selectedAppointmentId = rows[target].AppointmentId;
+        pendingFocus = FocusForMove(offset, target, rows.Length);
     }
+
+    private static NavigationFocus FocusForMove(int offset, int index, int count) =>
+        offset > 0 && index < count - 1 ? NavigationFocus.Next :
+        offset < 0 && index > 0 ? NavigationFocus.Previous : NavigationFocus.Detail;
 
     private string ReviewLabel(AppointmentDto row) => $"Review slot {TimeLabel(row.StartUtc)} - {TimeLabel(row.EndUtc)}, chair {row.ChairNumber}";
 

@@ -96,7 +96,8 @@ else
                 <dt>Request for</dt>
                 <dd>@(Model.OnBehalf == "self" ? "Myself (demo)" : "Another person (demo)")</dd>
             </dl>
-            <p>You can edit the choices below and review them again.</p>
+            <p>These are the last reviewed choices. If you edit the form, review again to refresh this summary.</p>
+            <p><a id="request-review-edit" href="#Treatment">Edit fictional choices</a> · <a id="request-review-clear" asp-page="/Request" asp-page-handler="">Clear review and start another example</a></p>
         </section>
     }
     <form method="post" asp-page="/Request" asp-page-handler="" class="request-form">

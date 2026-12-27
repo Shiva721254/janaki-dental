@@ -54,7 +54,7 @@ public sealed class JdcV18MobileAdminTests
         Call(agenda, "MoveSelection", 1);
         Assert.Equal(-1, Index(agenda, rows));
         Call(agenda, "ToggleSelection", rows[1].AppointmentId);
-        Load(agenda, rows, Day);
+        Load(agenda, rows.ToArray(), Day);
         Assert.Equal(-1, Index(agenda, rows));
     }
 
