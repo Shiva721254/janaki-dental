@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>Janaki Dental — Clinic workspace prototype</title>
+<style>
+:root{--ink:#253e38;--teal:#15574e;--ivory:#fbf7f0;--sage:#e2ebdf;--line:#d6dfd7;--muted:#526961;--white:#fff;--soft:#f4f7f3}*{box-sizing:border-box}
+body{margin:0;background:var(--ivory);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}button,input,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #9a5c35;outline-offset:3px}h1,h2,h3,p{margin:0}h1{font-size:clamp(1.7rem,3vw,2.4rem);line-height:1.13;letter-spacing:-.04em}h2{font-size:1.2rem}h3{font-size:1rem}small,.muted{color:var(--muted)}[hidden]{display:none!important}.skip{position:absolute;top:-5rem;left:1rem;padding:1rem;background:white;z-index:5}.skip:focus{top:1rem}
+.shell{min-height:100vh;display:grid;grid-template-columns:235px minmax(0,1fr)}aside{background:#edf1e8;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2rem;padding:1.9rem 1.05rem}.brand{display:flex;gap:.65rem;align-items:center;padding:0 .4rem}.mark{width:42px;height:42px;border-radius:13px;background:var(--teal);color:white;display:grid;place-items:center;font-family:Georgia,serif;font-size:23px;font-weight:bold}.brand strong{font-family:Georgia,serif;font-size:22px;letter-spacing:-.04em}.brand small{display:block;font-size:.73rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase}.nav{display:grid;gap:.35rem}.nav button{display:flex;align-items:center;gap:.65rem;min-height:44px;background:transparent;border:0;text-align:left;border-radius:10px;padding:.7rem;color:var(--ink);font-weight:550}.nav button[aria-current="page"]{background:var(--teal);color:white}.nav button:hover:not([aria-current]){background:#dce7dc}.nav-symbol{width:1.3rem;text-align:center;font-size:1.1rem}.sidebar-note{margin-top:auto;border-top:1px solid var(--line);padding:.8rem .35rem 0;font-size:.8rem}.workspace{min-width:0}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;border-bottom:1px solid var(--line);padding:1rem clamp(1rem,3vw,2.6rem)}.mode-label{display:flex;align-items:center;gap:.55rem;font-weight:650;color:var(--teal)}.mode-label::before{content:"";width:.55rem;height:.55rem;border-radius:50%;background:#c17948;flex:none}.role-area{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}.role-area label{font-size:.8rem;font-weight:600}.role-area select{max-width:100%}.body{max-width:1450px;margin:auto;padding:2rem clamp(1rem,3vw,2.6rem)}.notice{font-size:.85rem;display:flex;gap:.65rem;align-items:baseline;color:#654329;background:#f7ebe1;border:1px solid #ecd6c7;border-radius:10px;padding:.65rem .95rem;margin-bottom:1.7rem}.notice strong{white-space:nowrap}.page-head{display:flex;justify-content:space-between;gap:1rem;align-items:end;margin-bottom:1.45rem}.page-head p{margin-top:.45rem;color:var(--muted)}.eyebrow{font-size:.74rem;text-transform:uppercase;font-weight:700;letter-spacing:.1em;color:var(--teal);margin-bottom:.55rem}
+.btn{border:1px solid #aebfb4;background:white;border-radius:9px;padding:.65rem .9rem;min-height:42px;color:var(--ink);font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:.35rem;text-align:center}.btn:hover{border-color:var(--teal)}.btn.primary{background:var(--teal);border-color:var(--teal);color:white}.btn.subtle{background:transparent}.btn.small{font-size:.84rem;padding:.45rem .65rem;min-height:36px}.date-control{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}.date-control input,.field input,.field select,.role-area select{border:1px solid #aebfb4;border-radius:8px;padding:.65rem;min-height:42px;color:var(--ink);background:white;min-width:0}.date-control input{max-width:100%}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.9rem;margin-bottom:1.15rem}.stat{background:white;border:1px solid var(--line);border-radius:14px;padding:1.1rem 1rem;box-shadow:0 12px 35px #243e3810}.stat .num{font-size:2rem;line-height:1.1;font-weight:650;letter-spacing:-.06em;margin:.55rem 0}.stat small{font-weight:550}.stat:first-child{background:var(--teal);color:white;border-color:var(--teal)}.stat:first-child small{color:#d8e8de}.stat:last-child{background:#f9eee8}
+.main-grid{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(220px,.95fr);gap:1rem;align-items:start}.panel{background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 35px #243e3810;overflow:hidden}.panel-head{padding:1.15rem;display:flex;justify-content:space-between;gap:.7rem;align-items:center;border-bottom:1px solid var(--line)}.panel-head p{font-size:.84rem;color:var(--muted);margin-top:.25rem}.panel-content{padding:1.15rem}.action-list{display:grid;gap:.65rem}.action{padding:1rem;border-radius:11px;border:1px solid var(--line);background:var(--soft);text-align:left;color:var(--ink);display:flex;justify-content:space-between;gap:.6rem;align-items:center;min-height:62px}.action strong,.action small{display:block}.action:hover{border-color:var(--teal)}.stacked{display:grid;gap:1rem}.clinic-note{padding:1.1rem;background:#e8eee3;border:1px solid var(--line);border-radius:13px}.clinic-note p{font-size:.86rem;margin-top:.4rem}
+.appt-row{display:grid;grid-template-columns:85px minmax(0,1fr) auto;align-items:center;gap:.8rem;padding:.9rem 1.1rem;border-bottom:1px solid #e4e9e3}.appt-row:last-child{border-bottom:0}.appt-time{font-size:1.08rem;font-weight:680;letter-spacing:-.03em}.appt-time small,.appt-meta small{display:block;font-size:.77rem;font-weight:500;letter-spacing:0;margin-top:.15rem}.appt-meta strong{display:block;overflow-wrap:anywhere}.appt-actions{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap;justify-content:flex-end}.status{background:#dfe9db;color:#265744;padding:.23rem .55rem;border-radius:100px;font-size:.75rem;font-weight:650;white-space:nowrap}.status.completed{background:#e8edf2;color:#435567}.status.cancelled{background:#f6e1d8;color:#8a4d39}.status.no_show{background:#eee8e0;color:#6b5b40}.empty{padding:1.2rem;color:var(--muted);font-size:.9rem}
+.toolbar{display:flex;gap:.65rem;align-items:end;flex-wrap:wrap}.field{display:grid;gap:.35rem;flex:1;min-width:min(160px,100%)}.field label{font-size:.83rem;font-weight:650}.field input,.field select{width:100%}.section-gap{margin-top:1rem}.result-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.7rem;align-items:center;border-top:1px solid var(--line);padding:.85rem 0}.result-row strong{display:block;overflow-wrap:anywhere}.catalogue{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}.treatment{border:1px solid var(--line);border-radius:11px;padding:1rem;background:var(--soft)}.treatment p{margin-top:.45rem;color:var(--muted);font-size:.88rem}.treatment .price{font-size:1.2rem;font-weight:650;margin-top:.6rem;color:var(--teal)}.live{min-height:1.4rem;font-size:.88rem;margin-top:.75rem;color:var(--teal)}.live.error{color:#942e25}.form-stack{display:grid;gap:.8rem}.form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}
+dialog{border:1px solid var(--line);border-radius:16px;background:white;color:var(--ink);width:min(510px,calc(100% - 1.4rem));max-height:calc(100vh - 2rem);padding:1.2rem;box-shadow:0 20px 70px #152b2750}dialog::backdrop{background:#192d2960}dialog .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:.45rem;margin-bottom:1rem}dialog .dialog-head h2{flex:1}dialog .detail-list{display:grid;gap:.5rem}dialog .detail-list div{display:flex;justify-content:space-between;gap:.8rem;border-bottom:1px solid var(--line);padding:.55rem 0}dialog .detail-list dt{color:var(--muted)}dialog .detail-list dd{margin:0;font-weight:650;text-align:right;overflow-wrap:anywhere}.session-end{max-width:640px;margin:auto;padding:1.6rem}.session-end p{margin:.65rem 0 1rem}.footer{margin-top:1.5rem;font-size:.78rem;color:var(--muted)}
+@media(max-width:980px){.shell{grid-template-columns:185px minmax(0,1fr)}aside{padding:1.4rem .8rem}.brand strong{font-size:19px}.main-grid{grid-template-columns:1fr}.stacked{grid-template-columns:1fr 1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:768px){.shell{display:block}aside{padding:.8rem 1rem;gap:.75rem;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:0}.brand .mark{width:36px;height:36px}.nav{grid-template-columns:repeat(4,minmax(0,1fr));gap:.25rem}.nav button{justify-content:center;text-align:center;font-size:.85rem;padding:.6rem .25rem}.nav-symbol{display:none}.sidebar-note{display:none}.topbar{flex-wrap:wrap;padding:.8rem 1rem}.body{padding:1.3rem 1rem}.page-head{align-items:flex-start;flex-direction:column}.notice{flex-wrap:wrap;margin-bottom:1.2rem;gap:.2rem}.notice strong{white-space:normal}}
+@media(max-width:420px){.body{padding:.9rem .65rem}.nav button{font-size:.7rem}.role-area{width:100%}.role-area select{flex:1}.stats{gap:.5rem}.stat{padding:.8rem}.stat .num{font-size:1.65rem}.stacked,.catalogue,.form-row{grid-template-columns:1fr}.appt-row{grid-template-columns:62px minmax(0,1fr);padding:.8rem .75rem;gap:.55rem}.appt-actions{grid-column:2;justify-content:flex-start}.panel-head{padding:.85rem;flex-wrap:wrap}.panel-content{padding:.85rem}.result-row{grid-template-columns:minmax(0,1fr) auto}.result-row .status{grid-column:1}.result-row button{grid-column:2;grid-row:1/3}.date-control{width:100%}.date-control input{flex:1;width:90px}.date-control .btn{padding:.45rem .6rem}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<div class="shell">
+<aside>
+<div class="brand"><div class="mark" aria-hidden="true">J</div><div><strong>Janaki Dental</strong><small>Clinic workspace</small></div></div>
+<nav class="nav" aria-label="Clinic navigation">
+<button data-view="overview" aria-current="page"><span class="nav-symbol" aria-hidden="true">▦</span>Overview</button>
+<button data-view="patients"><span class="nav-symbol" aria-hidden="true">◎</span>Patients</button>
+<button data-view="catalogue"><span class="nav-symbol" aria-hidden="true">◇</span>Treatments</button>
+<button data-view="appointments"><span class="nav-symbol" aria-hidden="true">▤</span>Appointments</button>
+</nav><div class="sidebar-note"><strong>Offline demonstration</strong><p>All records disappear on refresh or demo exit.</p></div>
+</aside>
+<div class="workspace">
+<header class="topbar"><div class="mode-label">Synthetic UI prototype</div><div class="role-area" id="roleArea"><label for="role">Demo role</label><select id="role"><option value="receptionist">Receptionist</option><option value="dentist">Dentist (scoped)</option></select><button class="btn small subtle" id="signOut">Exit demo</button></div></header>
+<main id="main" class="body" tabindex="-1">
+<div class="notice"><strong>Not a live clinic.</strong><span>Fictional records only. No API connection, data storage, real booking, billing or access-control claim.</span></div>
+<div id="active">
+<section id="overview" aria-labelledby="overview-title">
+<div class="page-head"><div><p class="eyebrow">Daily workspace · Nepal time (NPT)</p><h1 id="overview-title">Clinic overview</h1><p id="prettyDate"></p></div><div class="date-control"><button class="btn" data-shift="-1" aria-label="Previous day">←</button><input id="day" type="date" aria-label="Clinic appointment date" value="2026-12-27"><button class="btn" data-shift="1" aria-label="Next day">→</button><button class="btn subtle" data-demo-day>Demo day</button></div></div>
+<div class="stats" aria-label="Appointments visible in this demo role">
+<article class="stat"><small>Scheduled</small><div class="num" id="count-scheduled">0</div><small>Awaiting visit</small></article>
+<article class="stat"><small>Completed</small><div class="num" id="count-completed">0</div><small>Finished visits</small></article>
+<article class="stat"><small>Cancelled</small><div class="num" id="count-cancelled">0</div><small>Released slots</small></article>
+<article class="stat"><small>No-show</small><div class="num" id="count-no_show">0</div><small>Missed visits</small></article>
+</div>
+<div class="main-grid"><article class="panel"><div class="panel-head"><div><h2>Appointment agenda</h2><p>Role-scoped demo appointments, ordered by start time</p></div><button class="btn small" data-jump="appointments">View day</button></div><div id="overviewAgenda"></div></article>
+<div class="stacked"><article class="panel"><div class="panel-head"><h2>Quick actions</h2></div><div class="panel-content action-list"><button class="action" data-jump="patients"><span><strong>Find a patient</strong><small>Search by demo name or exact phone</small></span><span aria-hidden="true">→</span></button><button class="action reception-only" data-register><span><strong>Register a patient</strong><small>Fictional registration only</small></span><span aria-hidden="true">→</span></button><button class="action reception-only" data-book><span><strong>New appointment</strong><small>Simulate a booking</small></span><span aria-hidden="true">→</span></button></div></article><article class="clinic-note"><h3>Workspace scope</h3><p id="scopeNote">Receptionist demo: scheduling and registration actions are simulated locally.</p></article></div></div>
+</section>
+<section id="patients" hidden aria-labelledby="patients-title"><div class="page-head"><div><p class="eyebrow">Patient registry</p><h1 id="patients-title">Find a patient</h1><p>Only search explicitly. No default patient directory.</p></div><button class="btn primary reception-only" data-register>＋ Register patient</button></div><article class="panel"><div class="panel-content"><form id="searchForm" class="toolbar"><div class="field"><label for="query">Demo name, clinic number or exact demo phone</label><input id="query" placeholder="Try Demo Patient A" autocomplete="off"></div><button class="btn primary" type="submit">Search</button><button class="btn" type="button" id="clearSearch">Clear</button></form><p id="searchMessage" class="live" role="status">Search to see matching, role-scoped fictional records.</p><div id="results"></div></div></article></section>
+<section id="catalogue" hidden aria-labelledby="catalogue-title"><div class="page-head"><div><p class="eyebrow">Treatment catalogue</p><h1 id="catalogue-title">Treatments</h1><p>Fictional examples · not approved clinic prices or a billing function.</p></div></div><article class="panel"><div class="panel-content"><div class="field"><label for="treatmentFilter">Filter synthetic treatments</label><input type="search" id="treatmentFilter" placeholder="Search catalogue"></div><div id="treatmentList" class="catalogue section-gap"></div><p class="live" id="catalogueMessage" role="status"></p></div></article></section>
+<section id="appointments" hidden aria-labelledby="appointments-title"><div class="page-head"><div><p class="eyebrow">Scheduling · Nepal time (NPT)</p><h1 id="appointments-title">Appointment day</h1><p id="appointmentsDate"></p></div><button class="btn primary reception-only" data-book>＋ Simulate booking</button></div><article class="panel"><div class="panel-head"><div class="date-control"><button class="btn" data-shift="-1" aria-label="Previous appointment day">←</button><input id="appointmentDay" type="date" aria-label="Selected appointment day" value="2026-12-27"><button class="btn" data-shift="1" aria-label="Next appointment day">→</button><button class="btn subtle" data-demo-day>Demo day</button></div></div><div id="dayAgenda"></div></article></section>
+</div>
+<section id="signedOut" class="panel session-end" hidden><h1>Demo ended</h1><p>All in-memory views and changes have been cleared. Starting again creates a fresh fictional dataset.</p><button class="btn primary" id="restart">Start fresh demo</button></section>
+<p class="footer">Standalone evaluation interface · P03 acceptance boundaries unchanged · 27 December 2026 fixed demonstration date.</p><p id="globalMessage" class="live" role="status"></p>
+</main></div></div>
+<dialog id="modal" aria-labelledby="dialogTitle"><div class="dialog-head"><h2 id="dialogTitle"></h2><button id="dialogClose" class="btn small" aria-label="Close dialog">Close</button></div><div id="dialogBody"></div></dialog>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const all=s=>Array.from(document.querySelectorAll(s));
+const demoDate="2026-12-27";
+const labels={scheduled:"Scheduled",completed:"Completed",cancelled:"Cancelled",no_show:"No-show"};
+const treatments=[["T01","Consultation",30,500],["T02","Cleaning",45,1500],["T03","Filling",45,2000],["T04","Follow-up",20,300]];
+const esc=value=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function seedPatients(){
+  return ["A","B","C","D"].map((letter,i)=>({id:"JD-"+(1001+i),name:"Demo Patient "+letter,phone:"DEMO-"+(1001+i),active:i!==3,assigned:i%2===0}));
+}
+function seedAppointments(){
+  return [
+    {id:"AP-01",date:demoDate,time:"09:00",patient:"JD-1001",treatment:"T01",chair:1,dentist:"Demo Dentist A",status:"completed"},
+    {id:"AP-02",date:demoDate,time:"10:00",patient:"JD-1002",treatment:"T02",chair:2,dentist:"Demo Dentist B",status:"scheduled"},
+    {id:"AP-03",date:demoDate,time:"11:30",patient:"JD-1003",treatment:"T03",chair:1,dentist:"Demo Dentist A",status:"scheduled"},
+    {id:"AP-04",date:demoDate,time:"14:00",patient:"JD-1004",treatment:"T04",chair:2,dentist:"Demo Dentist B",status:"cancelled"}
+  ];
+}
+let patients=seedPatients(),appointments=seedAppointments(),role="receptionist",date=demoDate,active=true;
+const receptionist=()=>active&&role==="receptionist";
+const person=id=>patients.find(p=>p.id===id);
+const treatment=id=>treatments.find(t=>t[0]===id);
+const patientAllowed=p=>active&&p&&(receptionist()||p.assigned);
+const appointmentAllowed=a=>active&&a&&(receptionist()||a.dentist==="Demo Dentist A");
+const dayRows=()=>appointments.filter(a=>appointmentAllowed(a)&&a.date===date).sort((a,b)=>a.time.localeCompare(b.time));
+const prettyDay=()=>new Intl.DateTimeFormat("en-GB",{dateStyle:"full",timeZone:"Asia/Kathmandu"}).format(new Date(date+"T12:00:00Z"));
+const dateValue=iso=>new Date(iso+"T12:00:00Z");
+function statusMessage(message){$("globalMessage").textContent=message;}
+function setDay(value){
+  if(!active||!value||!Number.isFinite(dateValue(value).getTime()))return;
+  date=value;
+  $("day").value=$("appointmentDay").value=date;
+  renderAgenda();
+}
+function shiftDay(amount){
+  const next=dateValue(date);
+  next.setUTCDate(next.getUTCDate()+Number(amount));
+  setDay(next.toISOString().slice(0,10));
+}
+function setView(view){
+  if(!active||!["overview","patients","catalogue","appointments"].includes(view))return;
+  all("#active > section").forEach(s=>s.hidden=s.id!==view);
+  all("[data-view]").forEach(b=>b.dataset.view===view?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"));
+  if(view==="patients")clearSearch();
+  $("main").focus();
+}
+function clearSearch(){
+  $("query").value="";
+  $("results").replaceChildren();
+  $("searchMessage").textContent="Search to see matching, role-scoped fictional records.";
+}
+function appointmentMarkup(a){
+  const p=person(a.patient),t=treatment(a.treatment);
+  return '<div class="appt-row"><div class="appt-time">'+esc(a.time)+'<small>Chair '+a.chair+'</small></div>'+
+    '<div class="appt-meta"><strong>'+esc(patientAllowed(p)?p.name:"Patient unavailable")+'</strong><small>'+esc(t?t[1]:"Unavailable treatment")+' · '+esc(a.dentist)+'</small></div>'+
+    '<div class="appt-actions"><span class="status '+a.status+'">'+labels[a.status]+'</span><button class="btn small" data-appointment="'+esc(a.id)+'" aria-label="Open '+esc(a.time)+' appointment">Open</button></div></div>';
+}
+function renderAgenda(){
+  const rows=dayRows(),markup=rows.map(appointmentMarkup).join("")||'<p class="empty">No visible demo appointments on this date.</p>';
+  $("overviewAgenda").innerHTML=$("dayAgenda").innerHTML=markup;
+  $("prettyDate").textContent=$("appointmentsDate").textContent=prettyDay()+" · visible demo records only";
+  Object.keys(labels).forEach(s=>$("count-"+s).textContent=rows.filter(a=>a.status===s).length);
+}
+function setRole(){
+  role=$("role").value;
+  clearSearch();
+  if($("modal").open)$("modal").close();
+  all(".reception-only").forEach(el=>el.hidden=!receptionist());
+  $("scopeNote").textContent=receptionist()?"Receptionist demo: scheduling and registration actions are simulated locally.":"Dentist demo: only assigned synthetic patients and appointments; no write actions.";
+  renderAgenda();
+  statusMessage("Demo role changed. The displayed scope was refreshed.");
+}
+function patientMarkup(p){
+  return '<div class="result-row"><div><strong>'+esc(p.name)+'</strong><small>'+esc(p.id)+'</small></div><span class="status">'+(p.active?"Active":"Inactive")+'</span><button class="btn small" data-patient="'+esc(p.id)+'" aria-label="Open '+esc(p.name)+'">Open</button></div>';
+}
+function matchingPatients(term){
+  return patients.filter(p=>patientAllowed(p)&&(p.name.toLowerCase().includes(term)||p.id.toLowerCase()===term||p.phone.toLowerCase()===term));
+}
+function searchPatients(event){
+  event.preventDefault();
+  const term=$("query").value.trim().toLowerCase();
+  const rows=term?matchingPatients(term).slice(0,50):[];
+  $("results").innerHTML=rows.map(patientMarkup).join("");
+  $("searchMessage").textContent=term?(rows.length?rows.length+" matching demo record(s).":"No matching accessible demo records."):"Enter a demo search term.";
+}
+function renderCatalogue(){
+  const term=$("treatmentFilter").value.trim().toLowerCase();
+  const rows=treatments.filter(t=>t[1].toLowerCase().includes(term)||t[0].toLowerCase().includes(term));
+  $("treatmentList").innerHTML=rows.map(t=>'<article class="treatment"><small>'+t[0]+' · Active</small><h3>'+esc(t[1])+'</h3><p>'+t[2]+' minutes</p><div class="price">NPR '+t[3].toLocaleString("en-US")+'</div><small>Fictional fee</small></article>').join("");
+  $("catalogueMessage").textContent=rows.length?rows.length+" matching synthetic treatments. Read only.":"No matching synthetic treatments.";
+}
+function openDialog(title,markup){
+  $("dialogTitle").textContent=title;
+  $("dialogBody").innerHTML=markup;
+  if(!$("modal").open)$("modal").showModal();
+}
+function details(rows){
+  return '<dl class="detail-list">'+rows.map(([key,value])=>'<div><dt>'+esc(key)+'</dt><dd>'+esc(value)+'</dd></div>').join("")+'</dl>';
+}
+function openPatient(id){
+  const p=person(id);
+  if(!patientAllowed(p)){statusMessage("Record unavailable in this demo role.");return;}
+  openDialog("Synthetic patient",details([["Name",p.name],["Clinic number",p.id],["Status",p.active?"Active":"Inactive"]])+'<p class="muted">No clinical notes or real patient record. Read-only detail.</p>');
+}
+function registrationForm(){
+  return '<form id="registerForm" class="form-stack"><p class="muted">Use only a name beginning with “Demo Patient” and an invented DEMO- number.</p>'+
+    '<div class="field"><label for="newName">Synthetic name</label><input id="newName" required maxlength="45" pattern="Demo Patient .+" placeholder="Demo Patient E"></div>'+
+    '<div class="field"><label for="newPhone">Synthetic phone code</label><input id="newPhone" required maxlength="15" pattern="DEMO-[0-9]{4,8}" placeholder="DEMO-1005"></div>'+
+    '<button class="btn primary" type="submit">Register synthetic patient</button><p class="live error" id="formMessage" role="status"></p></form>';
+}
+function openRegister(){
+  if(!receptionist()){statusMessage("This demo role cannot register.");return;}
+  openDialog("Register synthetic patient",registrationForm());
+}
+function registerPatient(event){
+  event.preventDefault();
+  if(!receptionist())return;
+  const name=$("newName").value.trim(),phone=$("newPhone").value.trim();
+  if(!/^Demo Patient [A-Za-z0-9 -]+$/.test(name)||!/^DEMO-[0-9]{4,8}$/.test(phone)){formError("Use synthetic fixture values only.");return;}
+  if(patients.some(p=>p.phone===phone||p.name.toLowerCase()===name.toLowerCase())){formError("Possible duplicate. Review the existing synthetic record; no duplicate is created.");return;}
+  patients.push({id:"JD-"+(1001+patients.length),name,phone,active:true,assigned:false});
+  $("modal").close();
+  setView("patients");
+  statusMessage("Synthetic registration created in memory.");
+}
+function field(id,label,markup){
+  return '<div class="field"><label for="'+id+'">'+label+'</label>'+markup+'</div>';
+}
+function selectField(id,label,options){
+  return field(id,label,'<select id="'+id+'" required>'+options+'</select>');
+}
+function option(value,label){return '<option value="'+esc(value)+'">'+esc(label)+'</option>';}
+function bookingForm(){
+  const patientOptions=patients.filter(p=>p.active).map(p=>option(p.id,p.name+" · "+p.id)).join("");
+  const dentistOptions=["Demo Dentist A","Demo Dentist B"].map(d=>option(d,d)).join("");
+  const treatmentOptions=treatments.map(t=>option(t[0],t[1]+" · "+t[2]+" min")).join("");
+  return '<form id="bookingForm" class="form-stack"><p class="muted">For '+esc(prettyDay())+'. No live booking is submitted.</p>'+
+    selectField("bookPatient","Synthetic patient",patientOptions)+selectField("bookDentist","Synthetic dentist",dentistOptions)+
+    selectField("bookTreatment","Synthetic treatment",treatmentOptions)+'<div class="form-row">'+
+    field("bookTime","Start (NPT)",'<input id="bookTime" type="time" required value="09:00">')+
+    field("bookChair","Chair",'<input id="bookChair" type="number" min="1" max="9" value="1" required>')+'</div>'+
+    '<button class="btn primary" type="submit">Confirm simulated booking</button><p id="formMessage" role="status" class="live error"></p></form>';
+}
+function openBooking(){
+  if(!receptionist()){statusMessage("This demo role cannot book.");return;}
+  openDialog("Simulate new appointment",bookingForm());
+}
+function getBooking(){
+  return {id:"AP-"+(appointments.length+1),date,time:$("bookTime").value,chair:Number($("bookChair").value),patient:$("bookPatient").value,dentist:$("bookDentist").value,treatment:$("bookTreatment").value,status:"scheduled"};
+}
+function minutes(time){
+  const [h,m]=time.split(":").map(Number);
+  return h*60+m;
+}
+function overlap(a,b){
+  const start=minutes(a.time),other=minutes(b.time);
+  return start<other+treatment(b.treatment)[2]&&other<start+treatment(a.treatment)[2];
+}
+function conflict(a){
+  return appointments.some(b=>b.date===a.date&&b.status!=="cancelled"&&b.status!=="no_show"&&(b.chair===a.chair||b.dentist===a.dentist||b.patient===a.patient)&&overlap(a,b));
+}
+function formError(message){$("formMessage").textContent=message;}
+function book(event){
+  event.preventDefault();
+  if(!receptionist())return;
+  const a=getBooking();
+  if(minutes(a.time)+treatment(a.treatment)[2]>1440){formError("Choose a slot that ends on the selected day.");return;}
+  if(conflict(a)){formError("Simulated overlap. Choose another available time or chair.");return;}
+  appointments.push(a);
+  $("modal").close();
+  renderAgenda();
+  statusMessage("Synthetic appointment added locally. No appointment was submitted.");
+}
+function appointmentDetail(a){
+  const p=person(a.patient),t=treatment(a.treatment);
+  return details([["Patient",patientAllowed(p)?p.name:"Patient unavailable"],["Treatment",t?t[1]:"Unavailable"],["Date",a.date],["Start (NPT)",a.time],["Chair",a.chair],["Dentist",a.dentist],["Status",labels[a.status]]]);
+}
+function statusForm(a){
+  return '<form class="form-stack section-gap" id="statusForm" data-id="'+esc(a.id)+'">'+
+    selectField("newStatus","Simulate terminal status",["completed","cancelled","no_show"].map(s=>option(s,labels[s])).join(""))+
+    '<p class="muted">Review the change before confirming. This demo does not validate server transitions.</p>'+
+    '<button type="submit" class="btn primary">Confirm simulated status change</button></form>';
+}
+function openAppointment(id){
+  const a=appointments.find(row=>row.id===id);
+  if(!appointmentAllowed(a)){statusMessage("Appointment unavailable in this demo role.");return;}
+  const controls=receptionist()&&a.status==="scheduled"?statusForm(a):'<p class="muted">Read-only in this demo state.</p>';
+  openDialog("Synthetic appointment details",appointmentDetail(a)+controls);
+}
+function changeStatus(event){
+  event.preventDefault();
+  const a=appointments.find(row=>row.id===event.target.dataset.id);
+  if(!receptionist()||!a||a.status!=="scheduled")return;
+  a.status=$("newStatus").value;
+  $("modal").close();
+  renderAgenda();
+  statusMessage("Synthetic appointment status changed in memory.");
+}
+function endDemo(){
+  active=false;
+  patients=[];appointments=[];
+  $("active").hidden=$("roleArea").hidden=true;
+  $("signedOut").hidden=false;
+  all("[data-view]").forEach(b=>{b.disabled=true;b.removeAttribute("aria-current");});
+  clearSearch();
+  $("overviewAgenda").replaceChildren();
+  $("dayAgenda").replaceChildren();
+  statusMessage("Demo ended; local records cleared.");
+  $("restart").focus();
+}
+function restart(){
+  patients=seedPatients();appointments=seedAppointments();active=true;
+  $("active").hidden=$("roleArea").hidden=false;
+  $("signedOut").hidden=true;
+  all("[data-view]").forEach(b=>b.disabled=false);
+  $("role").value="receptionist";
+  setRole();
+  setDay(demoDate);
+  setView("overview");
+  statusMessage("Fresh fictional data loaded.");
+}
+function dialogAction(d){
+  if("register"in d)openRegister();
+  else if("book"in d)openBooking();
+  else if(d.patient)openPatient(d.patient);
+  else if(d.appointment)openAppointment(d.appointment);
+}
+function handleClick(event){
+  const button=event.target.closest("button");
+  if(!button||!active)return;
+  const d=button.dataset;
+  if(d.view||d.jump)setView(d.view||d.jump);
+  else if(d.shift)shiftDay(d.shift);
+  else if("demoDay"in d)setDay(demoDate);
+  else dialogAction(d);
+}
+function handleSubmit(event){
+  const handlers={registerForm:registerPatient,bookingForm:book,statusForm:changeStatus};
+  if(handlers[event.target.id])handlers[event.target.id](event);
+}
+document.addEventListener("click",handleClick);
+document.addEventListener("submit",handleSubmit);
+$("role").addEventListener("change",setRole);
+$("day").addEventListener("change",e=>setDay(e.target.value));
+$("appointmentDay").addEventListener("change",e=>setDay(e.target.value));
+$("searchForm").addEventListener("submit",searchPatients);
+$("clearSearch").addEventListener("click",clearSearch);
+$("treatmentFilter").addEventListener("input",renderCatalogue);
+$("dialogClose").addEventListener("click",()=>$("modal").close());
+$("modal").addEventListener("close",()=>$("dialogBody").replaceChildren());
+$("signOut").addEventListener("click",endDemo);
+$("restart").addEventListener("click",restart);
+renderAgenda();
+renderCatalogue();
+</script>
+</body>
+</html>
