@@ -17,6 +17,7 @@ public sealed class RequestModel(IPublicRequestService service) : PageModel
     [BindProperty] public string? OnBehalf { get; set; }
     public bool IsAvailable => service.IsAvailable;
     public RequestOutcome? Outcome { get; private set; }
+    public bool IsReview { get; private set; }
 
     public void OnGet() => RequestId = Guid.NewGuid();
 
@@ -26,6 +27,16 @@ public sealed class RequestModel(IPublicRequestService service) : PageModel
             ? await service.SubmitAsync(RequestId, Treatment, PreferredDate, Contact, OnBehalf, cancellationToken)
             : RequestOutcome.Invalid;
         RemoveUntrustedValues();
+        return Page();
+    }
+
+    public IActionResult OnPostReview()
+    {
+        var bindingValid = ModelState.IsValid;
+        RemoveUntrustedValues();
+        IsReview = bindingValid && RequestId != Guid.Empty && Treatment is not null
+            && PreferredDate is not null && Contact is not null && OnBehalf is not null;
+        if (!IsReview) Outcome = RequestOutcome.Invalid;
         return Page();
     }
 

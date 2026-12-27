@@ -2,6 +2,7 @@
 
 @{
     var rows = JdcV14ClinicDay.Rows(Appointments, ClinicDate);
+    var scheduledRows = rows.Where(row => row.Status == AppointmentStatus.Scheduled).ToArray();
 }
 
 <section class="daily-summary" aria-label="Daily appointment totals">
@@ -17,6 +18,28 @@
         <p class="summary-blocking-completed">Completed chair-blocking minutes: @JdcV17ChairDayDuration.MinutesText(rows, ClinicDate, AppointmentStatus.Completed)</p>
         <p class="summary-blocking-note">Summed appointment minutes within the selected Kathmandu day, rounded to two decimals. Loaded synthetic records only; not availability or actual utilisation.</p>
     </div>
+    <section class="scheduled-worklist" aria-label="Scheduled slots in loaded snapshot">
+        <h3>Scheduled slots in loaded snapshot</h3>
+        <p class="scheduled-worklist-count" role="status">@scheduledRows.Length scheduled slot(s)</p>
+        @if (scheduledRows.Length == 0)
+        {
+            <p class="scheduled-worklist-empty">No scheduled slots for this clinic date.</p>
+        }
+        else
+        {
+            <ol class="scheduled-worklist-list" role="list">
+                @foreach (var row in scheduledRows)
+                {
+                    <li class="scheduled-worklist-slot" @key="row.AppointmentId">
+                        <strong>@JdcV14ClinicDay.DisplayTime(row.StartUtc, ClinicDate) - @JdcV14ClinicDay.DisplayTime(row.EndUtc, ClinicDate)</strong>
+                        <span>Chair @row.ChairNumber</span>
+                        <span>Scheduled</span>
+                    </li>
+                }
+            </ol>
+        }
+        <p class="scheduled-worklist-note">Loaded synthetic records only; not a live queue or availability.</p>
+    </section>
     <h3>Appointments by chair</h3>
     @if (rows.Length == 0)
     {

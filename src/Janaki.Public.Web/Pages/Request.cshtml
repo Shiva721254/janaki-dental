@@ -81,7 +81,25 @@ else
     {
         <p class="error" role="alert">Receipt could not be confirmed. Retry with unchanged answers; no appointment has been booked.</p>
     }
-    <form method="post" class="request-form">
+    @if (Model.IsReview)
+    {
+        <section class="status" role="status" aria-labelledby="request-review-heading">
+            <h2 id="request-review-heading">Review fictional request</h2>
+            <p>This review has not saved or sent a request. No appointment is booked, no availability has been checked and no contact will be made.</p>
+            <dl id="request-review-details" aria-labelledby="request-review-heading">
+                <dt>Example treatment</dt>
+                <dd>@(Model.Treatment == "exam-demo" ? "Consultation (demo)" : "Cleaning (demo)")</dd>
+                <dt>Preferred date (not confirmed)</dt>
+                <dd>@Model.PreferredDate</dd>
+                <dt>Fictional contact number</dt>
+                <dd>@(Model.Contact == "0000000000" ? "0000000000 (demo)" : "0000000001 (demo)")</dd>
+                <dt>Request for</dt>
+                <dd>@(Model.OnBehalf == "self" ? "Myself (demo)" : "Another person (demo)")</dd>
+            </dl>
+            <p>You can edit the choices below and review them again.</p>
+        </section>
+    }
+    <form method="post" asp-page="/Request" asp-page-handler="" class="request-form">
         <input asp-for="RequestId" type="hidden" />
         <label asp-for="Treatment">Example treatment</label>
         <select asp-for="Treatment" required aria-invalid="@(treatmentInvalid ? "true" : null)" aria-describedby="@(treatmentInvalid ? "request-treatment-error" : null)">
@@ -106,5 +124,7 @@ else
         </select>
         <p id="request-submission-note" class="form-note">@(Model.IsAvailable ? "Only fictional information is stored." : "You can explore the fields using fictional values. Example requests are not saved while submission is disabled.") Read our <a asp-page="/Privacy">preview privacy notice</a>.</p>
         <button type="submit" aria-describedby="request-submission-note" disabled="@(!Model.IsAvailable)">Submit example request</button>
+        <p id="request-review-note" class="form-note">Review is optional and does not save or send a request.</p>
+        <button type="submit" asp-page="/Request" asp-page-handler="Review" aria-describedby="request-review-note">Review fictional choices</button>
     </form>
 }

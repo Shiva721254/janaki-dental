@@ -84,22 +84,31 @@
 
     [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
     [Parameter] public DateOnly? ClinicDate { get; set; }
+    [Parameter] public EventCallback<Guid?> OnPatientSelectionChanged { get; set; }
 
     private string query = string.Empty;
     private Guid? selectedPatientId;
 
-    protected override void OnParametersSet() => ClearHiddenSelection();
+    protected override Task OnParametersSetAsync() => ClearHiddenSelection();
 
-    private void ToggleSummary(Guid patientId)
+    private Task ToggleSummary(Guid patientId)
     {
-        if (!Patients.Any(patient => patient.PatientId == patientId && MatchesQuery(patient))) return;
-        selectedPatientId = selectedPatientId == patientId ? null : patientId;
+        if (!Patients.Any(patient => patient.PatientId == patientId && MatchesQuery(patient))) return Task.CompletedTask;
+        return SetSelection(selectedPatientId == patientId ? null : patientId);
     }
 
-    private void ClearHiddenSelection()
+    private Task ClearHiddenSelection()
     {
         if (selectedPatientId is Guid patientId && !Patients.Any(patient => patient.PatientId == patientId && MatchesQuery(patient)))
-            selectedPatientId = null;
+            return SetSelection(null);
+        return Task.CompletedTask;
+    }
+
+    private Task SetSelection(Guid? patientId)
+    {
+        if (selectedPatientId == patientId) return Task.CompletedTask;
+        selectedPatientId = patientId;
+        return OnPatientSelectionChanged.InvokeAsync(patientId);
     }
 
     private AppointmentDto[] SelectedAppointments(Guid patientId, DateOnly day) => JdcV14ClinicDay.Rows(Appointments, day)

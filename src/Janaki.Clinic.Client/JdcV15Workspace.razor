@@ -39,12 +39,13 @@
     {
         <JdcV14DailySummary Appointments="appointments" ClinicDate="clinicDate" />
         <div class="workspace-grid">
-            <JdcV14PatientRegistry Patients="patients" Appointments="appointments" ClinicDate="clinicDate" />
-            <JdcV14Appointments Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
+            <JdcV14PatientRegistry Patients="patients" Appointments="appointments" ClinicDate="clinicDate" OnPatientSelectionChanged="SetFocusedPatient" />
+            <JdcV14Appointments Appointments="appointments" Patients="patients" ClinicDate="clinicDate" FocusedPatientId="focusedPatientId" />
         </div>
         <JdcV14MobileAgenda Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
         <JdcV16AppointmentDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
         <JdcV17RescheduleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
+        <JdcV18LifecycleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
     }
 </main>
 
@@ -54,6 +55,7 @@
     private readonly CancellationTokenSource lifetime = new();
     private string selectedDay = "first";
     private string search = "Synthetic Patient A";
+    private Guid? focusedPatientId;
     private bool loading;
     private bool failed;
     private IReadOnlyList<PatientDetailsDto> patients = [];
@@ -74,10 +76,13 @@
         finally { loading = false; }
     }
 
+    private void SetFocusedPatient(Guid? patientId) => focusedPatientId = patientId;
+
     private void BeginRefresh()
     {
         loading = true;
         failed = false;
+        focusedPatientId = null;
         patients = [];
         appointments = [];
     }

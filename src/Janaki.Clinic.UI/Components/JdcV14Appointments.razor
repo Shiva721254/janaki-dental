@@ -22,10 +22,19 @@
             </select>
         </label>
     </header>
+    @if (FocusedPatientIsScoped)
+    {
+        <label class="patient-only-filter" for="jdc-v18-patient-only">
+            <input id="jdc-v18-patient-only" type="checkbox" @bind="showFocusedOnly" />
+            Show selected patient only
+        </label>
+    }
     <p class="appointment-count" role="status">@rows.Length appointment(s) shown</p>
     @if (rows.Length == 0)
     {
-        <p class="appointment-empty">No appointments match this date and status.</p>
+        <p class="appointment-empty">@(showFocusedOnly && FocusedPatientIsScoped
+            ? "No appointments for the selected patient match this date and status."
+            : "No appointments match this date and status.")</p>
     }
     else
     {
@@ -59,11 +68,30 @@
     [Parameter]
     public DateOnly ClinicDate { get; set; }
 
-    private string _status = string.Empty;
+    [Parameter] public Guid? FocusedPatientId { get; set; }
 
-    private AppointmentDto[] VisibleAppointments() => JdcV14ClinicDay.Rows(Appointments, ClinicDate)
-        .Where(row => _status.Length == 0 || string.Equals(row.Status, _status, StringComparison.Ordinal))
-        .ToArray();
+    private string _status = string.Empty;
+    private bool showFocusedOnly;
+    private (Guid? PatientId, DateOnly Day, IReadOnlyList<PatientDetailsDto>? Patients, IReadOnlyList<AppointmentDto>? Appointments) previous;
+
+    private bool FocusedPatientIsScoped => FocusedPatientId is Guid patientId && Patients.Any(patient => patient.PatientId == patientId);
+
+    protected override void OnParametersSet()
+    {
+        if (!FocusedPatientIsScoped || previous.PatientId != FocusedPatientId || previous.Day != ClinicDate
+            || !ReferenceEquals(previous.Patients, Patients) || !ReferenceEquals(previous.Appointments, Appointments))
+            showFocusedOnly = false;
+        previous = (FocusedPatientId, ClinicDate, Patients, Appointments);
+    }
+
+    private AppointmentDto[] VisibleAppointments()
+    {
+        var filterPatient = showFocusedOnly && FocusedPatientIsScoped;
+        return JdcV14ClinicDay.Rows(Appointments, ClinicDate)
+            .Where(row => _status.Length == 0 || string.Equals(row.Status, _status, StringComparison.Ordinal))
+            .Where(row => !filterPatient || row.PatientId == FocusedPatientId)
+            .ToArray();
+    }
 
     private string DisplayTime(DateTimeOffset instant) => JdcV14ClinicDay.DisplayTime(instant, ClinicDate);
 }
