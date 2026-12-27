@@ -161,7 +161,12 @@ async function expect(name, test) {
 }
 
 async function waitText(client, selector, expected, message = expected) {
-  await expect(message, () => hasText(client, selector, expected));
+  try {
+    await expect(message, () => hasText(client, selector, expected));
+  } catch (error) {
+    const observed = await evaluate(client, `document.querySelector(${quote(selector)})?.textContent.trim().slice(0, 300) ?? '<element absent>'`);
+    throw new Error(`${error.message}; observed ${selector}: ${JSON.stringify(observed)}`);
+  }
 }
 
 function pointOf(selector) {
@@ -275,7 +280,7 @@ async function draftPatient(client) {
 
 async function searchClinic(client, query) {
   await fill(client, id('clinic-query'), query);
-  await key(client, 'Enter', 'Enter', 13);
+  await click(client, id('clinic-search'));
 }
 
 async function cancellation(client) {
