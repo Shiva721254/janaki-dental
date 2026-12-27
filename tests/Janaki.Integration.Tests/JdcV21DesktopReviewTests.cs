@@ -41,7 +41,9 @@ public sealed class JdcV21DesktopReviewTests
         var desktop = new JdcV14Appointments();
         ParameterView.FromDictionary(new Dictionary<string, object?>
         {
-            ["Patients"] = new[] { patient }, ["Appointments"] = new[] { row }, ["ClinicDate"] = Day
+            ["Patients"] = new[] { patient },
+            ["Appointments"] = new[] { row },
+            ["ClinicDate"] = Day
         }).SetParameterProperties(desktop);
         Apply(desktop);
         return desktop;
