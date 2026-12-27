@@ -9,6 +9,7 @@
   <ItemGroup Condition="'$(JdcV14SyntheticUi)' != 'true' or '$(Configuration)' != 'Debug'">
     <Compile Remove="JdcV14SyntheticData.cs" />
     <Content Remove="JdcV14Workspace.razor;JdcV14Workspace.razor.css" />
+    <None Remove="JdcV14Workspace.razor;JdcV14Workspace.razor.css" />
     <RazorComponent Remove="JdcV14Workspace.razor" />
   </ItemGroup>
   <Target Name="RejectSyntheticRelease" BeforeTargets="PrepareForBuild" Condition="'$(JdcV14SyntheticUi)' == 'true' and '$(Configuration)' != 'Debug'">

@@ -160,8 +160,23 @@ const has = (selector, text) => `document.querySelector(${quote(selector)})?.tex
 const totals = values => `JSON.stringify([...document.querySelectorAll(${quote(selectors.totals)})].map(e => e.textContent.trim())) === ${quote(JSON.stringify(values.map(String)))}`;
 
 async function control(client, selector, value, eventName) {
-  const expression = `(() => { const el = document.querySelector(${quote(selector)}); if (!el || el.disabled) return false; el.value = ${quote(value)}; el.dispatchEvent(new Event(${quote(eventName)}, { bubbles: true })); return el.value === ${quote(value)}; })()`;
+  const expression = `(() => { const el = document.querySelector(${quote(selector)}); if (!el || el.disabled) return false; el.value = ${quote(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event(${quote(eventName)}, { bubbles: true })); return el.value === ${quote(value)}; })()`;
   if (!await evaluate(client, expression)) throw new Error(`Control change rejected: ${selector}`);
+}
+
+async function key(client, keyName, code, windowsVirtualKeyCode, modifiers = 0) {
+  const fields = { key: keyName, code, windowsVirtualKeyCode, modifiers };
+  await client.send('Input.dispatchKeyEvent', { type: 'keyDown', ...fields });
+  await client.send('Input.dispatchKeyEvent', { type: 'keyUp', ...fields });
+}
+
+async function fillRegistry(client, value) {
+  const focused = await evaluate(client, `(() => { const el = document.querySelector(${quote(selectors.query)}); el.scrollIntoView(); el.focus(); return document.activeElement === el; })()`);
+  if (!focused) throw new Error('Registry search could not receive focus');
+  await key(client, 'a', 'KeyA', 65, 2);
+  await key(client, 'Backspace', 'Backspace', 8);
+  if (value) await client.send('Input.insertText', { text: value });
+  await until('Registry input value', () => evaluate(client, `document.querySelector(${quote(selectors.query)}).value === ${quote(value)}`));
 }
 
 async function verifyInitial(client) {
@@ -177,11 +192,11 @@ async function verifyInitial(client) {
 }
 
 async function verifyRegistry(client) {
-  await control(client, selectors.query, 'DEMO-002', 'input');
+  await fillRegistry(client, 'DEMO-002');
   await expect(client, 'Registry clinic-number search selects only B', `${count(selectors.patient, 1)} && ${has(selectors.patient, 'Synthetic Patient B')}`);
-  await control(client, selectors.query, 'not-a-demo-match', 'input');
+  await fillRegistry(client, 'not-a-demo-match');
   await expect(client, 'Registry no-match state', `${count(selectors.patient, 0)} && ${has('.registry-empty', 'No patients match')}`);
-  await control(client, selectors.query, '', 'input');
+  await fillRegistry(client, '');
   await expect(client, 'Registry search reset', count(selectors.patient, 2));
 }
 
@@ -254,7 +269,11 @@ async function runChrome(profile) {
   try {
     client = createClient(await connect(await pageEndpoint(await activePort(profile))));
     await verify(client);
-  } catch (error) { throw state.error || error; }
+  } catch (error) {
+    if (client) console.log(`Current synthetic UI: ${await evaluate(client, `document.querySelector('main')?.innerText.slice(0, 900)`).catch(() => '<unavailable>')}`);
+    if (errors.length) console.log(`Runtime errors: ${errors.join(' | ')}`);
+    throw state.error || error;
+  }
   finally { await closeChrome(state.chrome, client); }
 }
 
