@@ -607,8 +607,16 @@ async function verifyLinkedAppointment(client) {
   await expect(client, 'V20 desktop handoff preselects both local review forms', "document.querySelector('#v17-original-slot').value === '0' && document.querySelector('#v18-lifecycle-slot').value === '0'");
   await expect(client, 'V20 linked original slot controls cannot diverge', "document.querySelector('#v17-original-slot').disabled && document.querySelector('#v18-lifecycle-slot').disabled && document.querySelector('.appointment-review-link').getAttribute('aria-pressed') === 'true'");
   await expect(client, 'V20 handoff invalidates previous advisory outcomes', `${count('.reschedule-result', 0)} && ${count('.lifecycle-result', 0)}`);
+  await verifyLinkedOutcomes(client);
+}
+
+async function verifyLinkedOutcomes(client) {
   await click(client, '#v17-reschedule-review');
+  await expect(client, 'V20 linked reschedule result has rendered before next interaction', has('.reschedule-result', 'No change was made'));
+  await control(client, '#v18-lifecycle-target', 'cancelled', 'change');
+  await control(client, '#v18-lifecycle-scenario', 'before', 'change');
   await click(client, '#v18-lifecycle-review');
+  await expect(client, 'V20 linked lifecycle rule has been reviewed', has('.lifecycle-result', 'hypothetical scenario matches'));
   await expect(client, 'V20 linked reviews remain advisory and unchanged', `${has('.reschedule-result', 'No change was made')} && ${has('.lifecycle-result', 'no status was changed')} && ${totals([1, 1, 1, 0])}`);
 }
 
@@ -616,6 +624,7 @@ async function verifyLinkedClear(client) {
   await click(client, '.appointment-review-link');
   await expect(client, 'V20 explicit unlink clears both linked reviews', `${count('.reschedule-result', 0)} && ${count('.lifecycle-result', 0)} && document.querySelector('#v17-original-slot').value === '-1' && document.querySelector('#v18-lifecycle-slot').value === '-1' && !document.querySelector('#v17-original-slot').disabled && !document.querySelector('#v18-lifecycle-slot').disabled`);
   await click(client, '.appointment-review-link');
+  await expect(client, 'V20 second handoff established before hiding it', "document.querySelector('.appointment-review-link')?.getAttribute('aria-pressed') === 'true'");
   await control(client, selectors.status, 'cancelled', 'change');
   await expect(client, 'V20 hidden linked row clears both linked selections', `${count('.appointment-review-link', 0)} && document.querySelector('#v17-original-slot').value === '-1' && document.querySelector('#v18-lifecycle-slot').value === '-1'`);
   await control(client, selectors.status, '', 'change');
@@ -708,7 +717,7 @@ async function runChrome(profile) {
     client = createClient(await connect(await pageEndpoint(await activePort(profile))));
     await verify(client);
   } catch (error) {
-    if (client) console.log(`Current synthetic UI: ${await evaluate(client, `JSON.stringify({ position:document.querySelector('.agenda-review-position')?.textContent, active:document.activeElement?.className, main:document.querySelector('main')?.innerText.slice(0,900) })`).catch(() => '<unavailable>')}`);
+    if (client) console.log(`Current synthetic UI: ${await evaluate(client, `JSON.stringify({ position:document.querySelector('.agenda-review-position')?.textContent, active:document.activeElement?.className, reschedule:document.querySelector('.reschedule-result')?.textContent, lifecycle:document.querySelector('.lifecycle-result')?.textContent, main:document.querySelector('main')?.innerText.slice(0,900) })`).catch(() => '<unavailable>')}`);
     if (errors.length) console.log(`Runtime errors: ${errors.join(' | ')}`);
     throw state.error || error;
   }
