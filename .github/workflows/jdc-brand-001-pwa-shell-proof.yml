@@ -1,0 +1,270 @@
+name: JDC staff PWA shell synthetic browser verification (no deployment)
+on:
+  push:
+    branches: [review/jdc-pwa-shell-verification-20261227]
+
+permissions:
+  contents: read
+
+jobs:
+  pwa-shell-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERIFIED_BASE: 26b2c8e6ff1c96fb466a2e251d5c93ed15a40d23
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify source provenance and existing action policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$VERIFIED_BASE" HEAD
+          actual=$(git diff --name-only "$VERIFIED_BASE" HEAD | sort)
+          expected=$(printf '%s\n' '.github/workflows/jdc-brand-001-pwa-shell-proof.yml' 'proofs/pwa-shell-pr42/PWA-SHELL-VERIFICATION.md' 'proofs/pwa-shell-pr42/verify-shell.mjs' | sort)
+          test "$actual" = "$expected"
+          test "$(git rev-parse HEAD:src)" = b8347e56a7b24eba2da895a3d300deda2aaea88f
+          test "$(git rev-parse HEAD:deploy)" = 67be261be1f6cb530f6414bf6ffd4271bdaa7b5c
+          python3 deploy/check_action_runtime.py
+          python3 -m unittest discover -s deploy -p test_action_runtime.py
+      - name: Build exact staff PWA image (disposable runner only)
+        run: docker build -f deploy/Dockerfile.clinic -t janaki-pwa-shell-proof:ci .
+      - name: Verify synthetic staff shell and ICU runtime assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          google-chrome --version
+          evidence="$RUNNER_TEMP/janaki-pwa-shell-proof"
+          mkdir -p "$evidence"
+          export EVIDENCE="$evidence"
+          name="janaki-pwa-proof-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          chrome_pid=""
+          stop_browser() {
+            if [ -n "$chrome_pid" ]; then
+              kill "$chrome_pid" 2>/dev/null || true
+              wait "$chrome_pid" 2>/dev/null || true
+              chrome_pid=""
+            fi
+          }
+          cleanup() {
+            stop_browser
+            docker rm -f "$name" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --rm -d --name "$name" --env ASPNETCORE_ENVIRONMENT=Staging \
+            -e JANAKI_ALLOW_INMEMORY_STORES=true -p 127.0.0.1:18081:8080 --cap-drop ALL \
+            --security-opt no-new-privileges:true janaki-pwa-shell-proof:ci >/dev/null
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18081/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:18081/health >/dev/null
+          printf 'Verified base: %s\nWorkflow commit: %s\nFull app tree: %s\nDeploy tree: %s\nClient app tree: %s\nImage ID: %s\n' \
+            "$VERIFIED_BASE" "$GITHUB_SHA" "$(git rev-parse HEAD:src)" "$(git rev-parse HEAD:deploy)" \
+            "$(git rev-parse HEAD:src/Janaki.Clinic.Client)" "$(docker image inspect --format '{{.Id}}' janaki-pwa-shell-proof:ci)" > "$evidence/source.txt"
+          google-chrome --version >> "$evidence/source.txt"
+          # Independently verify published ICU files served by the disposable loopback app.
+          mapfile -t assets < <(docker exec "$name" sh -c 'for f in /app/wwwroot/_framework/icudt_*.dat; do [ -f "$f" ] && basename "$f"; done' | sort)
+          [ "${#assets[@]}" -eq 3 ]
+          for asset in "${assets[@]}"; do
+            [[ "$asset" =~ ^icudt_(CJK|EFIGS|no_CJK)\.[a-z0-9]{10}\.dat$ ]]
+            curl -fsS -D "$evidence/$asset.headers" -o "$evidence/runtime-check.dat" "http://127.0.0.1:18081/_framework/$asset"
+            grep -iq '^Content-Type: *application/octet-stream' "$evidence/$asset.headers"
+            original=$(docker exec "$name" sha256sum "/app/wwwroot/_framework/$asset" | cut -d' ' -f1)
+            received=$(sha256sum "$evidence/runtime-check.dat" | cut -d' ' -f1)
+            [ "$original" = "$received" ]
+            echo "PASS: runtime data $asset type and bytes"
+          done
+          rm -f "$evidence/runtime-check.dat"
+          # Preserve the historic anonymous boundary check: no login, no response body collected.
+          for route in /api/v1/auth/me /api/v1/access/devices /api/v1/access/activity; do
+            status=$(curl -sS -D "$evidence/api-access.headers" -o /dev/null -w '%{http_code}' "http://127.0.0.1:18081$route")
+            [ "$status" = 401 ]
+            grep -iq '^Cache-Control:.*no-store' "$evidence/api-access.headers"
+          done
+          cat > "$RUNNER_TEMP/pwa-shell-proof.mjs" <<'JS'
+          import assert from 'node:assert/strict';
+          import { writeFileSync } from 'node:fs';
+          const dir=process.env.EVIDENCE;
+          const [w,h]=process.argv.slice(2).map(Number);
+          const base='http://127.0.0.1:18081';
+          const allowedPath=/^\/(?:_framework\/[^?#]+|images\/brand\/[^?#]+|css\/brand-(?:shell|tokens)\.css|manifest\.webmanifest|service-worker\.js)?$/;
+          const icuPath=/^\/_framework\/icudt_(?:CJK|EFIGS|no_CJK)\.[a-z0-9]{10}\.dat$/;
+          const diagnostics={blocked:0,guardErrors:0,pageErrors:0,consoleErrors:0,failedRequests:0,httpErrors:[],icu:[]};
+          const result={w,h,status:'NOT RUN',diagnostics};
+          const pages=await (await fetch('http://127.0.0.1:9222/json/list')).json();
+          const ws=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);
+          await new Promise((ok,fail)=>{
+            ws.addEventListener('open',ok,{once:true});
+            ws.addEventListener('error',fail,{once:true});
+          });
+          let counter=0;
+          const pending=new Map();
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+          function call(method,params={}) {
+            return new Promise((ok,fail)=>{
+              const id=++counter;
+              pending.set(id,[ok,fail]);
+              ws.send(JSON.stringify({id,method,params}));
+              setTimeout(()=>{if(pending.delete(id))fail(Error('Timeout: '+method));},15000).unref();
+            });
+          }
+          function allowed(request) {
+            const u=new URL(request.url);
+            return u.origin===base && !u.search && allowedPath.test(u.pathname) && ['GET','HEAD'].includes(request.method);
+          }
+          async function guard(params) {
+            if (allowed(params.request)) return call('Fetch.continueRequest',{requestId:params.requestId});
+            diagnostics.blocked++;
+            return call('Fetch.failRequest',{requestId:params.requestId,errorReason:'BlockedByClient'});
+          }
+          function recordResponse(response) {
+            const path=new URL(response.url).pathname;
+            if(response.status>=400) diagnostics.httpErrors.push({path,status:response.status});
+            if(icuPath.test(path)) diagnostics.icu.push({path,status:response.status,contentType:response.mimeType});
+          }
+          function handleEvent(m) {
+            if(m.method==='Fetch.requestPaused') guard(m.params).catch(()=>diagnostics.guardErrors++);
+            if(m.method==='Runtime.exceptionThrown') diagnostics.pageErrors++;
+            if(m.method==='Runtime.consoleAPICalled' && m.params.type==='error') diagnostics.consoleErrors++;
+            if(m.method==='Log.entryAdded' && m.params.entry.level==='error') diagnostics.consoleErrors++;
+            if(m.method==='Network.loadingFailed') diagnostics.failedRequests++;
+            if(m.method==='Network.responseReceived') recordResponse(m.params.response);
+          }
+          ws.addEventListener('message',e=>{
+            const m=JSON.parse(e.data);
+            if(!m.id) return handleEvent(m);
+            if(!pending.has(m.id)) return;
+            const [ok,fail]=pending.get(m.id);
+            pending.delete(m.id);
+            m.error?fail(Error(JSON.stringify(m.error))):ok(m.result);
+          });
+          async function evaluate(expression) {
+            const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+            assert(!r.exceptionDetails,JSON.stringify(r.exceptionDetails));
+            return r.result.value;
+          }
+          async function setup() {
+            await call('Page.enable');
+            await call('Runtime.enable');
+            await call('Log.enable');
+            await call('Network.enable');
+            await call('Network.setBypassServiceWorker',{bypass:true});
+            await call('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
+            await call('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});
+          }
+          async function waitForShell() {
+            await call('Page.navigate',{url:base});
+            for(let i=0;i<240;i++) {
+              if(await evaluate("Boolean(document.querySelector('main.brand-shell h1') && !document.querySelector('.brand-loading') && document.querySelector('.brand-shell-logo')?.naturalWidth)")) return;
+              await sleep(250);
+            }
+            throw Error('Clean navigation did not hydrate staff shell');
+          }
+          function verifyShell(shell) {
+            assert.equal(shell.url,base+'/');
+            assert.equal(shell.loaded,true);
+            assert.equal(shell.alt,'');
+            assert.equal(shell.overflow,false);
+            assert.equal(shell.title,'Janaki Dental Clinic');
+            assert.equal(shell.headings,1);
+            assert.equal(shell.background,'rgb(251, 247, 240)');
+            assert.equal(shell.loadingGone,true);
+            assert(shell.width>0 && shell.height>0 && Math.abs(shell.width/shell.height-410/140)<.05);
+          }
+          async function readShell() {
+            return evaluate(`(async()=>{
+              const i=document.querySelector('.brand-shell-logo');
+              const m=document.querySelector('main.brand-shell');
+              await i.decode();
+              const r=i.getBoundingClientRect();
+              return {url:location.href,loaded:i.naturalWidth===410,alt:i.alt,width:r.width,height:r.height,
+                overflow:Math.max(document.body.scrollWidth,document.documentElement.scrollWidth)>innerWidth,
+                title:m.querySelector('h1').textContent.trim(),headings:m.querySelectorAll('h1').length,
+                background:getComputedStyle(document.body).backgroundColor,loadingGone:!document.querySelector('.brand-loading')};
+            })()`);
+          }
+          function icon(name,size,purpose) {
+            return {src:`images/brand/app-icon-${name}.png`,sizes:`${size}x${size}`,type:'image/png',purpose};
+          }
+          function verifyManifest(m) {
+            assert.equal(m.name,'Janaki Dental Clinic Staff');
+            assert.equal(m.short_name,'Janaki Clinic');
+            assert.equal(m.start_url,'/');
+            assert.equal(m.display,'standalone');
+            assert.equal(m.background_color,'#FBF7F0');
+            assert.equal(m.theme_color,'#15574E');
+            assert.deepEqual(m.icons,[icon('light-192',192,'any'),icon('light-512',512,'any'),icon('maskable-512',512,'maskable')]);
+          }
+          function verifyDiagnostics() {
+            assert.equal(diagnostics.blocked,0);
+            assert.equal(diagnostics.guardErrors,0);
+            assert.equal(diagnostics.pageErrors,0);
+            assert.equal(diagnostics.consoleErrors,0);
+            assert.equal(diagnostics.failedRequests,0);
+            assert.deepEqual(diagnostics.httpErrors,[]);
+            for(const a of diagnostics.icu) {
+              assert(a.status>=200 && a.status<300);
+              assert.equal(a.contentType,'application/octet-stream');
+            }
+          }
+          async function shot(name) {
+            const r=await call('Page.captureScreenshot',{format:'png'});
+            writeFileSync(`${dir}/${name}.png`,Buffer.from(r.data,'base64'));
+          }
+          try {
+            await setup();
+            await waitForShell();
+            result.shell=await readShell();
+            verifyShell(result.shell);
+            verifyManifest(await evaluate(`(async()=>{
+              const r=await fetch('/manifest.webmanifest',{cache:'no-store'});
+              if(!r.ok)throw Error('Manifest response failed');
+              return r.json();
+            })()`));
+            await shot(`staff-shell-${w}`);
+            await sleep(250);
+            verifyDiagnostics();
+            result.status='PASS';
+          } catch(error) {
+            result.status='FAIL';
+            result.failure=error.message;
+            await shot(`staff-shell-failure-${w}`).catch(()=>{});
+            process.exitCode=1;
+          } finally {
+            result.icuObservation=diagnostics.icu.length?'OBSERVED; see recorded metadata':'NOT RUN - no request observed';
+            result.manualZoomForcedColorsScreenReaderInstalledDeviceOffline='NOT RUN';
+            writeFileSync(`${dir}/result-${w}.json`,JSON.stringify(result,null,2));
+            ws.close();
+          }
+          JS
+          node --check "$RUNNER_TEMP/pwa-shell-proof.mjs"
+          for viewport in '320 844' '360 844' '375 844' '768 1024' '1280 1000'; do
+            read -r width height <<< "$viewport"
+            profile="$(mktemp -d)"
+            google-chrome --headless --disable-gpu --disable-background-networking \
+              --disable-extensions --no-first-run --no-default-browser-check \
+              --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+              --user-data-dir="$profile" about:blank >"$RUNNER_TEMP/janaki-chrome-$width.log" 2>&1 &
+            chrome_pid=$!
+            for i in $(seq 1 30); do
+              if curl -sf http://127.0.0.1:9222/json/list >/dev/null; then break; fi
+              sleep 1
+            done
+            curl -sf http://127.0.0.1:9222/json/list >/dev/null
+            node "$RUNNER_TEMP/pwa-shell-proof.mjs" "$width" "$height"
+            stop_browser
+          done
+          printf '%s\n' 'Bounded synthetic shell checks: no manual zoom, keyboard, forced-colors, screen-reader, installed-device, offline or broader acceptance claim.' > "$evidence/limitations.txt"
+      - name: Upload one-day synthetic review evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: janaki-pwa-shell-proof
+          path: ${{ runner.temp }}/janaki-pwa-shell-proof/
+          retention-days: 1
+          if-no-files-found: warn
