@@ -45,3 +45,26 @@
   font-size: 0.875rem;
   font-weight: 600;
 }
+.patient-summary-toggle {
+  min-height: 44px;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--jdc-ui-action, #15574e);
+  border-radius: 0.4rem;
+  background: #fff;
+  color: var(--jdc-ui-action, #15574e);
+  font: inherit;
+}
+.patient-summary-toggle[aria-pressed="true"] { background: var(--jdc-ui-action, #15574e); color: #fff; }
+.patient-summary-toggle:focus-visible { outline: 3px solid var(--jdc-ui-action, #15574e); outline-offset: 2px; }
+.patient-summary {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--jdc-brand-eucalyptus, #638b7c);
+  border-radius: 0.5rem;
+  background: var(--jdc-brand-sage, #e2ebdf);
+  overflow-wrap: anywhere;
+}
+.patient-summary h3 { margin: 0 0 0.6rem; }
+.patient-summary dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 0.3rem 0.75rem; margin: 0; }
+.patient-summary dt { font-weight: 600; }
+.patient-summary dd { margin: 0; }

@@ -3,6 +3,11 @@
 @using Janaki.Public.Web.Domain
 @{
     ViewData["Title"] = "Request a visit";
+    var invalid = Model.Outcome == RequestOutcome.Invalid;
+    var treatmentInvalid = invalid && Model.Treatment is null;
+    var dateInvalid = invalid && Model.PreferredDate is null;
+    var contactInvalid = invalid && Model.Contact is null;
+    var behalfInvalid = invalid && Model.OnBehalf is null;
 }
 <h1>Request a visit</h1>
 <p>This synthetic test does not book an appointment. Select only the provided fictional values.</p>
@@ -18,7 +23,31 @@ else
 {
     @if (Model.Outcome == RequestOutcome.Invalid)
     {
-        <p class="error" role="alert">Please select a valid demo treatment, date, contact and request type.</p>
+        <section class="error" role="alert" aria-labelledby="request-errors-heading">
+            <h2 id="request-errors-heading">Please select a valid demo treatment, date, contact and request type.</h2>
+            <ul>
+                @if (Model.RequestId == Guid.Empty)
+                {
+                    <li><a asp-page="/Request">Start a new example to recover the request ID.</a></li>
+                }
+                @if (treatmentInvalid)
+                {
+                    <li id="request-treatment-error"><a href="#Treatment">Select an example treatment.</a></li>
+                }
+                @if (dateInvalid)
+                {
+                    <li id="request-date-error"><a href="#PreferredDate">Choose a date between 2026 and 2099.</a></li>
+                }
+                @if (contactInvalid)
+                {
+                    <li id="request-contact-error"><a href="#Contact">Select a fictional contact number.</a></li>
+                }
+                @if (behalfInvalid)
+                {
+                    <li id="request-behalf-error"><a href="#OnBehalf">Select who the example request is for.</a></li>
+                }
+            </ul>
+        </section>
     }
     else if (Model.Outcome == RequestOutcome.Conflict)
     {
@@ -31,21 +60,22 @@ else
     <form method="post" class="request-form">
         <input asp-for="RequestId" type="hidden" />
         <label asp-for="Treatment">Example treatment</label>
-        <select asp-for="Treatment" required>
+        <select asp-for="Treatment" required aria-invalid="@(treatmentInvalid ? "true" : null)" aria-describedby="@(treatmentInvalid ? "request-treatment-error" : null)">
             <option value="">Select a category</option>
             <option value="exam-demo">Consultation (demo)</option>
             <option value="cleaning-demo">Cleaning (demo)</option>
         </select>
         <label asp-for="PreferredDate">Preferred date</label>
-        <input asp-for="PreferredDate" type="date" min="2026-01-01" max="2099-12-31" required />
+        <p id="request-date-note" class="form-note">Choose a fictional preference from 2026 through 2099. This does not check appointment availability.</p>
+        <input asp-for="PreferredDate" type="date" min="2026-01-01" max="2099-12-31" required aria-invalid="@(dateInvalid ? "true" : null)" aria-describedby="@(dateInvalid ? "request-date-note request-date-error" : "request-date-note")" />
         <label asp-for="Contact">Fictional contact number</label>
-        <select asp-for="Contact" required>
+        <select asp-for="Contact" required aria-invalid="@(contactInvalid ? "true" : null)" aria-describedby="@(contactInvalid ? "request-contact-error" : null)">
             <option value="">Select a test number</option>
             <option value="0000000000">0000000000 (demo)</option>
             <option value="0000000001">0000000001 (demo)</option>
         </select>
         <label asp-for="OnBehalf">Request for</label>
-        <select asp-for="OnBehalf" required>
+        <select asp-for="OnBehalf" required aria-invalid="@(behalfInvalid ? "true" : null)" aria-describedby="@(behalfInvalid ? "request-behalf-error" : null)">
             <option value="">Select request type</option>
             <option value="self">Myself (demo)</option>
             <option value="other">Another person (demo)</option>

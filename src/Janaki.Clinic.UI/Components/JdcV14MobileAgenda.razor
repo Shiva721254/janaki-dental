@@ -3,6 +3,7 @@
 
 @{
     var dayAppointments = DayAppointments;
+    var visibleAppointments = VisibleRows(dayAppointments);
 }
 
 <section class="mobile-agenda" aria-label="Mobile agenda">
@@ -14,19 +15,46 @@
     }
     else
     {
-        <ol class="agenda-list" role="list">
-            @foreach (var appointment in dayAppointments)
-            {
-                <li class="agenda-card" @key="appointment.AppointmentId">
-                    <div class="agenda-card-heading">
-                        <strong>@TimeLabel(appointment.StartUtc) – @TimeLabel(appointment.EndUtc)</strong>
-                        <span class="agenda-status">@JdcV14ClinicDay.StatusLabel(appointment.Status)</span>
-                    </div>
-                    <p class="agenda-patient">@JdcV14ClinicDay.PatientLabel(appointment.PatientId, Patients)</p>
-                    <p class="agenda-chair">Chair @appointment.ChairNumber</p>
-                </li>
-            }
-        </ol>
+        <div class="agenda-filters">
+            <label for="jdc-v16-agenda-chair">Chair</label>
+            <select id="jdc-v16-agenda-chair" @bind="selectedChair">
+                <option value="">All chairs</option>
+                @foreach (var chair in ChairNumbers(dayAppointments))
+                {
+                    <option value="@chair">Chair @chair</option>
+                }
+            </select>
+            <label for="jdc-v16-agenda-status">Status</label>
+            <select id="jdc-v16-agenda-status" @bind="selectedStatus">
+                <option value="">All statuses</option>
+                <option value="@AppointmentStatus.Scheduled">Scheduled</option>
+                <option value="@AppointmentStatus.Completed">Completed</option>
+                <option value="@AppointmentStatus.Cancelled">Cancelled</option>
+                <option value="@AppointmentStatus.NoShow">No-show</option>
+            </select>
+            <button type="button" class="agenda-reset" @onclick="ResetFilters">Reset agenda filters</button>
+        </div>
+        <p class="agenda-filter-count" role="status">@visibleAppointments.Length of @dayAppointments.Length appointments shown.</p>
+        @if (visibleAppointments.Length == 0)
+        {
+            <p class="agenda-empty">No appointments match these agenda filters.</p>
+        }
+        else
+        {
+            <ol class="agenda-list" role="list">
+                @foreach (var appointment in visibleAppointments)
+                {
+                    <li class="agenda-card" @key="appointment.AppointmentId">
+                        <div class="agenda-card-heading">
+                            <strong>@TimeLabel(appointment.StartUtc) - @TimeLabel(appointment.EndUtc)</strong>
+                            <span class="agenda-status">@JdcV14ClinicDay.StatusLabel(appointment.Status)</span>
+                        </div>
+                        <p class="agenda-patient">@JdcV14ClinicDay.PatientLabel(appointment.PatientId, Patients)</p>
+                        <p class="agenda-chair">Chair @appointment.ChairNumber</p>
+                    </li>
+                }
+            </ol>
+        }
     }
 </section>
 
@@ -35,7 +63,35 @@
     [Parameter] public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = [];
     [Parameter] public DateOnly ClinicDate { get; set; }
 
+    private DateOnly? filterDate;
+    private int? selectedChair;
+    private string selectedStatus = string.Empty;
+
     private AppointmentDto[] DayAppointments => JdcV14ClinicDay.Rows(Appointments, ClinicDate);
+
+    protected override void OnParametersSet()
+    {
+        if (filterDate != ClinicDate)
+        {
+            ResetFilters();
+            filterDate = ClinicDate;
+        }
+        else if (selectedChair.HasValue && !DayAppointments.Any(row => row.ChairNumber == selectedChair))
+            selectedChair = null;
+    }
+
+    private static IEnumerable<int> ChairNumbers(AppointmentDto[] rows) => rows.Select(row => row.ChairNumber).Distinct().Order();
+
+    private AppointmentDto[] VisibleRows(AppointmentDto[] rows) => rows
+        .Where(row => !selectedChair.HasValue || row.ChairNumber == selectedChair)
+        .Where(row => selectedStatus.Length == 0 || string.Equals(row.Status, selectedStatus, StringComparison.Ordinal))
+        .ToArray();
+
+    private void ResetFilters()
+    {
+        selectedChair = null;
+        selectedStatus = string.Empty;
+    }
 
     private string TimeLabel(DateTimeOffset instant) => JdcV14ClinicDay.DisplayTime(instant, ClinicDate);
 }

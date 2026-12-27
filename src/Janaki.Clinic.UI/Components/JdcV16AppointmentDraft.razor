@@ -1,0 +1,58 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+<section class="slot-preview" aria-labelledby="v16-slot-heading">
+    <h2 id="v16-slot-heading">Appointment draft review</h2>
+    <p>Review a 30-minute fictional slot against the loaded day. This is not a booking, reservation or availability confirmation.</p>
+    @if (Patients.Count == 1 && Patients[0].IsActive)
+    {
+        <p>Draft patient: <strong>@Patients[0].FullName</strong></p>
+    }
+    else
+    {
+        <p class="slot-patient-warning">Retrieve one active synthetic patient before reviewing a draft.</p>
+    }
+    <p>Clinic date: @ClinicDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) (Kathmandu)</p>
+    <div class="slot-controls">
+        <label for="v16-draft-chair">Demo chair</label>
+        <select id="v16-draft-chair" @bind="chair" @bind:after="ClearReview">
+            @for (var index = 1; index <= 3; index++)
+            {
+                <option value="@index">Chair @index</option>
+            }
+        </select>
+        <label for="v16-draft-time">Start time</label>
+        <select id="v16-draft-time" @bind="minute" @bind:after="ClearReview">
+            @for (var index = 540; index <= 960; index += 30)
+            {
+                <option value="@index">@TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(index)).ToString("HH:mm", CultureInfo.InvariantCulture)</option>
+            }
+        </select>
+        <button id="v16-draft-review" type="button" @onclick="Review">Review draft</button>
+    </div>
+    @if (review is not null)
+    {
+        <p class="slot-review-result" role="status">@ReviewMessage(review.Value)</p>
+    }
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = [];
+    [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
+    [Parameter] public DateOnly ClinicDate { get; set; }
+    private int chair = 1;
+    private int minute = 600;
+    private JdcV16SlotReview? review;
+
+    protected override void OnParametersSet() => ClearReview();
+    private void ClearReview() => review = null;
+    private void Review() => review = JdcV16SlotPreview.Review(ClinicDate, chair, minute, Patients, Appointments);
+
+    private static string ReviewMessage(JdcV16SlotReview outcome) => outcome switch
+    {
+        JdcV16SlotReview.ActivePatientRequired => "One active synthetic patient is required. No draft reviewed.",
+        JdcV16SlotReview.VisibleConflict => "A chair-blocking appointment overlaps this chair and time in the loaded snapshot. Nothing was booked.",
+        JdcV16SlotReview.NoVisibleConflict => "No overlap in the loaded snapshot. Availability is not confirmed; nothing was booked.",
+        _ => "Invalid demo slot. Nothing was booked."
+    };
+}

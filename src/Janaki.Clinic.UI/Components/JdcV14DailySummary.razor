@@ -12,6 +12,30 @@
         <div><dt>Cancelled</dt><dd>@Count(rows, AppointmentStatus.Cancelled)</dd></div>
         <div><dt>No-show</dt><dd>@Count(rows, AppointmentStatus.NoShow)</dd></div>
     </dl>
+    <h3>Appointments by chair</h3>
+    @if (rows.Length == 0)
+    {
+        <p class="chair-summary-empty">No chair appointments for this clinic date.</p>
+    }
+    else
+    {
+        <ul class="chair-summary-list" role="list">
+            @foreach (var chair in rows.GroupBy(row => row.ChairNumber).OrderBy(group => group.Key))
+            {
+                var chairRows = chair.ToArray();
+                <li class="chair-summary-card" @key="chair.Key">
+                    <h4>Chair @chair.Key</h4>
+                    <p class="chair-summary-total">@chairRows.Length appointment(s)</p>
+                    <ul class="chair-status-list" role="list">
+                        <li>Scheduled: @Count(chairRows, AppointmentStatus.Scheduled)</li>
+                        <li>Completed: @Count(chairRows, AppointmentStatus.Completed)</li>
+                        <li>Cancelled: @Count(chairRows, AppointmentStatus.Cancelled)</li>
+                        <li>No-show: @Count(chairRows, AppointmentStatus.NoShow)</li>
+                    </ul>
+                </li>
+            }
+        </ul>
+    }
 </section>
 
 @code {

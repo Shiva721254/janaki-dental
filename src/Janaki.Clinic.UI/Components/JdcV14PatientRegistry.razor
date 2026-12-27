@@ -6,9 +6,10 @@
         <p>Read-only synthetic patient records</p>
     </header>
     <label for="jdc-v14-patient-query">Search by name or clinic number</label>
-    <input id="jdc-v14-patient-query" type="search" autocomplete="off" @bind="query" @bind:event="oninput" />
+    <input id="jdc-v14-patient-query" type="search" autocomplete="off" @bind="query" @bind:event="oninput" @bind:after="ClearHiddenSelection" />
     @{
         var visible = Patients.Where(MatchesQuery).ToArray();
+        var selected = visible.FirstOrDefault(patient => patient.PatientId == selectedPatientId);
     }
     <p class="registry-status" role="status">@visible.Length patient(s) shown</p>
     @if (Patients.Count == 0)
@@ -30,10 +31,27 @@
                         <span>Clinic number: @patient.ClinicNumber</span>
                     </div>
                     <span class="patient-status">@(patient.IsActive ? "Active" : "Inactive")</span>
+                    <button class="patient-summary-toggle" type="button"
+                            aria-label="@($"Patient summary for {patient.FullName}")"
+                            aria-pressed="@(patient.PatientId == selectedPatientId ? "true" : "false")"
+                            aria-controls="jdc-v16-patient-summary" @onclick="() => ToggleSummary(patient.PatientId)">Summary</button>
                 </li>
             }
         </ul>
     }
+    <div id="jdc-v16-patient-summary" class="patient-summary-region" aria-live="polite">
+        @if (selected is not null)
+        {
+            <section class="patient-summary" aria-labelledby="jdc-v16-patient-summary-heading">
+                <h3 id="jdc-v16-patient-summary-heading">Selected patient</h3>
+                <dl>
+                    <dt>Name</dt><dd>@selected.FullName</dd>
+                    <dt>Clinic number</dt><dd>@selected.ClinicNumber</dd>
+                    <dt>Status</dt><dd>@(selected.IsActive ? "Active" : "Inactive")</dd>
+                </dl>
+            </section>
+        }
+    </div>
 </section>
 
 @code {
@@ -41,6 +59,21 @@
     public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = Array.Empty<PatientDetailsDto>();
 
     private string query = string.Empty;
+    private Guid? selectedPatientId;
+
+    protected override void OnParametersSet() => ClearHiddenSelection();
+
+    private void ToggleSummary(Guid patientId)
+    {
+        if (!Patients.Any(patient => patient.PatientId == patientId && MatchesQuery(patient))) return;
+        selectedPatientId = selectedPatientId == patientId ? null : patientId;
+    }
+
+    private void ClearHiddenSelection()
+    {
+        if (selectedPatientId is Guid patientId && !Patients.Any(patient => patient.PatientId == patientId && MatchesQuery(patient)))
+            selectedPatientId = null;
+    }
 
     private bool MatchesQuery(PatientDetailsDto patient)
     {

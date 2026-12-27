@@ -14,6 +14,44 @@
   overflow-wrap: anywhere;
 }
 
+.agenda-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .375rem;
+  margin-top: .75rem;
+}
+
+.agenda-filters label {
+  font-weight: 600;
+}
+
+.agenda-filters select, .agenda-reset {
+  min-width: 0;
+  min-height: 44px;
+  padding: .5rem .75rem;
+  border: 1px solid #718a80;
+  border-radius: .5rem;
+  background: #fff;
+  color: var(--jdc-ui-ink, #253e38);
+  font: inherit;
+}
+
+.agenda-filters select:focus-visible, .agenda-reset:focus-visible {
+  outline: 3px solid #31574e;
+  outline-offset: 2px;
+}
+
+.agenda-reset {
+  margin-top: .25rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.agenda-filter-count {
+  margin: .625rem 0 0;
+  font-size: .9rem;
+}
+
 .agenda-list {
   list-style: none;
   margin: .75rem 0 0;
