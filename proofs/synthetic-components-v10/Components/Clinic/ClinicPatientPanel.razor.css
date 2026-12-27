@@ -1,0 +1,35 @@
+.clinic-panel{background:white;border:1px solid #d6dfd7;border-radius:16px;padding:clamp(.85rem,3vw,1.35rem);color:#253e38;min-width:0}
+.clinic-heading{display:flex;justify-content:space-between;align-items:end;gap:1rem;flex-wrap:wrap}
+h2,h3,p{margin:0}h2{font-size:1.55rem;letter-spacing:-.03em}h3{font-size:1.05rem}
+.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-size:.73rem;font-weight:700;color:#15574e}
+.notice{background:#f7ebe1;border:1px solid #ecd6c7;border-radius:9px;color:#654329;padding:.7rem .85rem;margin:.9rem 0;font-size:.85rem}
+.field{display:grid;gap:.25rem;min-width:0}.field label{font-weight:650;font-size:.82rem}
+input,select,button{box-sizing:border-box;font:inherit;color:#253e38;background:white;border:1px solid #aebfb4;border-radius:8px;min-height:44px;padding:.62rem .75rem;max-width:100%}
+input,select{width:100%;min-width:0}button{cursor:pointer;font-weight:650;text-align:center}button.primary{color:white;background:#15574e;border-color:#15574e}
+button:hover{border-color:#15574e}button:focus-visible,input:focus-visible,select:focus-visible,h3:focus-visible{outline:3px solid #9a5c35;outline-offset:3px}
+input[aria-invalid=true]{border:2px solid #942e25;background:#fff8f6}
+.search-form,.actions{display:flex;align-items:end;gap:.55rem;flex-wrap:wrap}.search-field{flex:1 1 200px}
+.feedback,.error{font-size:.86rem;line-height:1.45;margin:.7rem 0;min-height:1.25rem}.feedback{color:#15574e}.error{color:#942e25}.muted{color:#526961;font-size:.85rem}
+.results{padding:0;margin:0;list-style:none}.results li{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.8rem 0;border-top:1px solid #d6dfd7}.results strong{display:block;overflow-wrap:anywhere}.results small{display:block;color:#526961}
+.patient-status{font-size:.78rem;background:#e2ebdf;color:#265744;border-radius:100px;padding:.25rem .6rem;font-weight:650}.patient-status.inactive{background:#eee8e0;color:#6b5b40}
+.registration,.scope-note{margin-top:1rem;border-top:1px solid #d6dfd7;padding-top:1rem}.scope-note{font-size:.85rem;color:#526961}
+.registration-card{display:grid;gap:.7rem;background:#f4f7f3;border:1px solid #d6dfd7;border-radius:12px;padding:1rem;min-width:0}.registration-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.registration-card dl{margin:0}.registration-card dl div{display:flex;justify-content:space-between;gap:.6rem;padding:.45rem 0;border-bottom:1px solid #d6dfd7}.registration-card dd{margin:0;text-align:right;font-weight:650;overflow-wrap:anywhere}.registration-card dt{color:#526961}
+@media(max-width:500px){.registration-fields{grid-template-columns:1fr}.actions button{flex:1 1 100%}.role-picker{width:100%}.search-form button{flex:1}.search-field{flex-basis:100%}}
+.results li>div{flex:1;min-width:0}.results li button{flex-shrink:0}.patient-profile{margin-top:1rem}
+.encounter-preview{display:grid;gap:.65rem;background:white;border:1px solid #d6dfd7;border-radius:8px;padding:.75rem;min-width:0;overflow-wrap:anywhere}
+.encounter-preview h4{margin:0;font-size:1rem}.encounter-preview h4:focus-visible{outline:3px solid #9a5c35;outline-offset:3px}
+@media(max-width:500px){.results li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}.results li button{grid-column:1/-1;width:100%}}
+.visit-timeline,.readiness-preview{display:grid;gap:.45rem;padding:.7rem;border:1px solid #d6dfd7;border-radius:8px;min-width:0;background:#f4f7f3}
+.visit-timeline h5,.readiness-preview h5{margin:0;font-size:.95rem}
+.visit-timeline ol{margin:0;padding-inline-start:1.35rem}
+.visit-timeline li{padding:.35rem 0;color:#253e38;overflow-wrap:anywhere}
+.visit-timeline li time{display:block;color:#526961;font-size:.8rem;font-variant-numeric:tabular-nums}
+.readiness-preview button:disabled{opacity:.7;cursor:default}
+.readiness-preview h5:focus-visible{outline:3px solid #9a5c35;outline-offset:3px}
+.shared-visits,.appointment-review{display:grid;gap:.6rem;padding:.75rem;border:1px solid #d6dfd7;border-radius:8px;min-width:0;background:white;overflow-wrap:anywhere}
+.shared-visits h4,.appointment-review h5{font-size:.98rem;margin:0}
+.shared-visits h4:focus-visible,.appointment-review h5:focus-visible{outline:3px solid #9a5c35;outline-offset:3px}
+.appointment-summaries{display:grid;gap:.45rem;list-style:none;padding:0;margin:0}
+.appointment-summaries li{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:.4rem;padding:.6rem;border:1px solid #d6dfd7;border-radius:8px}
+.appointment-summaries li span{font-size:.85rem}
+@media(max-width:500px){.appointment-summaries li{grid-template-columns:minmax(0,1fr)}.appointment-summaries li button{width:100%}}

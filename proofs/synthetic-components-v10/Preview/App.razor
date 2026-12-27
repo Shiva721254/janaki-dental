@@ -1,0 +1,80 @@
+@using Janaki.Proofs.SyntheticComponents.Appointments
+@using Janaki.Proofs.SyntheticComponents.Components.Clinical
+@using Janaki.Proofs.SyntheticComponents.Components.Billing
+
+<a class="skip-link" href="#workspace-main">Skip to workspace</a>
+<main id="workspace-main" tabindex="-1">
+    <header>
+        <p>Janaki Dental Clinic · V10 component review</p>
+        <h1>Staff workspace</h1>
+        <p class="notice">Fictional review data only. No clinic API, persistent storage, live bookings, PWA installation or deployment. Patient-directory changes are shared within this fictional preview only; appointment patient selection uses the same fictional directory; the explicitly labelled shared appointment agenda uses the same temporary appointment service; the older mobile fixture agenda and treatment workspace are independent. Changes reset on reload.</p>
+    </header>
+    <nav class="preview-nav" aria-label="Review components">
+        <button type="button" aria-pressed="@(_view == "clinic")" @onclick='() => ChangeView("clinic")'>Clinic</button>
+        <button type="button" aria-pressed="@(_view == "mobile")" @onclick='() => ChangeView("mobile")'>Mobile</button>
+        <button type="button" aria-pressed="@(_view == "appointments")" @onclick='() => ChangeView("appointments")'>Appointments</button>
+        <button type="button" aria-pressed="@(_view == "clinical")" @onclick='() => ChangeView("clinical")'>Clinical concept</button>
+        <button type="button" aria-pressed="@(_view == "billing")" @onclick='() => ChangeView("billing")'>Billing concept</button>
+    </nav>
+    <div class="preview-body">
+        @if (_view == "clinic")
+        {
+            <ClinicPatientPanel PatientService="_clinicService" />
+        }
+        else if (_view == "mobile")
+        {
+            <MobileWorkspacePanel ReadModel="_mobileReadModel" SharedAgenda="_mobileSharedAgenda" />
+        }
+        else if (_view == "appointments")
+        {
+            <AppointmentPanel PatientDirectory="_appointmentPatients" SharedService="_appointmentService" AgendaReset="ResetAppointmentBilling" />
+        }
+        else if (_view == "clinical")
+        {
+            <ClinicalWorkspacePanel />
+        }
+        else
+        {
+            <BillingWorkspacePanel AppointmentPreparation="_appointmentBilling" />
+        }
+    </div>
+</main>
+
+@code {
+    private string _view = "clinic";
+    private ISyntheticPatientService _clinicService = default!;
+    private IMobileReadModel _mobileReadModel = default!;
+    private IAppointmentPatientDirectory _appointmentPatients = default!;
+    private IAppointmentService _appointmentService = default!;
+    private IMobileSharedAgendaReadModel _mobileSharedAgenda = default!;
+    private IAppointmentBillingPreparationService _appointmentBilling = default!;
+
+    protected override void OnInitialized()
+    {
+        var repository = new InMemorySyntheticPatientRepository();
+
+        _mobileReadModel = new SharedSyntheticMobileReadModel(repository);
+        _appointmentPatients = new SharedSyntheticAppointmentPatientDirectory(repository);
+        _appointmentService = new AppointmentService(new InMemoryAppointmentRepository(), _appointmentPatients);
+        _clinicService = new SyntheticPatientService(repository, new SharedSyntheticClinicAppointmentReader(_appointmentService));
+        _mobileSharedAgenda = new MobileSharedAgendaReadModel(_appointmentService, _mobileReadModel);
+        _appointmentBilling = new AppointmentBillingPreparationService(_appointmentService, new BillingFixtureCatalogue(), new InMemoryAppointmentBillingRepository());
+    }
+
+    private void ResetAppointmentBilling() => _appointmentBilling.Reset();
+
+    private void DiscardPendingBilling()
+    {
+        if (_appointmentBilling.Preview is { } draft)
+            _appointmentBilling.Discard(draft.Token);
+        if (_appointmentBilling.ReconciliationPreview is { } review)
+            _appointmentBilling.DiscardReconciliation(review.Token);
+    }
+
+    private void ChangeView(string view)
+    {
+        if (_view == "billing" && view != _view)
+            DiscardPendingBilling();
+        _view = view;
+    }
+}

@@ -1,0 +1,70 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Mobile
+
+@if (State.CanUseDailyWorkflow)
+{
+    var view = State.SharedAgenda(Model);
+    var dashboard = view.Dashboard;
+    <section class="shared-agenda" aria-labelledby="mobile-shared-agenda-heading" data-testid="mobile-shared-agenda">
+        <h3 id="mobile-shared-agenda-heading">Shared fictional appointment agenda</h3>
+        <p>Read-only view of the same appointment lab in this synthetic session. The independent mobile fixture agenda above is unchanged; no network or device synchronization is used.</p>
+        <label for="mobile-shared-agenda-status">Shared appointment status</label>
+        <select id="mobile-shared-agenda-status" data-testid="mobile-shared-agenda-status" value="@State.SharedAgendaFilter" @onchange="ChangeStatus">
+            @foreach (var status in Enum.GetValues<MobileSharedAgendaStatus>())
+            {
+                <option value="@status">@StatusLabel(status)</option>
+            }
+        </select>
+        <p role="status" data-testid="mobile-shared-agenda-count">@view.Rows.Count of @view.Total shared appointments</p>
+        <section class="daily-dashboard" aria-labelledby="mobile-daily-dashboard-heading" data-testid="mobile-daily-dashboard">
+            <h4 id="mobile-daily-dashboard-heading">Daily appointment dashboard</h4>
+            <p>All appointments for the selected demo day, regardless of filter.</p>
+            <dl class="daily-counts">
+                <div><dt>Scheduled</dt><dd data-testid="mobile-daily-count-scheduled">@dashboard.Scheduled</dd></div>
+                <div><dt>Checked in</dt><dd data-testid="mobile-daily-count-checked-in">@dashboard.CheckedIn</dd></div>
+                <div><dt>Completed</dt><dd data-testid="mobile-daily-count-completed">@dashboard.Completed</dd></div>
+                <div><dt>Cancelled</dt><dd data-testid="mobile-daily-count-cancelled">@dashboard.Cancelled</dd></div>
+            </dl>
+            <p>Next means the first scheduled fictional appointment in the current filter, not a clock.</p>
+            @if (dashboard.Next is { } next)
+            {
+                <p class="daily-next" data-testid="mobile-daily-next">Next scheduled: @next.Id · @TimeLabel(next) NPT</p>
+                <div class="daily-reminder">
+                    <p>Simulated task reminder</p>
+                    <p role="status" tabindex="-1" @ref="_reminderStatus" data-testid="mobile-daily-reminder-status">@dashboard.Reminder</p>
+                    @if (dashboard.Reminder == MobileReminderStatus.Pending)
+                    {
+                        <div class="daily-reminder-actions">
+                            <button type="button" data-testid="mobile-daily-reminder-ack" @onclick="() => ChangeReminder(next, dashboard.Version, MobileReminderStatus.Acknowledged)">Acknowledge reminder</button>
+                            <button type="button" data-testid="mobile-daily-reminder-dismiss" @onclick="() => ChangeReminder(next, dashboard.Version, MobileReminderStatus.Dismissed)">Dismiss reminder</button>
+                        </div>
+                    }
+                    <p>This review marker resets on day, filter or access scope changes; no notifications are sent.</p>
+                </div>
+            }
+            else
+            {
+                <p class="empty" data-testid="mobile-daily-next">No scheduled appointment in this filter.</p>
+            }
+        </section>
+        @if (view.Rows.Count == 0)
+        {
+            <p class="empty">No matching shared fictional appointments on this demo day.</p>
+        }
+        <div class="shared-records">
+            @foreach (var item in view.Rows)
+            {
+                <article class="shared-record" @key="item.Id" data-testid="@RowTestId(item.Id)">
+                    <h4>@item.Id — @item.PatientName</h4>
+                    <p>@item.PatientId · @item.TreatmentId</p>
+                    <p>@TimeLabel(item) NPT · Chair @item.Chair</p>
+                    <p class="shared-status">@StatusLabel(item.Status)</p>
+                    @if (State.CanOpenSharedProfile(item))
+                    {
+                        <button type="button" data-testid="@OpenTestId(item.Id)" aria-label="@($"View fictional directory profile from shared appointment {item.Id}")" @onclick="() => OpenProfile.InvokeAsync(item)">View patient profile</button>
+                    }
+                </article>
+            }
+        </div>
+    </section>
+}
+

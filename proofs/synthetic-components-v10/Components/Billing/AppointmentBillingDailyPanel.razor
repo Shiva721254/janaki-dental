@@ -1,0 +1,74 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Billing
+@using System.Globalization
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+
+<section class="daily-summary" data-testid="billing-daily-summary" aria-labelledby="billing-daily-heading">
+    <h4 id="billing-daily-heading">Fictional daily billing summary</h4>
+    <p>Selected demo day @Summary.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture). Prepared includes reviewed and stale drafts; amounts are illustrative, not money received or owed.</p>
+    <dl class="daily-grid" aria-live="polite">
+        <div><dt>Eligible, not prepared</dt><dd data-testid="billing-daily-eligible">@Summary.EligibleCount</dd><dd data-testid="billing-daily-eligible-total">@Npr(Summary.EligibleTotal)</dd></div>
+        <div><dt>Prepared (all states)</dt><dd data-testid="billing-daily-prepared">@Summary.PreparedCount</dd><dd data-testid="billing-daily-prepared-total">@Npr(Summary.PreparedTotal)</dd></div>
+        <div><dt>Reconciled exact matches</dt><dd data-testid="billing-daily-reconciled">@Summary.ReconciledCount</dd><dd data-testid="billing-daily-reconciled-total">@Npr(Summary.ReconciledTotal)</dd></div>
+        <div><dt>Stale prepared drafts</dt><dd data-testid="billing-daily-stale">@Summary.StaleCount</dd><dd data-testid="billing-daily-stale-total">@Npr(Summary.StaleTotal)</dd></div>
+    </dl>
+    @if (!_inspecting)
+    {
+        <button type="button" @ref="_open" @onclick="Inspect" data-testid="billing-daily-inspect">Inspect daily breakdown</button>
+    }
+    else
+    {
+        <section class="daily-breakdown" data-testid="billing-daily-inspection" aria-labelledby="billing-daily-inspection-heading">
+            <h5 id="billing-daily-inspection-heading" tabindex="-1" @ref="_heading">Read-only reconciliation breakdown</h5>
+            <p>Not reviewed: <strong data-testid="billing-daily-unreviewed">@Summary.NotReviewedCount</strong> (@Npr(Summary.NotReviewedTotal)). Any stale original amount remains separate from reconciled exact matches.</p>
+            @if (Summary.PreparedCount == 0)
+            {
+                <p>No prepared draft breakdown for this day.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var row in Summary.Prepared)
+                    {
+                        <li @key="row.Draft.AppointmentId" data-testid="@($"billing-daily-row-{row.Draft.AppointmentId}")">@row.Draft.AppointmentId: @StateLabel(row.State), @Npr(row.Draft.Total)</li>
+                    }
+                </ul>
+            }
+            <p>Inspection does not prepare, reconcile, invoice or collect payment.</p>
+            <button type="button" @onclick="Close" data-testid="billing-daily-close">Close daily breakdown</button>
+        </section>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public AppointmentBillingDailySummary Summary { get; set; } = default!;
+    private bool _inspecting, _focusPending;
+    private ElementReference _open, _heading;
+
+    private void Inspect()
+    {
+        _inspecting = true;
+        _focusPending = true;
+    }
+
+    private void Close()
+    {
+        _inspecting = false;
+        _focusPending = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusPending) return;
+        _focusPending = false;
+        await (_inspecting ? _heading : _open).FocusAsync();
+    }
+
+    private static string Npr(decimal amount) => $"NPR {amount.ToString("N2", CultureInfo.InvariantCulture)}";
+    private static string StateLabel(AppointmentBillingReviewState state) => state switch
+    {
+        AppointmentBillingReviewState.Reconciled => "Reconciled",
+        AppointmentBillingReviewState.Stale => "Stale",
+        _ => "Not reviewed"
+    };
+}

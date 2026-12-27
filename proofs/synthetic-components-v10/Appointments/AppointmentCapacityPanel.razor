@@ -1,0 +1,89 @@
+@namespace Janaki.Proofs.SyntheticComponents.Appointments
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+
+<section class="capacity" aria-labelledby="appt-capacity-heading" data-testid="appt-capacity-summary">
+    <h3 id="appt-capacity-heading">Fictional daily chair utilization</h3>
+    <p>Unfiltered demo day @AppointmentEditorState.DayText(Day), 09:00-17:00 NPT. Scheduled, checked-in and completed visits occupy time; cancellation releases it. Not a real capacity or reservation forecast.</p>
+    @if (Reader.GetDay(Day) is { } summary)
+    {
+        <dl class="status-grid" aria-label="Fictional appointment status counts" aria-live="polite">
+            <div><dt>Scheduled</dt><dd data-testid="appt-capacity-scheduled">@summary.Scheduled</dd></div>
+            <div><dt>Checked in</dt><dd data-testid="appt-capacity-checkedin">@summary.CheckedIn</dd></div>
+            <div><dt>Completed</dt><dd data-testid="appt-capacity-completed">@summary.Completed</dd></div>
+            <div><dt>Cancelled</dt><dd data-testid="appt-capacity-cancelled">@summary.Cancelled</dd></div>
+        </dl>
+        <div class="chair-grid" aria-live="polite">
+            @foreach (var chair in summary.Chairs)
+            {
+                <article class="chair-card" @key="chair.Chair" data-testid="@($"appt-capacity-chair-{chair.Chair}")">
+                    <h4>Chair @chair.Chair</h4>
+                    <p>@chair.BookedMinutes booked minutes, @chair.AvailableMinutes available minutes</p>
+                    <meter min="0" max="@chair.OpenMinutes" value="@chair.BookedMinutes" aria-label="@($"Chair {chair.Chair} occupied minutes")"></meter>
+                </article>
+            }
+        </div>
+        @if (!_inspecting)
+        {
+            <button type="button" @onclick="Inspect" @ref="_open" data-testid="appt-capacity-inspect" aria-expanded="false">Inspect available time</button>
+        }
+        else
+        {
+            <section class="inspection" aria-labelledby="appt-capacity-inspection-heading" data-testid="appt-capacity-inspection">
+                <h4 id="appt-capacity-inspection-heading" tabindex="-1" @ref="_heading">Fictional available chair windows</h4>
+                <p>These are continuous open windows, not proposed appointments. All booking rules still apply. No reservation or record is created.</p>
+                @foreach (var chair in summary.Chairs)
+                {
+                    <div class="chair-card" @key="chair.Chair" data-testid="@($"appt-capacity-windows-{chair.Chair}")">
+                        <h4>Chair @chair.Chair</h4>
+                        @if (chair.FreeWindows.Count == 0)
+                        {
+                            <p>No available chair minutes on this day.</p>
+                        }
+                        else
+                        {
+                            <ul>
+                                @foreach (var window in chair.FreeWindows)
+                                {
+                                    <li @key="window">@AppointmentEditorState.TimeText(window.Start)-@AppointmentEditorState.TimeText(window.End) NPT</li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                }
+                <button type="button" @onclick="Close" data-testid="appt-capacity-close">Close availability inspection</button>
+            </section>
+        }
+    }
+    else
+    {
+        <p>Choose an available fictional demo day.</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IAppointmentDayUtilizationReader Reader { get; set; } = default!;
+    [Parameter, EditorRequired] public DateOnly Day { get; set; }
+    private bool _inspecting, _focusPending;
+    private ElementReference _open, _heading;
+
+    private void Inspect()
+    {
+        _inspecting = true;
+        _focusPending = true;
+    }
+
+    private void Close()
+    {
+        _inspecting = false;
+        _focusPending = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusPending)
+            return;
+        _focusPending = false;
+        await (_inspecting ? _heading : _open).FocusAsync();
+    }
+}
