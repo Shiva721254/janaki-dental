@@ -394,6 +394,11 @@ async function verifyStatus(client) {
   await requests(scopedCounts(2, 1, 0, 3), 'Local appointment status filters issue no additional requests');
 }
 
+async function prepareLifecycleDayChange(client) {
+  await control(client, '#v18-lifecycle-slot', '0', 'change');
+  await click(client, '#v18-lifecycle-review');
+  await expect(client, 'V18 lifecycle result exists before date switch', count('.lifecycle-result', 1));
+}
 async function prepareDayChange(client) {
   await click(client, '#v16-draft-review');
   await expect(client, 'Draft result exists before date change', count('.slot-review-result', 1));
@@ -402,6 +407,7 @@ async function prepareDayChange(client) {
   await control(client, '#v17-original-slot', '0', 'change');
   await click(client, '#v17-reschedule-review');
   await expect(client, 'Reschedule result exists before date switch', count('.reschedule-result', 1));
+  await prepareLifecycleDayChange(client);
   await control(client, selectors.day, 'next', 'change');
 }
 
@@ -413,7 +419,7 @@ async function verifyNextDaySnapshot(client) {
   await expect(client, 'New date resets mobile chair selection', "document.querySelector('#jdc-v16-agenda-chair').value === ''");
   await expect(client, 'Date change resets draft and chair summary', `${count('.slot-review-result', 0)} && ${count('.chair-summary-card', 1)} && ${has('.chair-summary-card', 'Chair 3')}`);
   await expect(client, 'Next day resets reschedule selection and result', `${count('.reschedule-result', 0)} && document.querySelector('#v17-original-slot').value === '-1'`);
-  await expect(client, 'V18 date change resets lifecycle and worklist', `${count('.lifecycle-result', 0)} && ${has('.scheduled-worklist-slot', 'Chair 3')}`);
+  await expect(client, 'V18 date change resets lifecycle and worklist', `${count('.lifecycle-result', 0)} && document.querySelector('#v18-lifecycle-slot')?.value === '-1' && ${has('.scheduled-worklist-slot', 'Chair 3')}`);
   await expect(client, 'Next day chair-blocking minutes use new snapshot', `${has('.summary-blocking-scheduled', 'Scheduled chair-blocking minutes: 30')} && ${has('.summary-blocking-completed', 'Completed chair-blocking minutes: 0')}`);
 }
 
@@ -487,6 +493,7 @@ async function verifyBoundaries(client) {
 
 async function verifyFocusedPatient(client) {
   await click(client, '.patient-summary-toggle');
+  await expect(client, 'V18 selected patient filter defaults to all rows', `${count(selectors.desktop, 3)} && document.querySelector('#jdc-v18-patient-only')?.checked === false`);
   await click(client, '#jdc-v18-patient-only');
   await expect(client, 'V18 desktop scopes to selected patient only', `${count(selectors.desktop, 1)} && ${has(selectors.desktop, initialSearch)} && ${count(selectors.mobile, 3)} && ${totals([1, 1, 1, 0])}`);
   await fill(client, selectors.query, 'not-a-demo-match');
@@ -503,7 +510,7 @@ async function verifyLifecycle(client) {
   await control(client, '#v18-lifecycle-scenario', 'at-start', 'change');
   await expect(client, 'V18 scenario change clears review', count('.lifecycle-result', 0));
   await click(client, '#v18-lifecycle-review');
-  await expect(client, 'V18 eligible status review is advisory only', has('.lifecycle-result', 'no status was changed'));
+  await expect(client, 'V18 eligible status review is advisory only', `${has('.lifecycle-result', 'hypothetical scenario matches')} && ${has('.lifecycle-result', 'no status was changed')} && ${totals([1, 1, 1, 0])} && ${has(selectors.desktop, 'Scheduled')}`);
 }
 
 async function verifyMobileNavigation(client) {

@@ -4,7 +4,7 @@ Parent: verified V17 candidate 5a52876986811ea4a78aa03f4826686821b3cc05. This is
 
 ## Authorized scope
 
-- Clinic: explicitly select a retrieved patient to narrow the desktop appointment view; selection and snapshot changes reset the filter.
+- Clinic: explicitly select a retrieved patient to narrow the desktop appointment view; selection and snapshot changes reset the filter. Registry selection changes also conservatively clear other transient local reviews on workspace rerender; users must rerun the review.
 - Appointment: review hypothetical terminal status transitions from scheduled, using only the currently loaded synthetic snapshot. Completed/no-show before the scheduled start is rejected; cancellation is advisory. No server permissions, current version, clinical decision, availability, or write is established.
 - Mobile: step through visible agenda rows without changing the snapshot or exposing nonretrieved patient names. Native controls are keyboard-operable; focus retention across moving cards is not established.
 - Administration: daily ordered scheduled slot list with time, chair and status only; not a live operational queue.
