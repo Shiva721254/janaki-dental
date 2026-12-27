@@ -1,0 +1,13 @@
+# V5 hosted verification result — 27 December 2026
+
+Exact tested revision: `dc5eaa7371b0adc480e628f568a0ac8bdbf6f198` on `review/jdc-synthetic-components-v5-20261227`.
+[Hosted run 52138526485](https://github.com/Shiva721254/janaki-dental/actions/runs/52138526485), job 161221736999: success. Checked exact checkout and completed job logs independently. All work remains synthetic and isolated.
+
+- Reviewed action pin policy: passed (four immutable Node.js 24 pins).
+- Hosted .NET SDK 10.0.405: build succeeded, zero warnings/errors; 223 assertions passed (clinic 21, mobile 40, appointments 100, clinical concept 21, billing concept 31, static render 10).
+- WebAssembly preview build and temporary local publish succeeded, zero build warnings/errors; optional wasm-tools workload absent, publish not fully optimized. Published output started in Chromium on runner loopback only.
+- 74 bounded interactive Chromium browser checks passed. All five sections rendered without page-level horizontal overflow at 1280 and 320 CSS pixels; narrow-view keyboard focus and labelled inputs, clinic cancellation/confirmation/role denial, shared synthetic mobile directory/filter/lock/reset, appointment conflict preservation/reschedule/check-in/complete/discard, clinical draft/reset, billing add/preview/remove, and reload reset passed. No browser local/session data, service worker registrations, external page requests, or runtime errors observed.
+- Separate local strict rebuild succeeded (zero warnings/errors), 223 assertions passed, pinned analyzer on 37 handwritten C# and trailing Razor code trees reported zero violations; JS syntax and independent 94 function-body length checks passed.
+- Prior runs 52137759383 and 52138178462 failed the browser harness, not compilation: R02 corrected search activation, R03 corrected exact Unicode punctuation (the observed caption was “Demonstration draft — not saved”, not ASCII hyphen). No assertions dropped. Fresh R03 passed all checks.
+
+This does not establish full WCAG/keyboard coverage, physical-device/PWA installation or offline synchronization, actual role authorization or integrated clinical or payment safety; local Windows WASM task-host IPC remained restricted. Shared directory is in-memory only, appointment and treatment fixtures remain separate. No real data, real integration, production access, merge, or deployment authorized or performed. P00/P01/P02 accepted; P03 conditional 5/8; P04/P05 held; P06 standalone conditional. E06, WP06-AT-04, full WP06-AT-12, WP07, WP08/R9, V16/V18, OFF-02/05, OP-02 and all other outstanding gates remain mandatory.
