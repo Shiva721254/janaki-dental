@@ -612,12 +612,12 @@ async function verifyLinkedAppointment(client) {
 
 async function verifyLinkedOutcomes(client) {
   await click(client, '#v17-reschedule-review');
-  await expect(client, 'V20 linked reschedule result has rendered before next interaction', has('.reschedule-result', 'No change was made'));
+  await expect(client, 'V20 linked reschedule result has rendered before next interaction', has('.reschedule-result', 'Availability is not confirmed; no change was made.'));
   await control(client, '#v18-lifecycle-target', 'cancelled', 'change');
   await control(client, '#v18-lifecycle-scenario', 'before', 'change');
   await click(client, '#v18-lifecycle-review');
   await expect(client, 'V20 linked lifecycle rule has been reviewed', has('.lifecycle-result', 'hypothetical scenario matches'));
-  await expect(client, 'V20 linked reviews remain advisory and unchanged', `${has('.reschedule-result', 'No change was made')} && ${has('.lifecycle-result', 'no status was changed')} && ${totals([1, 1, 1, 0])}`);
+  await expect(client, 'V20 linked reviews remain advisory and unchanged', `${has('.reschedule-result', 'Availability is not confirmed; no change was made.')} && ${has('.lifecycle-result', 'no status was changed')} && ${totals([1, 1, 1, 0])}`);
 }
 
 async function verifyLinkedClear(client) {
