@@ -4,13 +4,25 @@
 <section class="slot-preview" aria-labelledby="v16-slot-heading">
     <h2 id="v16-slot-heading">Appointment draft review</h2>
     <p>Review a 30-minute fictional slot against the loaded day. This is not a booking, reservation or availability confirmation.</p>
-    @if (Patients.Count == 1 && Patients[0].IsActive)
+    @if (Patients.Count == 1 && Patients[0].IsActive && Patients[0].PatientId != Guid.Empty)
     {
         <p>Draft patient: <strong>@Patients[0].FullName</strong></p>
     }
     else
     {
         <p class="slot-patient-warning">Retrieve one active synthetic patient before reviewing a draft.</p>
+    }
+    @if (EligibleFocusedPatient is { } scopedPatient)
+    {
+        <button id="jdc-v21-booking-handoff" class="slot-patient-link" type="button"
+                aria-pressed="@(linkedPatientId is not null ? "true" : "false")"
+                @onclick="TogglePatientLink">
+            @(linkedPatientId is not null ? "Clear linked draft patient" : "Use selected patient in draft")
+        </button>
+        @if (linkedPatientId is not null)
+        {
+            <p class="slot-patient-linked" id="jdc-v21-booking-context" role="status">Linked from patient registry: @(scopedPatient.FullName). Draft only.</p>
+        }
     }
     <p>Clinic date: @ClinicDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) (Kathmandu)</p>
     <div class="slot-controls">
@@ -40,17 +52,50 @@
     [Parameter] public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = [];
     [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
     [Parameter] public DateOnly ClinicDate { get; set; }
+    [Parameter] public Guid? FocusedPatientId { get; set; }
     private int chair = 1;
     private int minute = 600;
+    private Guid? linkedPatientId;
     private JdcV16SlotReview? review;
     private readonly JdcV19ReviewSnapshot reviewSnapshot = new();
+    private PatientDetailsDto? EligibleFocusedPatient => Patients.Count == 1 && Patients[0].IsActive &&
+        Patients[0].PatientId != Guid.Empty && Patients[0].PatientId == FocusedPatientId ? Patients[0] : null;
 
     protected override void OnParametersSet()
     {
-        if (reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments)) ClearReview();
+        if (reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments) ||
+            linkedPatientId is Guid id && EligibleFocusedPatient?.PatientId != id)
+            ClearPatientLink();
     }
+
+    private void TogglePatientLink()
+    {
+        var eligible = EligibleFocusedPatient;
+        if (eligible is null || linkedPatientId == eligible.PatientId)
+        {
+            ClearPatientLink();
+            return;
+        }
+        linkedPatientId = eligible.PatientId;
+        ClearReview();
+    }
+
+    private void ClearPatientLink()
+    {
+        linkedPatientId = null;
+        ClearReview();
+    }
+
     private void ClearReview() => review = null;
-    private void Review() => review = JdcV16SlotPreview.Review(ClinicDate, chair, minute, Patients, Appointments);
+    private void Review()
+    {
+        if (linkedPatientId is Guid id && EligibleFocusedPatient?.PatientId != id)
+        {
+            ClearPatientLink();
+            return;
+        }
+        review = JdcV16SlotPreview.Review(ClinicDate, chair, minute, Patients, Appointments);
+    }
 
     private static string ReviewMessage(JdcV16SlotReview outcome) => outcome switch
     {

@@ -64,6 +64,51 @@ public sealed class JdcV15ReadClientTests
             new JdcV15ReadClient(http).SearchPatientsAsync("Synthetic", CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PatientListRejectsEmptyOrDuplicateIdentity(bool duplicate)
+    {
+        var patient = new PatientDetailsDto(Guid.NewGuid(), "SYN-001", "Synthetic patient", null, null, string.Empty, true, 1, Start, Start);
+        var rows = duplicate ? new[] { patient, patient with { FullName = "Synthetic duplicate" } }
+            : new[] { patient with { PatientId = Guid.Empty } };
+        using var http = CreateHttp("/api/v1/patients?search=Synthetic", () => JsonResponse(rows));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new JdcV15ReadClient(http).SearchPatientsAsync("Synthetic", CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AppointmentListRejectsEmptyOrDuplicateIdentity(bool duplicate)
+    {
+        var row = new AppointmentDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, 2, Start, Start.AddMinutes(30), AppointmentStatus.Scheduled, 4);
+        var rows = duplicate ? new[] { row, row with { ChairNumber = 3 } } : new[] { row with { AppointmentId = Guid.Empty } };
+        using var http = CreateHttp("/api/v1/appointments?clinicDate=2026-12-27", () => JsonResponse(rows));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new JdcV15ReadClient(http).ListAppointmentsAsync(ClinicDate, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task DistinctPatientIdentitiesRemainValid()
+    {
+        var patient = new PatientDetailsDto(Guid.NewGuid(), "SYN-001", "Synthetic patient", null, null, string.Empty, true, 1, Start, Start);
+        var rows = new[] { patient, patient with { PatientId = Guid.NewGuid(), ClinicNumber = "SYN-002" } };
+        using var http = CreateHttp("/api/v1/patients?search=Synthetic", () => JsonResponse(rows));
+        var result = await new JdcV15ReadClient(http).SearchPatientsAsync("Synthetic", CancellationToken.None);
+        Assert.Equal(rows, result);
+    }
+
+    [Fact]
+    public async Task DistinctAppointmentsCanSharePatientAndFixtureDentistIdentity()
+    {
+        var row = new AppointmentDto(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, null, 2, Start, Start.AddMinutes(30), AppointmentStatus.Scheduled, 4);
+        var rows = new[] { row, row with { AppointmentId = Guid.NewGuid(), StartUtc = Start.AddHours(1), EndUtc = Start.AddMinutes(90) } };
+        using var http = CreateHttp("/api/v1/appointments?clinicDate=2026-12-27", () => JsonResponse(rows));
+        var result = await new JdcV15ReadClient(http).ListAppointmentsAsync(ClinicDate, CancellationToken.None);
+        Assert.Equal(rows, result);
+    }
+
     [Fact]
     public async Task CancellationIsPreserved()
     {

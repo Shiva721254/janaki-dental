@@ -7,4 +7,10 @@
 .reschedule-controls select:focus-visible, .reschedule-controls button:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
 .reschedule-result { padding: 0.75rem; color: #15362f; background: #e3eee8; border-radius: 0.5rem; }
 .reschedule-empty { color: #45554e; }
-@media (max-width: 480px) { .reschedule-controls { grid-template-columns: minmax(0, 1fr); } }
+.reschedule-comparison { padding: 0.75rem; border: 1px solid #cedbd3; border-radius: 0.5rem; }
+.reschedule-comparison h3 { margin: 0; font-size: 1rem; }
+.reschedule-comparison dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 0.75rem 0; }
+.reschedule-comparison dt { color: #45554e; }
+.reschedule-comparison dd { margin: 0.25rem 0 0; font-weight: 600; }
+.reschedule-comparison p { margin: 0; }
+@media (max-width: 480px) { .reschedule-controls, .reschedule-comparison dl { grid-template-columns: minmax(0, 1fr); } }

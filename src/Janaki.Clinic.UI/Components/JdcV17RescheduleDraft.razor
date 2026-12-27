@@ -45,6 +45,23 @@
         @if (review is not null)
         {
             <p class="reschedule-result" role="status">@ReviewMessage(review.Value)</p>
+            @if (ReviewedOriginal is { } original)
+            {
+                <section id="jdc-v21-reschedule-comparison" class="reschedule-comparison" aria-labelledby="jdc-v21-comparison-heading">
+                    <h3 id="jdc-v21-comparison-heading">Original and proposed appointment (Kathmandu)</h3>
+                    <dl>
+                        <div>
+                            <dt>Original appointment</dt>
+                            <dd id="jdc-v21-original-slot">@OriginalSlot(original)</dd>
+                        </div>
+                        <div>
+                            <dt>Proposed review slot</dt>
+                            <dd id="jdc-v21-proposed-slot">@ProposedSlot</dd>
+                        </div>
+                    </dl>
+                    <p id="jdc-v21-slot-change">@ChangeSummary(original)</p>
+                </section>
+            }
         }
     }
 </section>
@@ -75,6 +92,22 @@
             ? Array.FindIndex(Eligible, row => row.AppointmentId == id) : -1;
         ClearReview();
     }
+
+    private AppointmentDto? ReviewedOriginal => review is JdcV17RescheduleOutcome.VisibleConflict
+        or JdcV17RescheduleOutcome.NoVisibleConflict or JdcV17RescheduleOutcome.UnchangedSlot
+        ? Eligible.ElementAtOrDefault(selectedIndex) : null;
+
+    private string OriginalSlot(AppointmentDto row) =>
+        $"Chair {row.ChairNumber}, {JdcV14ClinicDay.DisplayTime(row.StartUtc, ClinicDate)} - {JdcV14ClinicDay.DisplayTime(row.EndUtc, ClinicDate)}";
+
+    private string ProposedSlot => $"Chair {chair}, {DisplayMinute(minute)} - {DisplayMinute(minute + 30)}";
+
+    private static string DisplayMinute(int value) =>
+        TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(value)).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    private string ChangeSummary(AppointmentDto row) => JdcV17ReschedulePreview.IsSameSlot(row, chair, minute)
+        ? "Proposed chair and time match the original."
+        : "Proposed chair or time differs from the original.";
 
     private void ClearReview() => review = null;
 

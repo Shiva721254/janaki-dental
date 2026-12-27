@@ -42,8 +42,9 @@
             <JdcV14PatientRegistry Patients="patients" Appointments="appointments" ClinicDate="clinicDate" OnPatientSelectionChanged="SetFocusedPatient" />
             <JdcV14Appointments Appointments="appointments" Patients="patients" ClinicDate="clinicDate" FocusedPatientId="focusedPatientId" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
         </div>
-        <JdcV14MobileAgenda Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
-        <JdcV16AppointmentDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
+        <JdcV21TreatmentCatalogue />
+        <JdcV14MobileAgenda Appointments="appointments" Patients="patients" ClinicDate="clinicDate" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
+        <JdcV16AppointmentDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" FocusedPatientId="focusedPatientId" />
         <JdcV17RescheduleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" ReviewAppointmentId="reviewAppointmentId" />
         <JdcV18LifecycleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" ReviewAppointmentId="reviewAppointmentId" />
     }

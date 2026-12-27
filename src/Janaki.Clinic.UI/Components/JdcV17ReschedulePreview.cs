@@ -45,6 +45,6 @@ public static class JdcV17ReschedulePreview
         _ => JdcV17RescheduleOutcome.InvalidDraft
     };
 
-    private static bool IsSameSlot(AppointmentDto original, int chair, int minute) =>
+    internal static bool IsSameSlot(AppointmentDto original, int chair, int minute) =>
         original.ChairNumber == chair && original.StartUtc.ToOffset(TimeSpan.FromMinutes(345)).TimeOfDay == TimeSpan.FromMinutes(minute);
 }

@@ -38,6 +38,7 @@ public sealed class JdcV16SlotPreviewTests
     {
         Assert.Equal(JdcV16SlotReview.ActivePatientRequired, JdcV16SlotPreview.Review(Day, 1, 600, [], []));
         Assert.Equal(JdcV16SlotReview.ActivePatientRequired, JdcV16SlotPreview.Review(Day, 1, 600, [Patient(false)], []));
+        Assert.Equal(JdcV16SlotReview.ActivePatientRequired, JdcV16SlotPreview.Review(Day, 1, 600, [Patient(true) with { PatientId = Guid.Empty }], []));
         Assert.Equal(JdcV16SlotReview.ActivePatientRequired, JdcV16SlotPreview.Review(Day, 1, 600, [Patient(true), Patient(true)], []));
     }
 

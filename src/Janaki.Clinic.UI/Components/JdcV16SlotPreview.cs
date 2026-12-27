@@ -19,7 +19,7 @@ public static class JdcV16SlotPreview
     {
         if (day == DateOnly.MinValue || day == DateOnly.MaxValue || chair is < 1 or > 3 || minute is < 540 or > 960 || minute % 30 != 0)
             return JdcV16SlotReview.InvalidDraft;
-        if (patients.Count != 1 || !patients[0].IsActive) return JdcV16SlotReview.ActivePatientRequired;
+        if (patients.Count != 1 || !patients[0].IsActive || patients[0].PatientId == Guid.Empty) return JdcV16SlotReview.ActivePatientRequired;
         var start = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), KathmanduOffset).AddMinutes(minute);
         return appointments.Any(row => VisibleOverlap(row, chair, start, start.AddMinutes(30)))
             ? JdcV16SlotReview.VisibleConflict : JdcV16SlotReview.NoVisibleConflict;

@@ -83,6 +83,7 @@
 
     private string _status = string.Empty;
     private bool showFocusedOnly;
+    private Guid? previousReviewAppointmentId;
     private (Guid? PatientId, DateOnly Day, IReadOnlyList<PatientDetailsDto>? Patients, IReadOnlyList<AppointmentDto>? Appointments) previous;
 
     private bool FocusedPatientIsScoped => FocusedPatientId is Guid patientId && Patients.Any(patient => patient.PatientId == patientId);
@@ -93,6 +94,18 @@
             || !ReferenceEquals(previous.Patients, Patients) || !ReferenceEquals(previous.Appointments, Appointments))
             showFocusedOnly = false;
         previous = (FocusedPatientId, ClinicDate, Patients, Appointments);
+        RevealIncomingReview();
+    }
+
+    private void RevealIncomingReview()
+    {
+        if (ReviewAppointmentId is Guid id && id != previousReviewAppointmentId &&
+            ReviewableIds().Contains(id) && !VisibleAppointments().Any(row => row.AppointmentId == id))
+        {
+            _status = string.Empty;
+            showFocusedOnly = false;
+        }
+        previousReviewAppointmentId = ReviewAppointmentId;
     }
 
     private AppointmentDto[] VisibleAppointments()
