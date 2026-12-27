@@ -1,0 +1,64 @@
+.mobile-agenda {
+  min-width: 0;
+  color: var(--jdc-ui-ink, #253e38);
+}
+
+.mobile-agenda h2 {
+  margin: 0 0 .25rem;
+  font-size: 1.25rem;
+}
+
+.agenda-date, .agenda-chair {
+  margin: 0;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+
+.agenda-list {
+  list-style: none;
+  margin: .75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: .625rem;
+}
+
+.agenda-card {
+  min-width: 0;
+  display: grid;
+  gap: .375rem;
+  padding: .875rem;
+  border: 1px solid #aebfb7;
+  border-radius: .75rem;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.agenda-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem .75rem;
+  align-items: baseline;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.agenda-status {
+  padding: .125rem .5rem;
+  background: var(--jdc-brand-sage, #e2ebdf);
+  border-radius: .5rem;
+  color: var(--jdc-ui-ink, #253e38);
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+.agenda-patient {
+  margin: 0;
+  font-weight: 600;
+}
+
+.agenda-empty {
+  margin: .75rem 0 0;
+  padding: .875rem;
+  border: 1px solid #aebfb7;
+  border-radius: .75rem;
+}

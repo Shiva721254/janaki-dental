@@ -1,0 +1,51 @@
+@using Janaki.Contracts
+
+<section class="patient-registry" aria-labelledby="jdc-v14-patients-heading">
+    <header class="registry-header">
+        <h2 id="jdc-v14-patients-heading">Patient registry</h2>
+        <p>Read-only synthetic patient records</p>
+    </header>
+    <label for="jdc-v14-patient-query">Search by name or clinic number</label>
+    <input id="jdc-v14-patient-query" type="search" autocomplete="off" @bind="query" @bind:event="oninput" />
+    @{
+        var visible = Patients.Where(MatchesQuery).ToArray();
+    }
+    <p class="registry-status" role="status">@visible.Length patient(s) shown</p>
+    @if (Patients.Count == 0)
+    {
+        <p class="registry-empty">No patient records available.</p>
+    }
+    else if (visible.Length == 0)
+    {
+        <p class="registry-empty">No patients match your search.</p>
+    }
+    else
+    {
+        <ul class="patient-list" aria-label="Patient records" role="list">
+            @foreach (var patient in visible)
+            {
+                <li @key="patient.PatientId">
+                    <div class="patient-identity">
+                        <strong>@patient.FullName</strong>
+                        <span>Clinic number: @patient.ClinicNumber</span>
+                    </div>
+                    <span class="patient-status">@(patient.IsActive ? "Active" : "Inactive")</span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = Array.Empty<PatientDetailsDto>();
+
+    private string query = string.Empty;
+
+    private bool MatchesQuery(PatientDetailsDto patient)
+    {
+        var search = query.Trim();
+        return search.Length == 0 || patient.FullName.Contains(search, StringComparison.OrdinalIgnoreCase)
+            || patient.ClinicNumber.Contains(search, StringComparison.OrdinalIgnoreCase);
+    }
+}

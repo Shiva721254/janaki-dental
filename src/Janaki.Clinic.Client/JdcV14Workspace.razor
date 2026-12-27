@@ -1,0 +1,25 @@
+@using System.Globalization
+
+<main class="v14-workspace">
+    <header class="workspace-header">
+        <p class="workspace-brand">JANAKI DENTAL CLINIC</p>
+        <h1>Clinic workspace</h1>
+        <p role="status">Synthetic records only. Read-only demonstration; not connected to a clinic.</p>
+        <label for="v14-clinic-date">Clinic date (Kathmandu)</label>
+        <select id="v14-clinic-date" @bind="selectedDay">
+            <option value="first">@JdcV14SyntheticData.FirstDay.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</option>
+            <option value="next">@JdcV14SyntheticData.SecondDay.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</option>
+        </select>
+    </header>
+    <JdcV14DailySummary Appointments="JdcV14SyntheticData.Appointments" ClinicDate="clinicDate" />
+    <div class="workspace-grid">
+        <JdcV14PatientRegistry Patients="JdcV14SyntheticData.Patients" />
+        <JdcV14Appointments Appointments="JdcV14SyntheticData.Appointments" Patients="JdcV14SyntheticData.Patients" ClinicDate="clinicDate" />
+    </div>
+    <JdcV14MobileAgenda Appointments="JdcV14SyntheticData.Appointments" Patients="JdcV14SyntheticData.Patients" ClinicDate="clinicDate" />
+</main>
+
+@code {
+    private string selectedDay = "first";
+    private DateOnly clinicDate => selectedDay == "next" ? JdcV14SyntheticData.SecondDay : JdcV14SyntheticData.FirstDay;
+}

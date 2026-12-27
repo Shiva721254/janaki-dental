@@ -1,0 +1,23 @@
+@using Janaki.Contracts
+
+@{
+    var rows = JdcV14ClinicDay.Rows(Appointments, ClinicDate);
+}
+
+<section class="daily-summary" aria-label="Daily appointment totals">
+    <h2>Daily appointment totals</h2>
+    <dl class="summary-grid" aria-live="polite">
+        <div><dt>Scheduled</dt><dd>@Count(rows, AppointmentStatus.Scheduled)</dd></div>
+        <div><dt>Completed</dt><dd>@Count(rows, AppointmentStatus.Completed)</dd></div>
+        <div><dt>Cancelled</dt><dd>@Count(rows, AppointmentStatus.Cancelled)</dd></div>
+        <div><dt>No-show</dt><dd>@Count(rows, AppointmentStatus.NoShow)</dd></div>
+    </dl>
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
+    [Parameter] public DateOnly ClinicDate { get; set; }
+
+    private static int Count(AppointmentDto[] rows, string status) => rows
+        .Count(row => string.Equals(row.Status, status, StringComparison.Ordinal));
+}

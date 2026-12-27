@@ -1,0 +1,69 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+@{
+    var rows = VisibleAppointments();
+}
+
+<section class="appointment-panel" aria-label="Appointments">
+    <header class="appointment-header">
+        <div>
+            <h2>Appointments</h2>
+            <p>@ClinicDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) · Kathmandu time</p>
+        </div>
+        <label class="status-filter">
+            Status
+            <select @bind="_status">
+                <option value="">All statuses</option>
+                <option value="@AppointmentStatus.Scheduled">Scheduled</option>
+                <option value="@AppointmentStatus.Completed">Completed</option>
+                <option value="@AppointmentStatus.Cancelled">Cancelled</option>
+                <option value="@AppointmentStatus.NoShow">No-show</option>
+            </select>
+        </label>
+    </header>
+    <p class="appointment-count" role="status">@rows.Length appointment(s) shown</p>
+    @if (rows.Length == 0)
+    {
+        <p class="appointment-empty">No appointments match this date and status.</p>
+    }
+    else
+    {
+        <ul class="appointment-list" role="list">
+            @foreach (var row in rows)
+            {
+                <li class="appointment-card" @key="row.AppointmentId">
+                    <div class="appointment-time">
+                        <time datetime="@(row.StartUtc.ToString("O", CultureInfo.InvariantCulture))">@DisplayTime(row.StartUtc)</time>
+                        <span>–</span>
+                        <time datetime="@(row.EndUtc.ToString("O", CultureInfo.InvariantCulture))">@DisplayTime(row.EndUtc)</time>
+                    </div>
+                    <div class="appointment-patient">
+                        <strong>@JdcV14ClinicDay.PatientLabel(row.PatientId, Patients)</strong>
+                        <span>Chair @row.ChairNumber</span>
+                    </div>
+                    <span class="appointment-status">@JdcV14ClinicDay.StatusLabel(row.Status)</span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = [];
+
+    [Parameter]
+    public DateOnly ClinicDate { get; set; }
+
+    private string _status = string.Empty;
+
+    private AppointmentDto[] VisibleAppointments() => JdcV14ClinicDay.Rows(Appointments, ClinicDate)
+        .Where(row => _status.Length == 0 || string.Equals(row.Status, _status, StringComparison.Ordinal))
+        .ToArray();
+
+    private string DisplayTime(DateTimeOffset instant) => JdcV14ClinicDay.DisplayTime(instant, ClinicDate);
+}

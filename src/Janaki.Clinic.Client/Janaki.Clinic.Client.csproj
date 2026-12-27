@@ -3,6 +3,17 @@
     <TargetFramework>net10.0</TargetFramework>
     <ServiceWorkerAssetsManifest>service-worker-assets.js</ServiceWorkerAssetsManifest>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(JdcV14SyntheticUi)' == 'true' and '$(Configuration)' == 'Debug'">
+    <DefineConstants>$(DefineConstants);JDC_V14_SYNTHETIC_UI</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(JdcV14SyntheticUi)' != 'true' or '$(Configuration)' != 'Debug'">
+    <Compile Remove="JdcV14SyntheticData.cs" />
+    <Content Remove="JdcV14Workspace.razor;JdcV14Workspace.razor.css" />
+    <RazorComponent Remove="JdcV14Workspace.razor" />
+  </ItemGroup>
+  <Target Name="RejectSyntheticRelease" BeforeTargets="PrepareForBuild" Condition="'$(JdcV14SyntheticUi)' == 'true' and '$(Configuration)' != 'Debug'">
+    <Error Text="JDC-V14 synthetic workspace may only be built in Debug for isolated verification." />
+  </Target>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" PrivateAssets="all" />
