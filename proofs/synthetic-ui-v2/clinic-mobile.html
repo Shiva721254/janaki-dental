@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Janaki Dental Clinic — Mobile workspace prototype</title>
+<style>
+:root{color-scheme:light;--ivory:#FBF7F0;--paper:#fffdfa;--teal:#15574E;--ink:#253E38;--sage:#E2EBDF;--muted:#4b655d;--line:#cbd9ce;--peach:#f5e4d8;--radius:18px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--ivory);color:var(--ink);font:1rem/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+a{color:var(--teal)}
+button,input,select{font:inherit;color:inherit;min-height:44px;max-width:100%}
+button,select{cursor:pointer}
+button{border:1px solid var(--teal);background:var(--paper);color:var(--teal);border-radius:11px;padding:.62rem .8rem;font-weight:650}
+button:hover{background:var(--sage)}
+button[aria-pressed=true],button.primary{background:var(--teal);color:white}
+button:disabled{opacity:.6;cursor:not-allowed}
+button[aria-disabled=true]{opacity:.55;cursor:not-allowed}
+:focus-visible{outline:3px solid #15574e;outline-offset:3px}
+.skip{position:absolute;top:.5rem;left:.5rem;transform:translateY(-160%);background:var(--paper);padding:.75rem;z-index:5}
+.skip:focus{transform:translateY(0)}
+header{background:var(--teal);color:var(--paper)}
+.shell{width:min(100%,960px);margin-inline:auto;padding-inline:clamp(.85rem,3vw,2.4rem)}
+.masthead{display:flex;align-items:center;gap:.8rem;padding-block:1.15rem;min-width:0}
+.brand-mark{width:3.1rem;height:3.1rem;flex:none;border:1px solid #88aa9b;border-radius:1rem;background:#22675c;display:grid;place-items:center}
+.brand-mark span{font-size:1.2rem;font-family:Georgia,serif;letter-spacing:-.07em;font-weight:600}
+.brand h1{font-size:clamp(1rem,4vw,1.35rem);font-family:Georgia,serif;margin:0;font-weight:600;line-height:1.25}
+.brand p{margin:.16rem 0 0;color:#e3eee6;font-size:.81rem}
+.notice{background:#f2e5d7;border-bottom:1px solid #e4d1bf;padding:.65rem 0;font-size:.8rem}
+.notice p{margin:0;display:flex;gap:.45rem;align-items:baseline}
+.notice strong{color:#654034}
+.layout{padding-block:1.1rem 2rem;display:grid;gap:1.15rem}
+.section-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(75px,1fr));gap:.35rem;background:#e8ede5;padding:.35rem;border-radius:14px}
+.section-nav button{padding:.45rem .15rem;border-color:transparent;background:transparent;min-height:49px;overflow-wrap:normal;font-size:.86rem}
+.section-nav button[aria-pressed=true]{background:var(--paper);border-color:#9bb2a3;color:var(--teal);box-shadow:0 2px 6px #253e3810}
+.section-nav button[aria-pressed=true]::after{content:"";height:3px;width:1.6rem;display:block;margin:.2rem auto 0;border-radius:4px;background:var(--teal)}
+.main{min-width:0;display:grid;gap:1rem}
+.eyebrow{font-size:.77rem;letter-spacing:.07em;color:var(--muted);font-weight:700;text-transform:uppercase;margin:0}
+h2{font-family:Georgia,serif;color:var(--teal);font-size:clamp(1.7rem,5vw,2.5rem);line-height:1.15;margin:.25rem 0 .45rem;font-weight:600}
+h3,h4{margin:0;font-size:1rem}
+.intro p{margin:.25rem 0;color:var(--muted);font-size:.9rem}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:clamp(.8rem,2.5vw,1.2rem);min-width:0}
+.agenda-controls{display:grid;gap:.75rem}
+.day-picker{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.4rem;align-items:center}
+.day-picker button{width:44px;padding:.3rem;font-size:1.25rem}
+.day-label{text-align:center;min-width:0}
+.day-label strong{display:block;font-size:.95rem;overflow-wrap:anywhere}
+.day-label span{font-size:.76rem;color:var(--muted)}
+.day-options{display:flex;gap:.4rem;flex-wrap:wrap}
+.day-options button{flex:1}
+.week{display:grid;grid-template-columns:repeat(auto-fit,minmax(58px,1fr));gap:.35rem}
+.week button{font-size:.8rem;padding:.4rem}
+.week button span{display:block;font-size:.93rem}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+.stat{background:var(--sage);border:1px solid var(--line);border-radius:12px;padding:.75rem}
+.stat strong{display:block;color:var(--teal);font-size:1.5rem;line-height:1.2;font-family:Georgia,serif}
+.stat span{font-size:.78rem;color:var(--muted)}
+.list-header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;margin:1.12rem 0 .65rem}
+.list-header p{margin:0;color:var(--muted);font-size:.78rem}
+.items{display:grid;gap:.65rem}
+.appointment{display:grid;gap:.65rem;border-left:4px solid #638B7C}
+.appointment.cancelled{border-left-color:#D39A84}
+.time-row{display:flex;align-items:flex-start;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.time{color:var(--teal);font-size:1.05rem;font-weight:750;font-variant-numeric:tabular-nums}
+.status{display:inline-flex;align-items:center;gap:.35rem;background:var(--sage);color:#284b39;padding:.2rem .55rem;border-radius:30px;font-size:.73rem;font-weight:700}
+.status.cancelled{background:var(--peach);color:#734234}
+.item-body p{margin:.2rem 0;font-size:.85rem;color:var(--muted)}
+.item-body h4{overflow-wrap:anywhere;color:var(--ink)}
+.meta{display:flex;flex-wrap:wrap;gap:.4rem .8rem;color:var(--muted);font-size:.83rem}
+.meta span+span::before{content:"·";margin-right:.5rem}
+details{border-top:1px solid #e3ebe3;margin-top:.25rem}
+summary{cursor:pointer;min-height:44px;padding:.65rem 0;line-height:1.6;color:var(--teal);font-weight:650;font-size:.85rem}
+details p{margin:.05rem 0 .45rem;font-size:.85rem;color:var(--muted)}
+.search label,.state-picker label{display:block;font-weight:650;font-size:.85rem;margin-bottom:.3rem}
+.search-row{display:flex;flex-wrap:wrap;gap:.5rem}
+input,select{border:1px solid #839b8d;background:var(--paper);border-radius:10px;padding:.65rem .7rem;width:100%;min-width:0}
+.search-row input{flex:1 1 11rem}
+.search-row button{flex:1 1 auto}
+.search p{color:var(--muted);font-size:.78rem;margin:.5rem 0 0}
+.directory-card{display:grid;gap:.5rem}
+.person-line{display:flex;align-items:center;gap:.65rem;min-width:0}
+.avatar{flex:none;width:2.65rem;height:2.65rem;border-radius:13px;background:var(--sage);display:grid;place-items:center;color:var(--teal);font-weight:750}
+.person-line .item-body{min-width:0}
+.person-line .item-body p{overflow-wrap:anywhere}
+.catalogue-card{display:grid;gap:.55rem}
+.treatment-meta{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.treatment-meta>div{background:#f2f5ee;padding:.65rem;border-radius:10px}
+.treatment-meta strong{display:block;color:var(--teal);font-size:.9rem}
+.treatment-meta span{color:var(--muted);font-size:.73rem}
+.empty{padding:1.5rem .85rem;text-align:center;border:1px dashed #b6c8bc;background:#f4f6ef;border-radius:14px}
+.empty p{color:var(--muted);font-size:.9rem;margin:.3rem 0 0}
+.state-panel{background:#f2f5ee;padding:.65rem .85rem}
+.state-panel details{border:0;margin:0}
+.state-panel summary{display:flex;align-items:center;justify-content:space-between;gap:.45rem;padding:.45rem 0;list-style:none;font-size:.86rem}
+.state-panel summary::-webkit-details-marker{display:none}
+.state-panel summary::after{content:"+";font-size:1.2rem;font-weight:600}
+.state-panel details[open] summary::after{content:"−"}
+.review-summary{display:flex;flex-direction:column;min-width:0}
+.review-summary small{font-size:.76rem;font-weight:400;color:var(--muted)}
+.state-picker{margin:.65rem 0}
+.state-message{color:var(--muted);font-size:.8rem;margin:0}
+.filter-row{display:flex;align-items:center;justify-content:space-between;gap:.55rem;flex-wrap:wrap;margin:.1rem 0 .65rem}
+.filter-row label{color:var(--muted);font-size:.8rem;font-weight:650}
+.filter-row select{width:auto;flex:0 1 11rem;background:var(--paper)}
+.filter-row input{min-width:0}
+.block-view{min-height:220px;display:grid;align-content:center;justify-items:start;gap:.6rem}
+.block-view h2{margin:0;font-size:1.7rem}
+.block-view p{margin:0;color:var(--muted)}
+.block-symbol{padding:.55rem .8rem;background:var(--sage);border-radius:10px;color:var(--teal);font-weight:700}
+footer{border-top:1px solid var(--line);padding:1rem 0;color:var(--muted);font-size:.76rem}
+footer p{margin:.15rem 0}
+.screen-reader{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+@media(min-width:700px){.layout{grid-template-columns:minmax(0,1fr) 250px;align-items:start;gap:1.6rem}.section-nav{grid-column:1/-1}.state-panel{grid-column:2;grid-row:2}.main{grid-column:1;grid-row:2}.appointment{grid-template-columns:minmax(130px,.8fr) minmax(0,1.2fr)}.appointment details{grid-column:1/-1}.directory-card,.catalogue-card{padding:1rem}.items.catalogue{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:390px){.layout{gap:.7rem;padding-block:.8rem 1.4rem}.masthead{padding-block:.8rem}.brand-mark{width:2.7rem;height:2.7rem}.card{padding:.75rem}.day-picker{gap:.3rem}.day-label strong{font-size:.9rem}.day-options button{padding-inline:.4rem;font-size:.85rem}.stat{padding:.55rem .7rem}.stat strong{font-size:1.25rem}.section-nav button{min-height:44px}.intro p{font-size:.84rem}}
+@media(max-width:340px){.section-nav{gap:.2rem;padding:.25rem}.section-nav button{font-size:.8rem}.search-row input{flex-basis:100%}.filter-row select{flex:1 1 8rem}}
+@media(forced-colors:active){button[aria-pressed=true]{border:2px solid ButtonText}.status{border:1px solid CanvasText}.section-nav button[aria-pressed=true]::after{background:CanvasText}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a href="#main" class="skip">Skip to workspace</a>
+<header>
+ <div class="shell masthead">
+  <div class="brand-mark" aria-hidden="true"><span>JD</span></div>
+  <div class="brand"><h1>Janaki Dental Clinic</h1><p>Staff workspace · Mobile concept</p></div>
+ </div>
+</header>
+<div class="notice"><div class="shell"><p><strong>Prototype only.</strong> Fictional records; no live services or clinical actions.</p></div></div>
+<div class="shell layout">
+ <nav id="navigation" class="section-nav" aria-label="Workspace sections">
+  <button type="button" aria-pressed="true" data-view="schedule">Schedule</button>
+  <button type="button" aria-pressed="false" data-view="patients">Patients</button>
+  <button type="button" aria-pressed="false" data-view="catalogue">Catalogue</button>
+ </nav>
+ <aside class="card state-panel" aria-label="Prototype review controls">
+  <details id="review-controls">
+   <summary><span class="review-summary">Review controls<small id="preview-description">All sections · Available demo</small></span></summary>
+   <div class="state-picker"><label for="profile">Section access preview</label><select id="profile"><option value="all">All sections</option><option value="schedule">Schedule only</option><option value="directory">Patients and catalogue</option><option value="none">No sections</option></select></div>
+   <div class="state-picker"><label for="state">Preview a display state</label><select id="state"><option value="ready">Available demo</option><option value="loading">Loading</option><option value="unavailable">Unavailable connection</option><option value="locked">Locked / expired</option><option value="denied">Access denied</option></select></div>
+   <p class="state-message">Design review only. These fictional visibility previews are not staff roles or authorization. No network, session, storage or offline activity is active.</p>
+  </details>
+ </aside>
+ <main id="main" class="main" tabindex="-1">
+  <div id="available">
+   <section id="schedule" aria-labelledby="schedule-heading">
+    <div class="intro"><p class="eyebrow">Daily workspace</p><h2 id="schedule-heading" tabindex="-1">Schedule</h2><p>Clinic time · Asia/Kathmandu</p></div>
+    <div class="card agenda-controls">
+     <div class="day-picker">
+      <button id="prev" type="button" aria-label="Previous demo day" title="Previous demo day">‹</button>
+      <div class="day-label"><strong id="date-label">Sunday, 27 December</strong><span>2026 · Selected demo day</span></div>
+      <button id="next" type="button" aria-label="Next demo day" title="Next demo day">›</button>
+     </div>
+     <div class="day-options"><button type="button" id="today">Demo today</button><button type="button" id="week-toggle" aria-pressed="false" aria-expanded="false" aria-controls="week">Week summary</button></div>
+     <div id="week" class="week" hidden></div>
+     <div class="stats"><div class="stat"><strong id="booked">0</strong><span>Booked</span></div><div class="stat"><strong id="cancelled">0</strong><span>Cancelled</span></div></div>
+    </div>
+    <div class="list-header"><h3>Daily agenda</h3><p id="agenda-count">0 appointments</p></div>
+    <div class="filter-row"><label for="agenda-filter">Appointment status</label><select id="agenda-filter"><option value="all">All statuses</option><option value="Booked">Booked</option><option value="Cancelled">Cancelled</option></select></div>
+    <div id="agenda" class="items"></div>
+   </section>
+   <section id="patients" aria-labelledby="patients-heading" hidden>
+    <div class="intro"><p class="eyebrow">Directory</p><h2 id="patients-heading" tabindex="-1">Patients</h2><p>Read-only synthetic patient directory.</p></div>
+    <form class="card search" id="patient-form" role="search" aria-label="Demo patient search">
+     <label for="patient-query">Search by demo name or clinic number</label>
+     <div class="search-row"><input id="patient-query" type="search" autocomplete="off" placeholder="e.g. JD-1001"><button class="primary" type="submit">Search</button><button type="button" id="clear-patients">Clear</button></div>
+     <p>Use a demo identifier, not personal information.</p>
+     <div class="filter-row"><label for="patient-status">Patient status</label><select id="patient-status"><option value="all">All statuses</option><option value="Active">Active</option><option value="Inactive">Inactive</option></select></div>
+    </form>
+    <div class="list-header"><h3>Matching patients</h3><p id="patient-count"></p></div>
+    <div class="items" id="patient-list"></div>
+   </section>
+   <section id="catalogue" aria-labelledby="catalogue-heading" hidden>
+    <div class="intro"><p class="eyebrow">Services reference</p><h2 id="catalogue-heading" tabindex="-1">Catalogue</h2><p>Fictional fees in NPR; not clinic pricing.</p></div>
+    <form class="card search" id="treatment-form" role="search" aria-label="Demo catalogue search">
+     <label for="treatment-query">Search treatment name</label>
+     <div class="search-row"><input id="treatment-query" type="search" autocomplete="off" placeholder="e.g. Cleaning"><button class="primary" type="submit">Search</button><button type="button" id="clear-treatments">Clear</button></div>
+    </form>
+    <div class="list-header"><h3>Demo services</h3><p id="treatment-count"></p></div>
+    <div class="items catalogue" id="treatment-list"></div>
+   </section>
+  </div>
+  <section id="blocked" class="card block-view" aria-labelledby="blocked-heading" hidden>
+   <span class="block-symbol" id="blocked-label">Simulation</span><h2 id="blocked-heading" tabindex="-1">Workspace unavailable</h2><p id="blocked-copy"></p><button id="restore" type="button">Reset review preview</button>
+  </section>
+  <div id="announcements" class="screen-reader" role="status" aria-live="polite"></div>
+ </main>
+</div>
+<footer><div class="shell"><p>Staff mobile UI concept · Synthetic review</p><p>No installation, patient-data handling, booking, payment or operational approval.</p></div></footer>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const patients = [
+ {id:"JD-1001",name:"Demo Patient A",status:"Active"},
+ {id:"JD-1002",name:"Demo Patient B",status:"Active"},
+ {id:"JD-1003",name:"Demo Patient C",status:"Active"},
+ {id:"JD-1004",name:"Demo Patient D",status:"Inactive"}
+];
+const treatments = [
+ {name:"Consultation",duration:30,fee:500},
+ {name:"Cleaning",duration:45,fee:1500},
+ {name:"Filling",duration:45,fee:2000},
+ {name:"Follow-up",duration:20,fee:300}
+];
+const records = [
+ {day:27,time:"08:30–09:00",chair:1,patient:0,treatment:0,status:"Booked"},
+ {day:27,time:"09:15–10:00",chair:2,patient:1,treatment:1,status:"Booked"},
+ {day:27,time:"10:30–11:15",chair:1,patient:2,treatment:2,status:"Cancelled"},
+ {day:27,time:"13:00–13:20",chair:2,patient:3,treatment:3,status:"Booked"},
+ {day:28,time:"08:30–09:00",chair:1,patient:1,treatment:0,status:"Booked"},
+ {day:30,time:"11:00–11:20",chair:2,patient:0,treatment:3,status:"Booked"}
+];
+const state = {view:"schedule",day:27,week:false,mode:"ready",profile:"all",patientSearch:""};
+const views = ["schedule","patients","catalogue"];
+const profiles = {all:views,schedule:["schedule"],directory:["patients","catalogue"],none:[]};
+const demoStates = {
+ loading:["Loading","A workspace check is in progress.","This is a manual preview; no request is running."],
+ unavailable:["Unavailable","Connection unavailable","No data is shown. No connection or offline storage has been used."],
+ locked:["Locked","Workspace locked","No records are displayed. Real session expiry and reauthentication remain unimplemented."],
+ denied:["Denied","Access unavailable","No records are displayed. No permissions have been evaluated."],
+ noSections:["Preview only","No visible sections","The fictional section-access preview currently allows no workspace sections."]
+};
+function empty(title, text) {
+ return `<div class="empty"><h3>${title}</h3><p>${text}</p></div>`;
+}
+function announce(message) {
+ $("announcements").textContent=message;
+}
+function money(amount) {
+ return new Intl.NumberFormat("en-NP",{minimumFractionDigits:2,maximumFractionDigits:2}).format(amount);
+}
+function dateName(day) {
+ return new Intl.DateTimeFormat("en-GB",{weekday:"long",day:"numeric",month:"long",timeZone:"Asia/Kathmandu"}).format(new Date(Date.UTC(2026,11,day,8)));
+}
+function appointmentCard(entry) {
+ const person=patients[entry.patient], treatment=treatments[entry.treatment];
+ const style=entry.status==="Cancelled"?"cancelled":"";
+ return `<article class="card appointment ${style}"><div class="time-row"><span class="time">${entry.time}</span><span class="status ${style}">${entry.status}</span></div>
+ <div class="item-body"><h4>${person.name}</h4><p>${treatment.name} · ${person.id}</p><div class="meta"><span>Chair ${entry.chair}</span><span>${treatment.duration} min</span></div></div>
+ <details><summary aria-label="View appointment details for ${person.name} at ${entry.time}">View appointment details</summary><p>Fictional appointment · ${dateName(entry.day)} · Asia/Kathmandu</p><p>Read only; no booking or rescheduling is available.</p></details></article>`;
+}
+function renderAgendaSummary(daily) {
+ $("booked").textContent=daily.filter(entry=>entry.status==="Booked").length;
+ $("cancelled").textContent=daily.filter(entry=>entry.status==="Cancelled").length;
+ $("date-label").textContent=dateName(state.day);
+ $("prev").setAttribute("aria-disabled",state.day===25);
+ $("next").setAttribute("aria-disabled",state.day===31);
+}
+function renderAgenda() {
+ const daily=records.filter(entry=>entry.day===state.day);
+ renderAgendaSummary(daily);
+ const status=$("agenda-filter").value;
+ const filtered=status==="all"?daily:daily.filter(entry=>entry.status===status);
+ $("agenda-count").textContent=`${filtered.length} of ${daily.length} appointments`;
+ $("agenda").innerHTML=filtered.map(appointmentCard).join("")||empty("No matching appointments","Try another date or appointment status.");
+}
+function weekButton(day) {
+ const weekday=dateName(day).split(",")[0].slice(0,3);
+ const count=records.filter(entry=>entry.day===day).length;
+ return `<button type="button" data-day="${day}" aria-pressed="${day===state.day}" aria-label="${dateName(day)}, ${count} demo appointments">${weekday}<span>${day}</span><small>${count} total</small></button>`;
+}
+function renderWeek() {
+ $("week").hidden=!state.week;
+ $("week-toggle").setAttribute("aria-expanded",state.week);
+ $("week-toggle").setAttribute("aria-pressed",state.week);
+ $("week").innerHTML=Array.from({length:7},(_,i)=>weekButton(i+25)).join("");
+}
+function chooseDay(day,focusWeek=false) {
+ if(day<25||day>31||!canView("schedule")) return;
+ state.day=day;
+ renderAgenda();
+ renderWeek();
+ if(focusWeek) $("week").querySelector(`[data-day="${day}"]`).focus();
+ announce(`${dateName(day)}. ${$("agenda-count").textContent}.`);
+}
+function patientCard(person) {
+ const style=person.status==="Inactive"?"cancelled":"";
+ return `<article class="card directory-card"><div class="person-line"><span class="avatar" aria-hidden="true">${person.name.slice(-1)}</span>
+ <div class="item-body"><h4>${person.name}</h4><p>${person.id} · Fictional demographic record</p></div></div>
+ <div><span class="status ${style}">${person.status}</span></div><details><summary aria-label="View demo demographics for ${person.name}">View demo demographics</summary><p>Clinic number: ${person.id}</p><p>No contact, health or billing fields are included.</p></details></article>`;
+}
+function treatmentCard(item) {
+ return `<article class="card catalogue-card"><h4>${item.name}</h4><div><span class="status">Demo · Active</span></div>
+ <div class="treatment-meta"><div><strong>${item.duration} min</strong><span>Duration</span></div><div><strong>NPR ${money(item.fee)}</strong><span>Fictional fee</span></div></div></article>`;
+}
+function patientMatches(person) {
+ const match=`${person.name} ${person.id}`.toLowerCase().includes(state.patientSearch);
+ const status=$("patient-status").value;
+ return match&&(status==="all"||status===person.status);
+}
+function renderPatients(notify=false) {
+ const results=patients.filter(patientMatches);
+ $("patient-count").textContent=`${results.length} result${results.length===1?"":"s"}`;
+ $("patient-list").innerHTML=results.map(patientCard).join("")||empty("No matching records","Try a different demo name, number or status.");
+ if(notify) announce(`${results.length} demo patient results.`);
+}
+function submitPatients(notify=true) {
+ state.patientSearch=$("patient-query").value.trim().toLowerCase();
+ renderPatients(notify);
+}
+function renderTreatments(notify=false) {
+ const query=$("treatment-query").value.trim().toLowerCase();
+ const results=treatments.filter(item=>item.name.toLowerCase().includes(query));
+ $("treatment-count").textContent=`${results.length} service${results.length===1?"":"s"}`;
+ $("treatment-list").innerHTML=results.map(treatmentCard).join("")||empty("No matching services","Try a different demo treatment name.");
+ if(notify) announce(`${results.length} demo treatment results.`);
+}
+function selectView(view,focus=true) {
+ if(!canView(view)) return;
+ state.view=view;
+ views.forEach(name=>$(name).hidden=name!==view);
+ $("navigation").querySelectorAll("button").forEach(button=>button.setAttribute("aria-pressed",button.dataset.view===view));
+ if(focus) $(`${view}-heading`).focus();
+}
+function canView(view) {
+ return state.mode==="ready"&&profiles[state.profile].includes(view);
+}
+function refreshNavigation() {
+ $("navigation").querySelectorAll("button").forEach(button=>{
+  button.hidden=!canView(button.dataset.view);
+ });
+}
+function clearViews() {
+ ["patient-query","treatment-query"].forEach(id=>$(id).value="");
+ ["agenda","patient-list","treatment-list","week"].forEach(id=>$(id).replaceChildren());
+ ["booked","cancelled","agenda-count","patient-count","treatment-count"].forEach(id=>$(id).textContent="");
+ $("patient-status").value="all";
+ $("agenda-filter").value="all";
+ state.patientSearch="";
+ state.day=27;
+ state.week=false;
+}
+function populateViews() {
+ if(canView("schedule")) {renderAgenda();renderWeek();}
+ if(canView("patients")) renderPatients();
+ if(canView("catalogue")) renderTreatments();
+}
+function showReady(focus=true) {
+ if(!profiles[state.profile].length) return showBlocked("noSections");
+ clearViews();
+ $("navigation").hidden=false;
+ $("available").hidden=false;
+ $("blocked").hidden=true;
+ refreshNavigation();
+ populateViews();
+ selectView(profiles[state.profile][0],focus);
+}
+function describeBlocked(value) {
+ const [label,title,copy]=demoStates[value];
+ $("blocked-label").textContent=label;
+ $("blocked-heading").textContent=title;
+ $("blocked-copy").textContent=copy;
+}
+function showBlocked(value) {
+ clearViews();
+ $("navigation").hidden=true;
+ $("available").hidden=true;
+ $("blocked").hidden=false;
+ describeBlocked(value);
+ $("blocked-heading").focus();
+}
+function changeState(value) {
+ state.mode=value;
+ updatePreview();
+ if(value==="ready") showReady();
+ else showBlocked(value);
+}
+function updatePreview() {
+ const profile=$("profile").selectedOptions[0].textContent;
+ const mode=$("state").selectedOptions[0].textContent;
+ $("preview-description").textContent=`${profile} · ${mode}`;
+}
+function changeProfile(value) {
+ state.profile=value;
+ updatePreview();
+ if(state.mode==="ready") showReady();
+ else showBlocked(state.mode);
+}
+function bindSearch(formId,inputId,clearId,render,reset=()=>{}) {
+ $(formId).addEventListener("submit",event=>{event.preventDefault();render(true);});
+ $(clearId).addEventListener("click",()=>{
+  $(inputId).value="";
+  reset();
+  render(true);
+  $(inputId).focus();
+ });
+}
+function bindNavigation() {
+ $("navigation").addEventListener("click",event=>{
+  const button=event.target.closest("[data-view]");
+  if(button) selectView(button.dataset.view);
+ });
+}
+function bindWeek() {
+ $("week-toggle").addEventListener("click",()=>{state.week=!state.week;renderWeek();});
+ $("week").addEventListener("click",event=>{
+  const button=event.target.closest("[data-day]");
+  if(button) chooseDay(Number(button.dataset.day),true);
+ });
+}
+function bindDays() {
+ $("prev").addEventListener("click",()=>chooseDay(state.day-1));
+ $("next").addEventListener("click",()=>chooseDay(state.day+1));
+ $("today").addEventListener("click",()=>chooseDay(27));
+ $("agenda-filter").addEventListener("change",()=>{
+  renderAgenda();
+  announce($("agenda-count").textContent);
+ });
+ bindWeek();
+}
+function resetReview() {
+ $("state").value="ready";
+ $("profile").value="all";
+ state.profile="all";
+ changeState("ready");
+}
+function bindStates() {
+ $("state").addEventListener("change",event=>changeState(event.target.value));
+ $("profile").addEventListener("change",event=>changeProfile(event.target.value));
+ $("restore").addEventListener("click",resetReview);
+}
+function clearPatientFilters() {
+ $("patient-status").value="all";
+}
+function bindPatientFilters() {
+ bindSearch("patient-form","patient-query","clear-patients",submitPatients,clearPatientFilters);
+ $("patient-status").addEventListener("change",()=>renderPatients(true));
+}
+function initialize() {
+ bindNavigation();
+ bindDays();
+ bindPatientFilters();
+ bindSearch("treatment-form","treatment-query","clear-treatments",renderTreatments);
+ bindStates();
+ showReady(false);
+}
+initialize();
+</script>
+</body>
+</html>
