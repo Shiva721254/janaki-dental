@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 import protected_handoff as handoff
 import test_release_bundle
+from release_baseline import BaselineExpectation, BaselineObservation, MEMORY_BYTES
+from release_preflight import inspect_preflight
 
 POSIX = os.name == "posix" and hasattr(os, "O_NOFOLLOW")
 ROOT = POSIX and os.geteuid() == 0 and os.getegid() == 0
@@ -165,6 +167,30 @@ class KernelInspectionTests(HandoffFixture):
         pins = handoff.EvidencePins("0" * 64, self.pins.run, self.pins.artifact)
         with self.assertRaisesRegex(ValueError, "protected evidence rejected"):
             handoff.inspect_handoff(self.fd, pins)
+        self.assertTrue(stat.S_ISDIR(os.fstat(self.fd).st_mode))
+
+
+    def baseline(self, image):
+        digest = "d" * 64
+        expected = BaselineExpectation(image, digest)
+        observed = BaselineObservation(image, image, image, digest,
+                                        "janaki-public-preview", "public-web",
+                                        "janaki-dev.sannasoft.com", True, 0, MEMORY_BYTES)
+        return expected, observed
+
+    @unittest.skipUnless(ROOT, "requires an already-root disposable test environment; no escalation")
+    def test_real_root_preflight_match(self):
+        self.prepare_root_fixture()
+        expected, observed = self.baseline("sha256:" + "c" * 64)
+        inspect_preflight(self.fd, self.pins, expected, observed)
+        self.assertTrue(stat.S_ISDIR(os.fstat(self.fd).st_mode))
+
+    @unittest.skipUnless(ROOT, "requires an already-root disposable test environment; no escalation")
+    def test_real_root_preflight_approval_mismatch(self):
+        self.prepare_root_fixture()
+        expected, observed = self.baseline("sha256:" + "f" * 64)
+        with self.assertRaisesRegex(ValueError, "protected evidence rejected"):
+            inspect_preflight(self.fd, self.pins, expected, observed)
         self.assertTrue(stat.S_ISDIR(os.fstat(self.fd).st_mode))
 
 
