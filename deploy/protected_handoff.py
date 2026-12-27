@@ -117,23 +117,30 @@ def _check_records(approval, run, artifact):
     bundle.check_artifact(approval, artifact)
 
 
-def _inspect(directory, pins):
+def _inspect_bundle(stack, directory, pins, expected_previous_image):
+    approval, run, artifact = _records(stack, directory, pins)
+    _check_records(approval, run, artifact)
+    if expected_previous_image is not None:
+        bundle.require(approval["previous_image_id"] == expected_previous_image,
+                       "approval baseline mismatch")
+    source, info = stack.enter_context(_open_checked(directory, "release.zip", bundle.MAX_ARCHIVE))
+    _inspect_archive(source, info, approval, artifact)
+
+
+def _inspect(directory, pins, expected_previous_image=None):
     before = os.fstat(directory)
     _directory(before)
     with ExitStack() as stack:
-        approval, run, artifact = _records(stack, directory, pins)
-        _check_records(approval, run, artifact)
-        source, info = stack.enter_context(_open_checked(directory, "release.zip", bundle.MAX_ARCHIVE))
-        _inspect_archive(source, info, approval, artifact)
+        _inspect_bundle(stack, directory, pins, expected_previous_image)
     _unchanged(directory, before)
 
 
-def inspect_handoff(directory_fd, pins):
+def inspect_handoff(directory_fd, pins, *, expected_previous_image=None):
     """External trusted caller supplies directory and independently authenticated evidence pins."""
     _require_platform()
     directory = os.dup(directory_fd)
     try:
-        _inspect(directory, pins)
+        _inspect(directory, pins, expected_previous_image)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, RuntimeError, OverflowError, zipfile.BadZipFile):
         raise ValueError("protected evidence rejected") from None
     finally:
