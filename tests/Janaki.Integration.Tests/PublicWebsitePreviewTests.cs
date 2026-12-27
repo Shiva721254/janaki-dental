@@ -47,7 +47,7 @@ public sealed class PublicWebsitePreviewTests
         using var image = await client.GetAsync("/images/janaki-consultation-concept.jpg");
         Assert.Equal(HttpStatusCode.OK, image.StatusCode);
         Assert.Equal("image/jpeg", image.Content.Headers.ContentType?.MediaType);
-        Assert.InRange((await image.Content.ReadAsByteArrayAsync()).Length, 1, 300_000);
+        Assert.InRange((await image.Content.ReadAsByteArrayAsync()).Length, 1, 80_000);
     }
 
     [Theory]
