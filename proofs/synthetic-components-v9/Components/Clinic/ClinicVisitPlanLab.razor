@@ -1,0 +1,113 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Clinic
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+
+<section class="visit-plan" aria-label="Fictional visit planning template" data-testid="clinic-visit-plan">
+    <h6>Fictional visit planning template</h6>
+    <p>Practice a planning review with fixed placeholders only. No treatment recommendation, clinical decision, encounter or plan record is created.</p>
+    @if (_state.Draft is { } draft)
+    {
+        <div class="visit-plan-preview" data-testid="clinic-visit-plan-preview">
+            <h6 tabindex="-1" @ref="_previewRef">Fictional template preview</h6>
+            <dl>
+                <div><dt>Appointment</dt><dd>@draft.Appointment.AppointmentId</dd></div>
+                <div><dt>Clinic number</dt><dd>@draft.Appointment.ClinicNumber</dd></div>
+                <div><dt>Template</dt><dd>@TemplateLabel(draft.Template)</dd></div>
+            </dl>
+            <p>This review acknowledges the demonstration template only.</p>
+            <div class="plan-actions">
+                <button type="button" class="primary" @onclick="Review" disabled="@_state.Reviewed" data-testid="clinic-visit-plan-review">Mark fictional template reviewed</button>
+                <button type="button" @onclick="Discard" data-testid="clinic-visit-plan-discard">Discard template</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <label for="@_selectId">Choose fictional template</label>
+        <select id="@_selectId" @ref="_selectRef" @bind="_template" data-testid="clinic-visit-plan-template">
+            <option value="@SyntheticVisitPlanTemplate.None">Choose a template</option>
+            <option value="@SyntheticVisitPlanTemplate.VisitContext">Visit context placeholder</option>
+            <option value="@SyntheticVisitPlanTemplate.DiscussionPlaceholder">Options discussion placeholder</option>
+            <option value="@SyntheticVisitPlanTemplate.FollowUpPlaceholder">Follow-up discussion placeholder</option>
+        </select>
+        <button type="button" class="primary" disabled="@(_template == SyntheticVisitPlanTemplate.None)" @onclick="Open" data-testid="clinic-visit-plan-preview-open">Preview fictional template</button>
+    }
+    <p class="plan-status" role="status" tabindex="-1" @ref="_statusRef" data-testid="clinic-visit-plan-status">@_message</p>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ISyntheticPatientService PatientService { get; set; } = default!;
+    [Parameter, EditorRequired] public SyntheticClinicAppointmentSummary Appointment { get; set; } = default!;
+    [Parameter, EditorRequired] public ClinicDemoRole Role { get; set; }
+
+    private readonly string _selectId = $"clinic-plan-{Guid.NewGuid():N}";
+    private readonly SyntheticVisitPlanDraftState _state = new();
+    private ISyntheticVisitPlanDraftService _service = default!;
+    private SyntheticVisitPlanTemplate _template;
+    private string _message = "No fictional template preview.";
+    private ElementReference _previewRef, _selectRef, _statusRef;
+    private FocusTarget _focus;
+    private enum FocusTarget { None, Preview, Select, Status }
+
+    protected override void OnParametersSet()
+    {
+        _service = new SyntheticVisitPlanDraftService(PatientService);
+        if (_state.Draft is not null && !_state.Reconcile(_service, Role, Appointment))
+            Reset("Appointment review changed. Fictional template cleared.");
+    }
+
+    private void Open()
+    {
+        if (!_state.Open(_service, Role, Appointment, _template))
+        {
+            Reset("Fictional template unavailable for this appointment.");
+            return;
+        }
+        _message = "Fictional template preview not reviewed.";
+        _focus = FocusTarget.Preview;
+    }
+
+    private void Review()
+    {
+        if (!_state.Review(_service, Role, Appointment))
+        {
+            Reset("Appointment review changed. Fictional template cleared.");
+            return;
+        }
+        _message = "Fictional template reviewed. Nothing recorded.";
+        _focus = FocusTarget.Status;
+    }
+
+    private void Discard() => Reset("Fictional template discarded. Nothing recorded.");
+
+    private void Reset(string message)
+    {
+        _state.Discard();
+        _template = SyntheticVisitPlanTemplate.None;
+        _message = message;
+        _focus = FocusTarget.Select;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var target = _focus;
+        _focus = FocusTarget.None;
+        if (target != FocusTarget.None)
+            await FocusReference(target).FocusAsync();
+    }
+
+    private ElementReference FocusReference(FocusTarget target) => target switch
+    {
+        FocusTarget.Preview => _previewRef,
+        FocusTarget.Status => _statusRef,
+        _ => _selectRef
+    };
+
+    private static string TemplateLabel(SyntheticVisitPlanTemplate template) => template switch
+    {
+        SyntheticVisitPlanTemplate.VisitContext => "Visit context placeholder",
+        SyntheticVisitPlanTemplate.DiscussionPlaceholder => "Options discussion placeholder",
+        SyntheticVisitPlanTemplate.FollowUpPlaceholder => "Follow-up discussion placeholder",
+        _ => "Unavailable"
+    };
+}

@@ -1,0 +1,11 @@
+.daily-lab { margin-top:.8rem; padding:.8rem; background:var(--paper); border:1px solid var(--line); border-radius:14px; min-width:0; overflow-wrap:anywhere; display:grid; gap:.55rem; }
+.daily-lab h3,.daily-lab h4,.daily-lab p { margin:0; }
+.daily-lab p { font-size:.85rem; }
+.task-list { display:grid; gap:.45rem; }
+.task-item { border:1px solid var(--line); border-radius:10px; padding:.65rem; min-width:0; display:grid; gap:.35rem; }
+.task-status { color:var(--teal); font-weight:700; }
+.task-actions { display:flex; flex-wrap:wrap; gap:.4rem; }
+.task-actions button { flex:1 1 7rem; }
+button { cursor:pointer; padding:.6rem .65rem; min-height:44px; max-width:100%; min-width:0; white-space:normal; font:inherit; font-size:.83rem; border:1px solid var(--teal); border-radius:10px; background:var(--paper); color:var(--teal); font-weight:650; }
+button:hover { background:var(--sage); }
+button:focus-visible, p:focus-visible { outline:3px solid var(--teal); outline-offset:3px; }

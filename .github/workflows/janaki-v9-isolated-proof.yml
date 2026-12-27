@@ -1,0 +1,106 @@
+name: Janaki V9 isolated synthetic component proof
+
+on:
+  push:
+    branches: [review/jdc-synthetic-components-v9-20261227]
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-wasm-proof:
+    if: github.repository == 'Shiva721254/janaki-dental' && github.ref == 'refs/heads/review/jdc-synthetic-components-v9-20261227'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout exact review source without persisted credentials
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Verify reviewed action pins
+        run: python3 deploy/check_action_runtime.py
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build and execute isolated synthetic checks
+        working-directory: proofs/synthetic-components-v9
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          dotnet restore Checks/Checks.csproj --source https://api.nuget.org/v3/index.json
+          dotnet build Checks/Checks.csproj --configuration Release --no-restore
+          dotnet run --project Checks/Checks.csproj --configuration Release --no-build
+
+      - name: Package isolated WebAssembly preview (no deployment)
+        working-directory: proofs/synthetic-components-v9
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore Preview/Preview.csproj --source https://api.nuget.org/v3/index.json
+          dotnet build Preview/Preview.csproj --configuration Release --no-restore
+          dotnet publish Preview/Preview.csproj --configuration Release --no-restore --output "$RUNNER_TEMP/jdc-v9-preview"
+          test -f "$RUNNER_TEMP/jdc-v9-preview/wwwroot/index.html"
+          test -f "$RUNNER_TEMP/jdc-v9-preview/wwwroot/_framework/blazor.webassembly.js"
+
+      - name: Local loopback-only interactive browser verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v google-chrome
+          node --version
+          node -e 'if (typeof WebSocket !== "function") process.exit(1)'
+          python3 -m http.server 18743 --bind 127.0.0.1 --directory "$RUNNER_TEMP/jdc-v9-preview/wwwroot" > "$RUNNER_TEMP/jdc-v9-http.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:18743/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:18743/ >/dev/null
+          timeout 180s node proofs/synthetic-components-v9/Checks/verify-wasm-browser.mjs
+
+  public-site-proof:
+    if: github.repository == 'Shiva721254/janaki-dental' && github.ref == 'refs/heads/review/jdc-synthetic-components-v9-20261227'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact review source without persisted credentials
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Verify reviewed action pins
+        run: python3 deploy/check_action_runtime.py
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - name: Public website isolated read-only browser regression
+        shell: bash
+        env:
+          ASPNETCORE_ENVIRONMENT: Staging
+          DOTNET_ENVIRONMENT: Staging
+          PublicSynthetic__ConnectionString: ""
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          dotnet restore src/Janaki.Public.Web/Janaki.Public.Web.csproj --source https://api.nuget.org/v3/index.json
+          dotnet publish src/Janaki.Public.Web/Janaki.Public.Web.csproj --configuration Release --no-restore --output "$RUNNER_TEMP/jdc-v9-public-site"
+          dotnet "$RUNNER_TEMP/jdc-v9-public-site/Janaki.Public.Web.dll" --contentRoot "$RUNNER_TEMP/jdc-v9-public-site" --urls http://127.0.0.1:18744 > "$RUNNER_TEMP/jdc-v9-public.log" 2>&1 &
+          public_pid=$!
+          trap 'kill "$public_pid" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:18744/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:18744/health >/dev/null
+          JDC_PUBLIC_PROOF=1 timeout 180s node proofs/synthetic-components-v9/Checks/verify-wasm-browser.mjs
+          if command -v firefox >/dev/null && command -v geckodriver >/dev/null; then
+            timeout 120s node proofs/synthetic-components-v9/Checks/public-firefox-checks.mjs
+          else
+            echo 'SKIP Firefox: firefox/geckodriver unavailable on runner'
+          fi

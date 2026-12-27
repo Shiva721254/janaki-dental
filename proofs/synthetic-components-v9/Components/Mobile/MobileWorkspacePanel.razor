@@ -1,0 +1,249 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Mobile
+@using Microsoft.AspNetCore.Components.Web
+@using System.Globalization
+
+<section class="mobile-workspace" aria-label="Synthetic mobile staff workspace">
+    <header class="mobile-brand">
+        <span class="brand-mark" aria-hidden="true">JD</span>
+        <div>
+            <p class="brand-name">Janaki Dental Clinic</p>
+            <p class="brand-sub">Staff workspace · Mobile concept</p>
+        </div>
+    </header>
+    <p class="prototype-note"><strong>Synthetic review only.</strong> Fictional records; no operational services. The shared demo directory is read-only here.</p>
+    <div class="workspace-grid">
+        @if (State.IsAvailable)
+        {
+            <nav class="section-nav" aria-label="Mobile workspace sections">
+                @foreach (var section in Enum.GetValues<MobileSection>().Where(State.CanView))
+                {
+                    <button type="button" aria-pressed="@(State.Section == section ? "true" : "false")"
+                            data-testid="@SectionTestId(section)" @onclick="() => SelectSection(section)">@section</button>
+                }
+            </nav>
+        }
+        <aside class="card review-panel" aria-label="Fictional section and display previews">
+            <details data-testid="mobile-review-controls">
+                <summary>Review controls <small>@AccessLabel · @ModeLabel</small></summary>
+                <label>Section access preview
+                    <select data-testid="mobile-access" value="@State.Access" @onchange="ChangeAccess">
+                        <option value="@MobileAccess.All">All sections</option>
+                        <option value="@MobileAccess.ScheduleOnly">Schedule only</option>
+                        <option value="@MobileAccess.DirectoryCatalogue">Patients and catalogue</option>
+                        <option value="@MobileAccess.None">No sections</option>
+                    </select>
+                </label>
+                <label>Display-state preview
+                    <select data-testid="mobile-mode" value="@State.Mode" @onchange="ChangeMode">
+                        <option value="@MobileMode.Ready">Available demo</option>
+                        <option value="@MobileMode.Loading">Loading</option>
+                        <option value="@MobileMode.Unavailable">Unavailable connection</option>
+                        <option value="@MobileMode.Locked">Locked / expired</option>
+                        <option value="@MobileMode.Denied">Access denied</option>
+                    </select>
+                </label>
+                <p class="subtle">These previews are not staff roles or authorization. No network, session, storage or offline activity is performed by this component.</p>
+            </details>
+        </aside>
+        <section class="workspace-content" aria-label="Mobile workspace content">
+            @if (!State.IsAvailable)
+            {
+                <div class="card blocked" data-testid="mobile-availability">
+                    <p class="eyebrow">Display preview</p>
+                    <h2 tabindex="-1" @ref="_heading">@BlockedTitle</h2>
+                    <p>@BlockedMessage</p>
+                    <button class="primary" type="button" data-testid="mobile-reset-preview" @onclick="ResetPreview">Reset review preview</button>
+                </div>
+            }
+            else if (State.Section == MobileSection.Schedule)
+            {
+                var dayEntries = ReadModel.Agenda(State.Day, AppointmentStatus.All);
+                var appointments = ReadModel.Agenda(State.Day, State.AgendaFilter);
+                <p class="eyebrow">Daily workspace</p>
+                <h2 tabindex="-1" @ref="_heading">Schedule</h2>
+                <p class="subtle">Clinic time · Asia/Kathmandu</p>
+                <div class="card agenda-controls">
+                    <div class="date-picker">
+                        <button type="button" aria-label="Previous demo day" aria-disabled="@(State.Day == MobileWorkspaceState.FirstDay ? "true" : "false")"
+                                @onclick="PreviousDay">‹</button>
+                        <strong>@State.Day.ToString("dddd, d MMMM yyyy", CultureInfo.InvariantCulture)</strong>
+                        <button type="button" aria-label="Next demo day" aria-disabled="@(State.Day == MobileWorkspaceState.LastDay ? "true" : "false")"
+                                @onclick="NextDay">›</button>
+                    </div>
+                    <div class="button-row">
+                        <button type="button" @onclick="DemoToday">Demo today</button>
+                        <button type="button" aria-expanded="@(State.WeekExpanded ? "true" : "false")"
+                                @onclick="State.ToggleWeek">Week summary</button>
+                    </div>
+                    @if (State.WeekExpanded)
+                    {
+                        <div class="week" aria-label="Demo week dates">
+                            @foreach (var day in WeekDates)
+                            {
+                                <button @key="day" type="button" aria-pressed="@(State.Day == day ? "true" : "false")"
+                                        aria-label="@DayLabel(day)" @onclick="() => SelectDay(day)">
+                                    @day.ToString("ddd", CultureInfo.InvariantCulture)
+                                    <strong>@day.Day</strong>
+                                    <small>@ReadModel.Agenda(day, AppointmentStatus.All).Count total</small>
+                                </button>
+                            }
+                        </div>
+                    }
+                    <div class="stats">
+                        <div><strong>@dayEntries.Count(item => item.Status == AppointmentStatus.Booked)</strong><span>Booked</span></div>
+                        <div><strong>@dayEntries.Count(item => item.Status == AppointmentStatus.Cancelled)</strong><span>Cancelled</span></div>
+                    </div>
+                </div>
+                <div class="list-heading">
+                    <h3>Daily agenda</h3>
+                    <p role="status">@appointments.Count of @dayEntries.Count appointments</p>
+                </div>
+                <label class="filter-label">Appointment status
+                    <select data-testid="mobile-agenda-status" value="@State.AgendaFilter" @onchange="ChangeAgendaFilter">
+                        @foreach (var status in Enum.GetValues<AppointmentStatus>())
+                        {
+                            <option value="@status">@status</option>
+                        }
+                    </select>
+                </label>
+                <div class="records">
+                    @if (appointments.Count == 0)
+                    {
+                        <p class="empty">No matching demo appointments. Try another date or status.</p>
+                    }
+                    @foreach (var appointment in appointments)
+                    {
+                        <article @key="appointment" class="card record">
+                            <div class="record-top">
+                                <strong class="time">@TimeLabel(appointment)</strong>
+                                <span class="status @(appointment.Status == AppointmentStatus.Cancelled ? "muted-status" : "")">@appointment.Status</span>
+                            </div>
+                            <h4>@appointment.Patient.Name</h4>
+                            <p>@appointment.Treatment.Name · @appointment.Patient.Id</p>
+                            <p class="subtle">Chair @appointment.Chair · @appointment.Treatment.Duration min</p>
+                            @if (State.CanOpenScheduleProfile)
+                            {
+                                <button type="button" data-testid="@ScheduleProfileTestId(appointment)" @onclick="() => OpenScheduledPatient(appointment)" aria-label="@($"View patient profile from schedule for {appointment.Patient.Name}")">View patient profile</button>
+                            }
+                            <details>
+                                <summary aria-label="@($"Appointment details for {appointment.Patient.Name}, {TimeLabel(appointment)}")">View appointment details</summary>
+                                <p>Fictional appointment · @State.Day.ToString("d MMMM", CultureInfo.InvariantCulture) · Asia/Kathmandu.</p>
+                                <p>Read only. No booking or rescheduling is available.</p>
+                            </details>
+                        </article>
+                    }
+                </div>
+                <MobileDailyWorkflowLab State="State" />
+                @if (SharedAgenda is not null)
+                {
+                    <MobileSharedAgendaLab State="State" Model="SharedAgenda" OpenProfile="OpenSharedScheduledPatient" />
+                }
+            }
+            else if (State.Section == MobileSection.Patients)
+            {
+                var patients = ReadModel.FindPatients(State.PatientQuery, State.PatientFilter);
+                <p class="eyebrow">Directory</p>
+                <h2 tabindex="-1" @ref="_heading">Patients</h2>
+                <p class="subtle">Read-only synthetic patient directory. Search name or exact clinic number; up to 50 records.</p>
+                <form class="card search-form" role="search" aria-label="Demo patient search" @onsubmit="SubmitPatientSearch" @onsubmit:preventDefault>
+                    <label>Demo name or clinic number
+                        <input type="search" data-testid="mobile-patient-query" maxlength="60" @ref="_patientInput" placeholder="e.g. JD-1001" autocomplete="off" @bind="_patientDraft" @bind:event="oninput" />
+                    </label>
+                    <div class="button-row">
+                        <button class="primary" type="submit" data-testid="mobile-patient-search">Search</button>
+                        <button type="button" data-testid="mobile-patient-clear" @onclick="ClearPatientSearch">Clear</button>
+                    </div>
+                    <label>Patient status
+                        <select data-testid="mobile-patient-status" value="@State.PatientFilter" @onchange="ChangePatientFilter">
+                            @foreach (var status in Enum.GetValues<PatientStatus>())
+                            {
+                                <option value="@status">@status</option>
+                            }
+                        </select>
+                    </label>
+                    <p class="subtle">Enter a demo identifier, not personal information.</p>
+                </form>
+                @if (State.SelectedPatient(patients) is { } selectedPatient)
+                {
+                    <section class="card selected-profile" data-testid="mobile-patient-profile" aria-label="Fictional patient profile">
+                        <h3 tabindex="-1" @ref="_profileHeading">Patient profile</h3>
+                        @if (State.SharedProfileAppointmentId is { } appointmentId)
+                        {
+                            <p data-testid="mobile-shared-profile-origin" class="subtle">Opened from shared fictional appointment @appointmentId. Directory review only; no appointment mutation.</p>
+                        }
+                        <dl>
+                            <dt>Demo name</dt><dd>@selectedPatient.Name</dd>
+                            <dt>Clinic number</dt><dd>@selectedPatient.Id</dd>
+                            <dt>Directory status</dt><dd>@selectedPatient.Status</dd>
+                        </dl>
+                        <p class="subtle">Read-only fictional directory summary. No contact, clinical, appointment or billing records are included.</p>
+                        <div class="button-row">
+                            <button type="button" data-testid="mobile-patient-profile-close" @onclick="ClosePatient">Close profile</button>
+                            @if (State.ProfileFromSchedule)
+                            {
+                                <button type="button" data-testid="mobile-profile-back-schedule" @onclick="ReturnToSchedule">Back to schedule</button>
+                            }
+                        </div>
+                    </section>
+                }
+                <div class="list-heading"><h3>Matching patients</h3><p role="status" data-testid="mobile-patient-count">@patients.Count results</p></div>
+                <div class="records" data-testid="mobile-patient-results">
+                    @if (patients.Count == 0)
+                    {
+                        <p class="empty">No matching demo records. Try another name, number or status.</p>
+                    }
+                    @foreach (var patient in patients)
+                    {
+                        <article @key="patient.Id" class="card record">
+                            <h4>@patient.Name</h4>
+                            <p>@patient.Id · Fictional demographic record</p>
+                            <div><span class="status @(patient.Status == PatientStatus.Inactive ? "muted-status" : "")">@patient.Status</span></div>
+                            <button type="button" data-testid="@PatientOpenTestId(patient.Id)" aria-label="@($"View patient profile for {patient.Name}")" @onclick="() => OpenPatient(patient.Id)">View patient profile</button>
+                            <details>
+                                <summary aria-label="@($"Demo demographics for {patient.Name}")">View demo demographics</summary>
+                                <p>Clinic number: @patient.Id. No contact, health or billing fields included.</p>
+                            </details>
+                        </article>
+                    }
+                </div>
+                <MobileSyncLab State="State" />
+            }
+            else if (State.Section == MobileSection.Catalogue)
+            {
+                var treatments = ReadModel.FindTreatments(State.TreatmentQuery);
+                <p class="eyebrow">Services reference</p>
+                <h2 tabindex="-1" @ref="_heading">Catalogue</h2>
+                <p class="subtle">Fictional fees in NPR; not clinic pricing.</p>
+                <form class="card search-form" role="search" aria-label="Demo treatment search" @onsubmit="SubmitTreatmentSearch" @onsubmit:preventDefault>
+                    <label>Treatment name
+                        <input type="search" data-testid="mobile-treatment-query" maxlength="60" @ref="_treatmentInput" placeholder="e.g. Cleaning" autocomplete="off" @bind="_treatmentDraft" @bind:event="oninput" />
+                    </label>
+                    <div class="button-row">
+                        <button class="primary" type="submit">Search</button>
+                        <button type="button" @onclick="ClearTreatmentSearch">Clear</button>
+                    </div>
+                </form>
+                <div class="list-heading"><h3>Demo services</h3><p role="status">@treatments.Count services</p></div>
+                <div class="records">
+                    @if (treatments.Count == 0)
+                    {
+                        <p class="empty">No matching demo treatments. Try another treatment name.</p>
+                    }
+                    @foreach (var treatment in treatments)
+                    {
+                        <article @key="treatment.Name" class="card record">
+                            <h4>@treatment.Name</h4>
+                            <p><span class="status">Demo · Active</span></p>
+                            <div class="stats">
+                                <div><strong>@treatment.Duration min</strong><span>Duration</span></div>
+                                <div><strong>NPR @treatment.DemoFee.ToString("N2", CultureInfo.InvariantCulture)</strong><span>Fictional fee</span></div>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+    <footer>Synthetic staff component · No installation, billing, appointment submission or operational approval.</footer>
+</section>
+
