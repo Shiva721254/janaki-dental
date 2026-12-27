@@ -37,6 +37,7 @@ public sealed class JdcV14ClinicInterfaceRenderTests
         var html = await RenderAsync(typeof(JdcV14PatientRegistry), new() { ["Patients"] = Array.Empty<PatientDetailsDto>() });
         Assert.Contains("No patient records available.", html, StringComparison.Ordinal);
         Assert.Contains("0 patient(s) shown", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("@bind", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Clinic number: DEMO-101", html, StringComparison.Ordinal);
     }
 
@@ -64,6 +65,7 @@ public sealed class JdcV14ClinicInterfaceRenderTests
         var rows = BoundaryAppointments().Where(row => row.ChairNumber == 8 || row.ChairNumber == 9).ToArray();
         var html = await RenderAsync(component, ScheduleParameters(rows, []));
         Assert.Contains(message, html, StringComparison.Ordinal);
+        Assert.DoesNotContain("@bind", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Chair 8", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Chair 9", html, StringComparison.Ordinal);
     }
