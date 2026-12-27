@@ -1,0 +1,10 @@
+.queue { padding: .7rem; display: grid; align-content: start; gap: .45rem; min-width: 0; border-radius: .55rem; background: #e2ebdf; overflow-wrap: anywhere; }
+.queue h4, .queue p, .queue ul { margin: 0; }
+.queue h4 span { color: #15574e; white-space: nowrap; }
+.queue ul { padding-inline-start: 1.2rem; }
+.queue li + li { margin-top: .35rem; }
+.queue li { min-width: 0; }
+.queue-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .35rem; }
+.queue-actions button { min-height: 44px; padding: .45rem .6rem; color: #15574e; background: white; border: 1px solid #15574e; border-radius: .4rem; overflow-wrap: anywhere; max-width: 100%; }
+.queue-actions button:disabled { opacity: .7; cursor: not-allowed; }
+.queue-actions button:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }

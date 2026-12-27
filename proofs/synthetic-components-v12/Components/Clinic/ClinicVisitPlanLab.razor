@@ -1,0 +1,276 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Clinic
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+
+<section class="visit-plan" aria-label="Fictional visit planning template" data-testid="clinic-visit-plan">
+    <h6>Fictional visit planning template</h6>
+    <p>Practice a planning review with fixed placeholders only. No treatment recommendation, clinical decision, encounter or plan record is created.</p>
+    @if (_state.Draft is { } draft)
+    {
+        <div class="visit-plan-preview" data-testid="clinic-visit-plan-preview">
+            <h6 tabindex="-1" @ref="_previewRef">Fictional template preview</h6>
+            <dl>
+                <div><dt>Appointment</dt><dd>@draft.Appointment.AppointmentId</dd></div>
+                <div><dt>Clinic number</dt><dd>@draft.Appointment.ClinicNumber</dd></div>
+                <div><dt>Template</dt><dd>@TemplateLabel(draft.Template)</dd></div>
+            </dl>
+            <p>This review acknowledges the demonstration template only.</p>
+            <div class="plan-actions">
+                <button type="button" class="primary" @onclick="Review" disabled="@_state.Reviewed" data-testid="clinic-visit-plan-review">Mark fictional template reviewed</button>
+                <button type="button" @onclick="Discard" data-testid="clinic-visit-plan-discard">Discard template</button>
+            </div>
+            @if (_state.Reviewed)
+            {
+                <section class="followup" aria-labelledby="@_followUpTitleId" data-testid="clinic-followup">
+                    <h6 id="@_followUpTitleId">Fictional follow-up handover</h6>
+                    <p>Prepare a fixed review placeholder only. No timing, treatment, referral, booking or patient contact is decided or recorded.</p>
+                    @if (_state.FollowUp == SyntheticFollowUpStage.None)
+                    {
+                        <button type="button" @onclick="OpenFollowUp" data-testid="clinic-followup-preview-open">Preview fictional follow-up</button>
+                    }
+                    else
+                    {
+                        <div class="visit-plan-preview" data-testid="clinic-followup-preview">
+                            <h6 tabindex="-1" @ref="_followUpPreviewRef">Fictional follow-up placeholder</h6>
+                            <dl>
+                                <div><dt>Appointment</dt><dd>@draft.Appointment.AppointmentId</dd></div>
+                                <div><dt>Clinic number</dt><dd>@draft.Appointment.ClinicNumber</dd></div>
+                                <div><dt>Handover</dt><dd>Discussion placeholder only</dd></div>
+                            </dl>
+                            <div class="plan-actions">
+                                <button type="button" class="primary" disabled="@(_state.FollowUp == SyntheticFollowUpStage.Acknowledged)" @onclick="AcknowledgeFollowUp" data-testid="clinic-followup-acknowledge">Acknowledge fictional placeholder</button>
+                                <button type="button" @onclick="DiscardFollowUp" data-testid="clinic-followup-discard">Discard follow-up</button>
+                            </div>
+                        </div>
+                    }
+                    <p role="status" tabindex="-1" @ref="_followUpStatusRef" data-testid="clinic-followup-status">@_followUpMessage</p>
+                </section>
+                @if (_state.FollowUp == SyntheticFollowUpStage.Acknowledged)
+                {
+                    <section class="followup" aria-labelledby="@_closeoutTitleId" data-testid="clinic-closeout">
+                        <h6 id="@_closeoutTitleId">Fictional completed-visit handover review</h6>
+                        <p>This demonstration does not complete an appointment, close an encounter, record care or schedule follow-up.</p>
+                        @if (!_state.CanReviewCloseout(Appointment))
+                        {
+                            <p data-testid="clinic-closeout-unavailable">Requires a completed appointment. When the appointment changes, reopen the exact visit and review its template and follow-up again.</p>
+                        }
+                        else if (_state.Closeout == SyntheticVisitCloseoutStage.None)
+                        {
+                            <button type="button" @onclick="OpenCloseout" data-testid="clinic-closeout-preview-open">Preview fictional handover review</button>
+                        }
+                        else
+                        {
+                            <div class="visit-plan-preview" data-testid="clinic-closeout-preview">
+                                <h6 tabindex="-1" @ref="_closeoutPreviewRef">Fictional completed-visit review preview</h6>
+                                <dl>
+                                    <div><dt>Appointment</dt><dd>@draft.Appointment.AppointmentId</dd></div>
+                                    <div><dt>Clinic number</dt><dd>@draft.Appointment.ClinicNumber</dd></div>
+                                    <div><dt>Appointment status</dt><dd>Completed</dd></div>
+                                    <div><dt>Template</dt><dd>@TemplateLabel(draft.Template) reviewed</dd></div>
+                                    <div><dt>Follow-up</dt><dd>Fictional placeholder acknowledged</dd></div>
+                                </dl>
+                                <div class="plan-actions">
+                                    <button type="button" class="primary" disabled="@(_state.Closeout == SyntheticVisitCloseoutStage.Reviewed)" @onclick="ReviewCloseout" data-testid="clinic-closeout-review">Mark fictional handover reviewed</button>
+                                    <button type="button" @onclick="DiscardCloseout" data-testid="clinic-closeout-discard">Discard handover review</button>
+                                </div>
+                            </div>
+                        }
+                        <p role="status" tabindex="-1" @ref="_closeoutStatusRef" data-testid="clinic-closeout-status">@_closeoutMessage</p>
+                    </section>
+                }
+            }
+        </div>
+    }
+    else
+    {
+        <label for="@_selectId">Choose fictional template</label>
+        <select id="@_selectId" @ref="_selectRef" @bind="_template" data-testid="clinic-visit-plan-template">
+            <option value="@SyntheticVisitPlanTemplate.None">Choose a template</option>
+            <option value="@SyntheticVisitPlanTemplate.VisitContext">Visit context placeholder</option>
+            <option value="@SyntheticVisitPlanTemplate.DiscussionPlaceholder">Options discussion placeholder</option>
+            <option value="@SyntheticVisitPlanTemplate.FollowUpPlaceholder">Follow-up discussion placeholder</option>
+        </select>
+        <button type="button" class="primary" disabled="@(_template == SyntheticVisitPlanTemplate.None)" @onclick="Open" data-testid="clinic-visit-plan-preview-open">Preview fictional template</button>
+    }
+    <p class="plan-status" role="status" tabindex="-1" @ref="_statusRef" data-testid="clinic-visit-plan-status">@_message</p>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ISyntheticPatientService PatientService { get; set; } = default!;
+    [Parameter, EditorRequired] public SyntheticClinicAppointmentSummary Appointment { get; set; } = default!;
+    [Parameter, EditorRequired] public ClinicDemoRole Role { get; set; }
+
+    private readonly string _selectId = $"clinic-plan-{Guid.NewGuid():N}";
+    private readonly string _followUpTitleId = $"clinic-followup-{Guid.NewGuid():N}";
+    private readonly string _closeoutTitleId = $"clinic-closeout-{Guid.NewGuid():N}";
+    private readonly SyntheticVisitPlanDraftState _state = new();
+    private ISyntheticVisitPlanDraftService _service = default!;
+    private SyntheticVisitPlanTemplate _template;
+    private string _message = "No fictional template preview.";
+    private string _followUpMessage = "No fictional follow-up preview.";
+    private string _closeoutMessage = "No fictional handover preview.";
+    private ElementReference _previewRef, _selectRef, _statusRef, _followUpPreviewRef, _followUpStatusRef;
+    private ElementReference _closeoutPreviewRef, _closeoutStatusRef;
+    private FocusTarget _focus;
+    private enum FocusTarget { None, Preview, Select, Status, FollowUpPreview, FollowUpStatus, CloseoutPreview, CloseoutStatus }
+
+    protected override void OnParametersSet()
+    {
+        _service = new SyntheticVisitPlanDraftService(PatientService);
+        if (_state.Draft is not null && !_state.Reconcile(_service, Role, Appointment))
+            Reset("Appointment review changed. Fictional template cleared.");
+    }
+
+    private void Open()
+    {
+        if (!_state.Open(_service, Role, Appointment, _template))
+        {
+            Reset("Fictional template unavailable for this appointment.");
+            return;
+        }
+        _message = "Fictional template preview not reviewed.";
+        _focus = FocusTarget.Preview;
+    }
+
+    private void Review()
+    {
+        if (!_state.Review(_service, Role, Appointment))
+        {
+            Reset("Appointment review changed. Fictional template cleared.");
+            return;
+        }
+        _message = "Fictional template reviewed. Nothing recorded.";
+        _focus = FocusTarget.Status;
+    }
+
+    private void OpenFollowUp()
+    {
+        if (!_state.OpenFollowUp(_service, Role, Appointment))
+        {
+            FollowUpUnavailable();
+            return;
+        }
+        _followUpMessage = "Fictional follow-up preview not acknowledged.";
+        _focus = FocusTarget.FollowUpPreview;
+    }
+
+    private void AcknowledgeFollowUp()
+    {
+        if (!_state.AcknowledgeFollowUp(_service, Role, Appointment))
+        {
+            FollowUpUnavailable();
+            return;
+        }
+        _followUpMessage = "Fictional follow-up placeholder acknowledged. Nothing scheduled or recorded.";
+        _focus = FocusTarget.FollowUpStatus;
+    }
+
+    private void FollowUpUnavailable()
+    {
+        if (_state.Draft is null)
+            Reset("Appointment review changed. Fictional template cleared.");
+        else
+        {
+            _followUpMessage = "Fictional follow-up transition unavailable.";
+            _focus = _state.Reviewed ? FocusTarget.FollowUpStatus : FocusTarget.Status;
+        }
+    }
+
+    private void DiscardFollowUp()
+    {
+        if (!_state.Reconcile(_service, Role, Appointment))
+        {
+            FollowUpUnavailable();
+            return;
+        }
+        _state.DiscardFollowUp();
+        _closeoutMessage = "No fictional handover preview.";
+        _followUpMessage = "Fictional follow-up discarded. Reviewed template retained.";
+        _focus = FocusTarget.FollowUpStatus;
+    }
+
+    private void OpenCloseout()
+    {
+        if (!_state.OpenCloseout(_service, Role, Appointment))
+        {
+            CloseoutUnavailable();
+            return;
+        }
+        _closeoutMessage = "Fictional handover preview not reviewed.";
+        _focus = FocusTarget.CloseoutPreview;
+    }
+
+    private void ReviewCloseout()
+    {
+        if (!_state.ReviewCloseout(_service, Role, Appointment))
+        {
+            CloseoutUnavailable();
+            return;
+        }
+        _closeoutMessage = "Fictional handover reviewed. Nothing completed, scheduled or recorded.";
+        _focus = FocusTarget.CloseoutStatus;
+    }
+
+    private void DiscardCloseout()
+    {
+        if (!_state.Reconcile(_service, Role, Appointment))
+        {
+            CloseoutUnavailable();
+            return;
+        }
+        _state.DiscardCloseout();
+        _closeoutMessage = "Fictional handover discarded. Template and follow-up retained.";
+        _focus = FocusTarget.CloseoutStatus;
+    }
+
+    private void CloseoutUnavailable()
+    {
+        if (_state.Draft is null)
+            Reset("Appointment review changed. Fictional template cleared.");
+        else
+        {
+            _closeoutMessage = "Fictional handover transition unavailable.";
+            _focus = _state.FollowUp == SyntheticFollowUpStage.Acknowledged ? FocusTarget.CloseoutStatus
+                : _state.Reviewed ? FocusTarget.FollowUpStatus : FocusTarget.Status;
+        }
+    }
+
+    private void Discard() => Reset("Fictional template discarded. Nothing recorded.");
+
+    private void Reset(string message)
+    {
+        _state.Discard();
+        _template = SyntheticVisitPlanTemplate.None;
+        _message = message;
+        _followUpMessage = "No fictional follow-up preview.";
+        _closeoutMessage = "No fictional handover preview.";
+        _focus = FocusTarget.Select;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var target = _focus;
+        _focus = FocusTarget.None;
+        if (target != FocusTarget.None)
+            await FocusReference(target).FocusAsync();
+    }
+
+    private ElementReference FocusReference(FocusTarget target) => target switch
+    {
+        FocusTarget.Preview => _previewRef,
+        FocusTarget.Status => _statusRef,
+        FocusTarget.FollowUpPreview => _followUpPreviewRef,
+        FocusTarget.FollowUpStatus => _followUpStatusRef,
+        FocusTarget.CloseoutPreview => _closeoutPreviewRef,
+        FocusTarget.CloseoutStatus => _closeoutStatusRef,
+        _ => _selectRef
+    };
+
+    private static string TemplateLabel(SyntheticVisitPlanTemplate template) => template switch
+    {
+        SyntheticVisitPlanTemplate.VisitContext => "Visit context placeholder",
+        SyntheticVisitPlanTemplate.DiscussionPlaceholder => "Options discussion placeholder",
+        SyntheticVisitPlanTemplate.FollowUpPlaceholder => "Follow-up discussion placeholder",
+        _ => "Unavailable"
+    };
+}

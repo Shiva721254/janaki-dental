@@ -1,0 +1,11 @@
+.capacity, .inspection { display: grid; gap: .75rem; min-width: 0; border: 1px solid #cbd9ce; border-radius: .8rem; padding: 1rem; background: white; }
+.capacity h3, .capacity h4, .capacity p { margin: 0; }
+.status-grid, .chair-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; margin: 0; }
+.status-grid > div, .chair-card { padding: .7rem; display: grid; gap: .35rem; min-width: 0; border-radius: .55rem; background: #e2ebdf; overflow-wrap: anywhere; }
+.status-grid dt { font-weight: 600; }
+.status-grid dd { font-size: 1.15rem; margin: 0; color: #15574e; font-weight: 700; }
+.chair-card meter { width: 100%; }
+.chair-card ul { padding-inline-start: 1.2rem; margin: 0; }
+.capacity button { justify-self: start; max-width: 100%; min-height: 44px; padding: .55rem .8rem; color: #15574e; background: white; border-radius: .45rem; border: 1px solid #15574e; font-weight: 600; overflow-wrap: anywhere; }
+.capacity :focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
+@media (max-width: 365px) { .capacity, .inspection { padding: .7rem; } .capacity button { width: 100%; } }

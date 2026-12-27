@@ -1,0 +1,725 @@
+@namespace Janaki.Proofs.SyntheticComponents.Appointments
+@using System.Globalization
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+
+<section class="appointment-workspace" aria-labelledby="appointment-panel-title">
+    <h2 id="appointment-panel-title">Synthetic appointment lab</h2>
+    <p class="notice">Fictional patients, chairs and demo days only; no real bookings or persistence. All times are Nepal time (Asia/Kathmandu). Only active fictional patients can be newly booked. Shared preview appointments and history remain in memory until agenda reset or reload; standalone review resets on leaving. Waiting requests stay in this workspace.</p>
+
+    <section class="agenda" aria-labelledby="appt-agenda-heading">
+        <div class="section-heading">
+            <h3 id="appt-agenda-heading" tabindex="-1" @ref="agendaHeading">Day agenda</h3>
+            <label for="appt-agenda-day">Demo day
+                <select id="appt-agenda-day" data-testid="appt-agenda-day" @bind="agendaDay"
+                        @bind:after="ChangeAgendaDay" disabled="@Busy">
+                    @foreach (var day in AppointmentEditorState.DemoDays)
+                    {
+                        <option value="@day">@day</option>
+                    }
+                </select>
+            </label>
+        </div>
+        <div class="editor-grid">
+            <label for="appt-filter-status">Agenda status
+                <select id="appt-filter-status" data-testid="appt-filter-status" @bind="filterStatus" disabled="@Busy">
+                    <option value="All">All statuses</option>
+                    @foreach (var status in Enum.GetValues<AppointmentStatus>())
+                    {
+                        <option value="@status">@StatusLabel(status)</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-filter-chair">Agenda chair
+                <select id="appt-filter-chair" data-testid="appt-filter-chair" @bind="filterChair" disabled="@Busy">
+                    <option value="All">All chairs</option>
+                    <option value="1">Chair 1</option>
+                    <option value="2">Chair 2</option>
+                </select>
+            </label>
+        </div>
+        <div class="row-actions">
+            <button type="button" data-testid="appt-filter-clear" disabled="@Busy" @onclick="ClearFilters">Clear agenda filters</button>
+            <p role="status" data-testid="appt-agenda-count">@Agenda.Count of @UnfilteredAgenda.Count fictional appointments</p>
+        </div>
+        @if (Agenda.Count == 0)
+        {
+            <p data-testid="appt-empty">@(UnfilteredAgenda.Count == 0 ? "No fictional appointments on this demo day." : "No fictional appointments match these filters.")</p>
+        }
+        <ul class="agenda-list">
+            @foreach (var row in Agenda)
+            {
+                <li @key="row.Id" class="agenda-row" tabindex="-1" @ref="agendaRefs[row.Id]" data-testid="@($"appt-row-{row.Id}")">
+                    <div class="row-details">
+                        <strong>@row.Id</strong>
+                        <span>@PatientName(row.PatientId) (@row.PatientId)</span>
+                        <span>@TreatmentName(row.TreatmentId)</span>
+                        <span>@AppointmentEditorState.TimeText(row.Start)–@AppointmentEditorState.TimeText(row.End) · Chair @row.Chair</span>
+                    </div>
+                    <span class="status-pill">@StatusLabel(row.Status)</span>
+                    <div class="row-actions">
+                        @if (row.Status == AppointmentStatus.Scheduled)
+                        {
+                            <button type="button" data-testid="@($"appt-reschedule-{row.Id}")" aria-label="@($"Reschedule {row.Id}")"
+                                    disabled="@Busy" @onclick="() => StartReschedule(row)">Reschedule</button>
+                            <button type="button" data-testid="@($"appt-checkin-{row.Id}")" aria-label="@($"Check in {row.Id}")"
+                                    disabled="@Busy" @onclick="() => Update(row, AppointmentStatus.CheckedIn)">Check in</button>
+                        }
+                        @if (row.Status == AppointmentStatus.CheckedIn)
+                        {
+                            <button type="button" data-testid="@($"appt-complete-{row.Id}")" aria-label="@($"Complete {row.Id}")"
+                                    disabled="@Busy" @onclick="() => Update(row, AppointmentStatus.Completed)">Complete</button>
+                        }
+                        @if (row.Status is AppointmentStatus.Scheduled or AppointmentStatus.CheckedIn)
+                        {
+                            <button type="button" data-testid="@($"appt-cancel-{row.Id}")" aria-label="@($"Cancel {row.Id}")"
+                                    disabled="@Busy" @onclick="() => StartCancellation(row)">Cancel</button>
+                        }
+                    </div>
+                </li>
+            }
+        </ul>
+        @if (cancellation is { } pending)
+        {
+            <div class="preview" data-testid="appt-cancel-preview" aria-labelledby="appt-cancel-heading">
+                <h4 id="appt-cancel-heading" tabindex="-1" @ref="cancelHeading">Review fictional cancellation</h4>
+                <p>@pending.Id: @PatientName(pending.PatientId) (@pending.PatientId), @AppointmentEditorState.DayText(pending.Day), @AppointmentEditorState.TimeText(pending.Start) NPT. Confirmation releases the slot; the cancelled record stays in history.</p>
+                <div class="editor-actions">
+                    <button type="button" class="primary" data-testid="appt-cancel-confirm" @onclick="ConfirmCancellation">Confirm fictional cancellation</button>
+                    <button type="button" data-testid="appt-cancel-discard" @onclick="DiscardCancellation">Keep original appointment</button>
+                </div>
+            </div>
+        }
+    </section>
+
+    <AppointmentCapacityPanel @key="(AgendaDate, capacityRevision)" Day="AgendaDate" Reader="capacity" />
+
+    <AppointmentReceptionPanel @key="(AgendaDate, capacityRevision, 1)" Day="AgendaDate" Reader="reception" Disabled="Busy" OnSelection="ReceiveReceptionSelection" />
+
+    <section class="agenda" aria-labelledby="appt-availability-heading">
+        <h3 id="appt-availability-heading">Chair availability</h3>
+        <p>Chair-only snapshot for the selected demo day. Availability is not a reservation or clinical suitability decision; patient and chair conflicts are checked again at explicit simulated booking.</p>
+        <div class="editor-grid">
+            <label for="appt-availability-time">Availability start (NPT)
+                <select id="appt-availability-time" data-testid="appt-availability-time" @bind="availabilityTime">
+                    @foreach (var time in AppointmentEditorState.DemoTimes)
+                    {
+                        <option value="@time">@time</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-availability-duration">Availability duration (minutes)
+                <select id="appt-availability-duration" data-testid="appt-availability-duration" @bind="availabilityDuration">
+                    @foreach (var duration in AvailabilityDurations)
+                    {
+                        <option value="@duration">@duration</option>
+                    }
+                </select>
+            </label>
+        </div>
+        @if (Availability.Count == 0)
+        {
+            <p role="status" data-testid="appt-availability-invalid">Outside the valid demo opening slot. Choose a start and duration within 09:00-17:00.</p>
+        }
+        else
+        {
+            <ul class="agenda-list" aria-label="Fictional chair availability" aria-live="polite">
+                @foreach (var chair in Availability)
+                {
+                    <li class="agenda-row" @key="chair.Chair" data-testid="@($"appt-availability-chair-{chair.Chair}")">
+                        <strong>Chair @chair.Chair</strong><span class="status-pill">@(chair.Available ? "Available" : "Occupied")</span>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="agenda" aria-labelledby="appt-waiting-heading">
+        <h3 id="appt-waiting-heading">Fictional waiting list</h3>
+        <p>Independent temporary candidate queue for the selected demo day. Requests reserve no slot and do not create or alter appointment or history records. Review a candidate and explicitly confirm a simulated booking to convert it. Nothing is sent to patients.</p>
+        <div class="editor-grid">
+            <label for="appt-waiting-patient">Demo patient for waiting list
+                <select id="appt-waiting-patient" data-testid="appt-waiting-patient" @bind="waitingPatientId" disabled="@Busy">
+                    <option value="">Choose fictional patient</option>
+                    @foreach (var patient in ActivePatients)
+                    {
+                        <option value="@patient.Id">@patient.Name (@patient.Id)</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-waiting-treatment">Demo request type
+                <select id="appt-waiting-treatment" data-testid="appt-waiting-treatment" @bind="waitingTreatmentId" disabled="@Busy">
+                    @foreach (var treatment in AppointmentFixture.Treatments)
+                    {
+                        <option value="@treatment.Id">@treatment.Name</option>
+                    }
+                </select>
+            </label>
+        </div>
+        <div class="row-actions">
+            <button type="button" data-testid="appt-waiting-add" disabled="@(Busy || waitingPatientId.Length == 0)" @onclick="AddWaiting">Add fictional request</button>
+        </div>
+        <p role="status" data-testid="appt-waiting-feedback">@waitingFeedback</p>
+        @if (WaitingEntries.Count == 0)
+        {
+            <p data-testid="appt-waiting-empty">No fictional waiting requests on this demo day.</p>
+        }
+        <ul class="agenda-list" aria-label="Fictional waiting requests">
+            @foreach (var item in WaitingEntries)
+            {
+                <li class="agenda-row" @key="item.PatientId" data-testid="@($"appt-waiting-row-{item.PatientId}")">
+                    <div class="row-details">
+                        <strong>@PatientName(item.PatientId) (@item.PatientId)</strong>
+                        <span>@TreatmentName(item.TreatmentId)</span>
+                        <span>Waiting only - no appointment reserved</span>
+                    </div>
+                    <div class="row-actions">
+                        <button type="button" data-testid="@($"appt-waiting-review-{item.PatientId}")" aria-label="@($"Review fictional request for {item.PatientId}")"
+                                disabled="@Busy" @onclick="() => StartWaitingReview(item)">Review candidate</button>
+                        <button type="button" data-testid="@($"appt-waiting-remove-{item.PatientId}")" aria-label="@($"Remove fictional request for {item.PatientId}")"
+                                disabled="@Busy" @onclick="() => RemoveWaiting(item.PatientId)">Remove request</button>
+                    </div>
+                </li>
+            }
+        </ul>
+    </section>
+
+    @if (waitingCandidate is { } reviewed && !candidateUsed)
+    {
+        <section class="editor" data-testid="appt-waiting-candidate-preview" aria-labelledby="appt-waiting-preview-heading">
+            <h3 id="appt-waiting-preview-heading" tabindex="-1" @ref="waitingHeading">Review fictional waiting candidate</h3>
+            <p>@PatientName(reviewed.PatientId) (@reviewed.PatientId), @TreatmentName(reviewed.TreatmentId), @AppointmentEditorState.DayText(reviewed.Day).</p>
+            <p>No appointment reserved. Use this candidate to prepare the editor, then choose a slot and explicitly confirm.</p>
+            <div class="editor-actions">
+                <button type="button" class="primary" data-testid="appt-waiting-use" @onclick="UseWaitingCandidate">Use candidate in editor</button>
+                <button type="button" data-testid="appt-waiting-candidate-discard" @onclick="DiscardWaitingCandidate">Discard review</button>
+            </div>
+        </section>
+    }
+
+    <section class="editor" aria-labelledby="appt-editor-heading">
+        <h3 id="appt-editor-heading" tabindex="-1" @ref="editorHeading">@(IsEditing ? "Reschedule fictional appointment" : "Simulate booking")</h3>
+        @if (editor.Original is { } original)
+        {
+            <p class="notice" data-testid="appt-original">
+                Editing @original.Id: @AppointmentEditorState.DayText(original.Day), @AppointmentEditorState.TimeText(original.Start)–@AppointmentEditorState.TimeText(original.End), chair @original.Chair. Patient and treatment stay fixed. The original slot stays unchanged until a valid confirmation.
+            </p>
+        }
+        @if (candidateUsed && waitingCandidate is { } candidate)
+        {
+            <p class="notice" data-testid="appt-waiting-booking">Preparing @PatientName(candidate.PatientId) (@candidate.PatientId) from the fictional waiting list. Day, patient and treatment stay fixed; choose the start and chair. No reservation until confirmation.</p>
+        }
+        <div class="editor-grid">
+            <label for="appt-draft-day">Proposed day
+                <select id="appt-draft-day" data-testid="appt-draft-day" @bind="editor.Day" disabled="@(EditorBlocked || candidateUsed)">
+                    @foreach (var day in AppointmentEditorState.DemoDays)
+                    {
+                        <option value="@day">@day</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-patient">Demo patient
+                <select id="appt-patient" data-testid="appt-patient" @bind="editor.PatientId" disabled="@Busy">
+                    @foreach (var patient in EligiblePatients)
+                    {
+                        <option value="@patient.Id">@patient.Name (@patient.Id)</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-treatment">Demo treatment
+                <select id="appt-treatment" data-testid="appt-treatment" @bind="editor.TreatmentId" disabled="@Busy">
+                    @foreach (var treatment in AppointmentFixture.Treatments)
+                    {
+                        <option value="@treatment.Id">@treatment.Name (@treatment.DurationMinutes min)</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-time">Start time (NPT)
+                <select id="appt-time" data-testid="appt-time" @bind="editor.StartTime" disabled="@EditorBlocked">
+                    @foreach (var time in AppointmentEditorState.DemoTimes)
+                    {
+                        <option value="@time">@time</option>
+                    }
+                </select>
+            </label>
+            <label for="appt-chair">Demo chair
+                <select id="appt-chair" data-testid="appt-chair" @bind="editor.Chair" disabled="@EditorBlocked">
+                    <option value="1">Chair 1</option>
+                    <option value="2">Chair 2</option>
+                </select>
+            </label>
+        </div>
+        <p>Demo opening hours are 09:00–17:00 NPT. The service validates full duration and overlapping patients/chairs.</p>
+        @if (CanSuggest)
+        {
+            <div class="preview" aria-labelledby="appt-suggestion-heading">
+                <h4 id="appt-suggestion-heading">Fictional slot suggestions</h4>
+                <p>For this exact patient and request, show up to six available starts and chairs from the selected start time on the proposed day. These are snapshots only, not reservations. Confirmation rechecks conflicts.</p>
+                <div class="editor-actions">
+                    <button type="button" data-testid="appt-suggestions-show" @onclick="ShowSuggestions">Find available slots</button>
+                    @if (showSuggestions)
+                    {
+                        <button type="button" data-testid="appt-suggestions-hide" @onclick="HideSuggestions">Hide suggestions</button>
+                    }
+                </div>
+                @if (showSuggestions)
+                {
+                    var suggested = SuggestedSlots;
+                    <div data-testid="appt-suggestions" aria-live="polite">
+                        @if (suggested.Count == 0)
+                        {
+                            <p data-testid="appt-suggestions-empty">No matching fictional slots from this start.</p>
+                        }
+                        else
+                        {
+                            <ul class="agenda-list" aria-label="Suggested fictional slots">
+                                @foreach (var slot in suggested)
+                                {
+                                    <li class="agenda-row" @key="slot">
+                                        <span>@AppointmentEditorState.TimeText(slot.Start)-@AppointmentEditorState.TimeText(slot.Start.AddMinutes(slot.DurationMinutes)) NPT, chair @slot.Chair</span>
+                                        <button type="button" data-testid="@SlotTestId(slot)" aria-label="@SlotLabel(slot)" @onclick="() => SelectSuggestedSlot(slot)">Use slot</button>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        @if (candidateUsed)
+        {
+            <div class="editor-actions">
+                <button type="button" class="primary" data-testid="appt-waiting-book-confirm" @onclick="ConfirmWaitingBooking">Confirm fictional waiting-list booking</button>
+                <button type="button" data-testid="appt-waiting-book-discard" @onclick="DiscardWaitingCandidate">Discard preparation</button>
+            </div>
+        }
+        else if (!IsEditing)
+        {
+            <button type="button" class="primary" data-testid="appt-book" disabled="@(Busy || EligiblePatients.Count == 0)" @onclick="Schedule">Simulate booking</button>
+        }
+        else if (editor.Preview is { } preview)
+        {
+            <div class="preview" data-testid="appt-preview-summary" aria-labelledby="appt-preview-heading">
+                <h4 id="appt-preview-heading" tabindex="-1" @ref="previewHeading">Review proposed reschedule</h4>
+                <dl>
+                    <dt>Demo day</dt><dd>@AppointmentEditorState.DayText(preview.Day)</dd>
+                    <dt>Start</dt><dd>@AppointmentEditorState.TimeText(preview.Start) NPT</dd>
+                    <dt>Duration</dt><dd>@preview.DurationMinutes minutes</dd>
+                    <dt>Patient</dt><dd>@PatientName(preview.PatientId) (@preview.PatientId)</dd>
+                    <dt>Treatment</dt><dd>@TreatmentName(preview.TreatmentId)</dd>
+                    <dt>Chair</dt><dd>@preview.Chair</dd>
+                </dl>
+                <div class="editor-actions">
+                    <button type="button" class="primary" data-testid="appt-confirm" @onclick="ConfirmReschedule">Confirm fictional reschedule</button>
+                    <button type="button" data-testid="appt-edit-draft" @onclick="ReopenDraft">Edit proposed changes</button>
+                    <button type="button" data-testid="appt-discard" @onclick="Discard">Discard changes</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="editor-actions">
+                <button type="button" class="primary" data-testid="appt-preview" @onclick="PreviewReschedule">Preview proposed changes</button>
+                <button type="button" data-testid="appt-discard" @onclick="Discard">Discard changes</button>
+            </div>
+        }
+    </section>
+
+    <section class="agenda" aria-labelledby="appt-history-heading" data-testid="appt-history">
+        <h3 id="appt-history-heading">Appointment history</h3>
+        <p>Newest fictional change first. Sequence is local to this review, not a timestamp or clinical audit log.</p>
+        <ul class="agenda-list">
+            @foreach (var entry in service.GetHistory())
+            {
+                <li @key="entry.Sequence" class="agenda-row" data-testid="@($"appt-history-{entry.Sequence}")">
+                    <div class="row-details">
+                        <strong>#@entry.Sequence · @entry.Current.Id · @HistoryLabel(entry.Action)</strong>
+                        <span>@PatientName(entry.Current.PatientId) (@entry.Current.PatientId)</span>
+                        <span>@HistorySlot(entry.Current)</span>
+                        @if (entry.Previous is { } previous)
+                        {
+                            <span>Previous: @HistorySlot(previous)</span>
+                            <span>@StatusLabel(previous.Status) → @StatusLabel(entry.Current.Status)</span>
+                        }
+                    </div>
+                    <span class="status-pill">@StatusLabel(entry.Current.Status)</span>
+                </li>
+            }
+        </ul>
+    </section>
+
+    <p class="feedback" role="status" aria-live="polite" tabindex="-1" @ref="feedbackElement" data-testid="appt-feedback">@feedback</p>
+    <button type="button" data-testid="appt-reset" @onclick="Reset">@(SharedService is null ? "Reset fictional agenda" : "Reset shared fictional agenda")</button>
+</section>
+
+@code {
+    [Parameter] public IAppointmentPatientDirectory PatientDirectory { get; set; } = new FixtureAppointmentPatientDirectory();
+    [Parameter] public IAppointmentService? SharedService { get; set; }
+    [Parameter] public EventCallback AgendaReset { get; set; }
+    private IAppointmentService service = default!;
+    private IWaitingListService waiting = default!;
+    private IWaitingListBookingService waitingBooking = default!;
+    private IAppointmentSlotSuggestionService suggestions = default!;
+    private IAppointmentDayUtilizationReader capacity = default!;
+    private IAppointmentReceptionReader reception = default!;
+    private int capacityRevision;
+    private bool showSuggestions;
+    private WaitingListEntry? waitingCandidate;
+    private bool candidateUsed;
+    private string filterStatus = "All";
+    private string filterChair = "All";
+    private string availabilityTime = "09:00";
+    private int availabilityDuration = 30;
+    private string waitingPatientId = "";
+    private string waitingTreatmentId = "T01";
+    private string waitingFeedback = "";
+    private static readonly int[] AvailabilityDurations = [15, 20, 30, 45, 60, 90, 120];
+    private readonly AppointmentEditorState editor = new();
+    private Appointment? cancellation;
+    private string agendaDay = AppointmentEditorState.DayText(AppointmentFixture.DemoDay);
+    private string feedback = "Choose a fictional slot. Try 09:15 for an overlap or 16:50 for an out-of-hours result.";
+    private readonly Dictionary<string, ElementReference> agendaRefs = new(StringComparer.Ordinal);
+    private string? receptionFocusId;
+    private ElementReference agendaHeading;
+    private ElementReference editorHeading;
+    private ElementReference previewHeading;
+    private ElementReference feedbackElement;
+    private ElementReference cancelHeading;
+    private ElementReference waitingHeading;
+    private FocusTarget focusTarget;
+
+    private enum FocusTarget { None, Editor, Preview, Feedback, Cancel, Waiting, Agenda }
+    private bool IsEditing => editor.Original is not null;
+    private bool CanSuggest => (IsEditing || candidateUsed) && !EditorBlocked;
+    private bool HasPreview => editor.Preview is not null;
+    private bool Busy => IsEditing || cancellation is not null || waitingCandidate is not null;
+    private bool EditorBlocked => HasPreview || cancellation is not null || (waitingCandidate is not null && !candidateUsed);
+    private DateOnly AgendaDate => DateOnly.ParseExact(agendaDay, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private IReadOnlyList<Appointment> UnfilteredAgenda => service.GetDay(AgendaDate);
+    private IReadOnlyList<Appointment> Agenda => AppointmentAgendaFilter.Apply(UnfilteredAgenda, filterStatus, filterChair);
+    private IReadOnlyList<ChairAvailability> Availability => service.GetChairAvailability(AgendaDate, TimeOnly.ParseExact(availabilityTime, "HH:mm", CultureInfo.InvariantCulture), availabilityDuration);
+    private IReadOnlyList<WaitingListEntry> WaitingEntries => waiting.GetDay(AgendaDate);
+    private IReadOnlyList<AppointmentPatient> ActivePatients => PatientDirectory.Snapshot().Where(item => item.Active).ToArray();
+    private IReadOnlyList<AppointmentPatient> EligiblePatients => PatientDirectory.Snapshot()
+        .Where(item => item.Active || item.Id == editor.Original?.PatientId).ToArray();
+
+    protected override void OnInitialized()
+    {
+        service = SharedService ?? NewService();
+        capacity = new AppointmentDayUtilizationReader(service);
+        reception = new AppointmentReceptionReader(service);
+        InitializeWaiting();
+    }
+
+    private void InitializeWaiting()
+    {
+        waiting = new WaitingListService(new InMemoryWaitingListRepository(), PatientDirectory);
+        waitingBooking = new WaitingListBookingService(waiting, service);
+        suggestions = new AppointmentSlotSuggestionService(service, PatientDirectory, waiting);
+        showSuggestions = false;
+        waitingCandidate = null;
+        candidateUsed = false;
+    }
+
+    private IAppointmentService NewService() => new AppointmentService(new InMemoryAppointmentRepository(), PatientDirectory);
+
+    private string PatientName(string id) => PatientDirectory.Snapshot().SingleOrDefault(item => item.Id == id)?.Name ?? "Unavailable fictional patient";
+    private static string TreatmentName(string id) => AppointmentFixture.Treatments.Single(item => item.Id == id).Name;
+    private static string StatusLabel(AppointmentStatus status) => status == AppointmentStatus.CheckedIn ? "Checked in" : status.ToString();
+    private static string HistoryLabel(AppointmentHistoryAction action) => action == AppointmentHistoryAction.StatusChanged ? "Status changed" : action.ToString();
+    private static string HistorySlot(Appointment item) => $"{AppointmentEditorState.DayText(item.Day)}, {AppointmentEditorState.TimeText(item.Start)}-{AppointmentEditorState.TimeText(item.End)}, chair {item.Chair}";
+
+    private void ChangeAgendaDay()
+    {
+        editor.Day = agendaDay;
+        waitingFeedback = "";
+    }
+
+    private void ClearFilters()
+    {
+        filterStatus = "All";
+        filterChair = "All";
+    }
+
+    private void AddWaiting()
+    {
+        if (Busy)
+            return;
+        waitingFeedback = WaitingMessage(waiting.Add(AgendaDate, waitingPatientId, waitingTreatmentId));
+    }
+
+    private void RemoveWaiting(string patientId)
+    {
+        if (!Busy)
+            waitingFeedback = WaitingMessage(waiting.Remove(AgendaDate, patientId));
+    }
+
+    private static string WaitingMessage(WaitingListResult result) => result switch
+    {
+        WaitingListResult.Added => "Fictional request added. No appointment reserved.",
+        WaitingListResult.Removed => "Fictional request removed. No appointment changed.",
+        WaitingListResult.Duplicate => "A request for this fictional patient already exists on this day.",
+        _ => "No fictional waiting-list change saved."
+    };
+
+
+    private void StartWaitingReview(WaitingListEntry item)
+    {
+        if (Busy || !WaitingEntries.Any(entry => ReferenceEquals(entry, item)))
+            return;
+        waitingCandidate = item;
+        candidateUsed = false;
+        waitingFeedback = "Reviewing a fictional candidate. No appointment reserved.";
+        focusTarget = FocusTarget.Waiting;
+    }
+
+    private void UseWaitingCandidate()
+    {
+        if (candidateUsed || waitingCandidate is not { } candidate || !WaitingEntries.Any(entry => ReferenceEquals(entry, candidate)))
+            return;
+        HideSuggestions();
+        editor.BeginWaitingCandidate(candidate);
+        candidateUsed = true;
+        focusTarget = FocusTarget.Editor;
+    }
+
+    private void ConfirmWaitingBooking()
+    {
+        if (!candidateUsed || waitingCandidate is not { } candidate)
+            return;
+        HideSuggestions();
+        var result = waitingBooking.Confirm(candidate, editor.CreateDraft());
+        if (result.IsSuccess)
+            FinishWaitingBooking(result.Value!);
+        DisplayResult(result, "Fictional waiting-list booking saved in memory. No real record changed.");
+    }
+
+    private void FinishWaitingBooking(Appointment item)
+    {
+        FinishBooking(item);
+        editor.Reset(agendaDay);
+        waitingCandidate = null;
+        candidateUsed = false;
+        ClearFilters();
+        waitingFeedback = "Fictional candidate booked and removed from the waiting list.";
+    }
+
+    private void DiscardWaitingCandidate()
+    {
+        HideSuggestions();
+        if (candidateUsed)
+            editor.Reset(agendaDay);
+        waitingCandidate = null;
+        candidateUsed = false;
+        waitingFeedback = "Fictional candidate retained. No appointment reserved.";
+        feedback = "Waiting-list review discarded. No simulated appointment changed.";
+        focusTarget = FocusTarget.Feedback;
+    }
+
+    private IReadOnlyList<AppointmentDraft> SuggestedSlots => FindSuggestions();
+
+    private IReadOnlyList<AppointmentDraft> FindSuggestions()
+    {
+        if (!CanSuggest || editor.CreateDraft() is not { } draft)
+            return Array.Empty<AppointmentDraft>();
+        if (editor.Original is { } original)
+            return suggestions.ForReschedule(original, draft.Day, draft.Start);
+        return waitingCandidate is { } candidate ? suggestions.ForWaiting(candidate, draft.Start) : Array.Empty<AppointmentDraft>();
+    }
+
+    private void ShowSuggestions() => showSuggestions = CanSuggest;
+    private void HideSuggestions() => showSuggestions = false;
+
+    private static string SlotTestId(AppointmentDraft slot) => $"appt-suggestion-{slot.Start:HHmm}-{slot.Chair}";
+    private static string SlotLabel(AppointmentDraft slot) => $"Use {AppointmentEditorState.TimeText(slot.Start)} NPT, chair {slot.Chair}";
+
+    private void SelectSuggestedSlot(AppointmentDraft slot)
+    {
+        if (!showSuggestions || !SuggestedSlots.Contains(slot))
+            return;
+        editor.StartTime = AppointmentEditorState.TimeText(slot.Start);
+        editor.Chair = slot.Chair;
+        HideSuggestions();
+        feedback = "Fictional slot selected. No appointment changed; confirm separately.";
+        focusTarget = FocusTarget.Editor;
+    }
+
+    private void ReceiveReceptionSelection(AppointmentReceptionSelection selection)
+    {
+        if (Busy || AppointmentReceptionSelector.Resolve(reception, AgendaDate, selection) is not { } row)
+            return;
+        if (selection.Intent == AppointmentReceptionIntent.PrepareReschedule)
+            StartReschedule(row);
+        else
+            OpenReceptionAgenda(row);
+    }
+
+    private void OpenReceptionAgenda(Appointment row)
+    {
+        ClearFilters();
+        receptionFocusId = row.Id;
+        feedback = $"Viewing {row.Id} from the fictional reception queue. No appointment changed.";
+        focusTarget = FocusTarget.Agenda;
+    }
+
+    private ElementReference ReceptionAgendaTarget() => receptionFocusId is { } id && agendaRefs.TryGetValue(id, out var element)
+        ? element : agendaHeading;
+
+    private void StartReschedule(Appointment row)
+    {
+        if (Busy || !editor.TryBegin(row))
+            return;
+        HideSuggestions();
+        feedback = $"Editing {row.Id}. No simulated change saved yet.";
+        focusTarget = FocusTarget.Editor;
+    }
+
+    private void PreviewReschedule()
+    {
+        HideSuggestions();
+        if (editor.TryPreview())
+        {
+            focusTarget = FocusTarget.Preview;
+            return;
+        }
+        feedback = "No valid fictional draft could be prepared.";
+        focusTarget = FocusTarget.Feedback;
+    }
+
+    private void ConfirmReschedule()
+    {
+        if (editor.Original is not { } original || editor.Preview is not { } draft)
+            return;
+        var result = service.RescheduleReviewed(original, draft);
+        if (result.IsSuccess)
+            FinishReschedule(draft.Day);
+        DisplayResult(result, "Fictional reschedule saved in memory. No real record changed.");
+    }
+
+    private void FinishReschedule(DateOnly day)
+    {
+        agendaDay = AppointmentEditorState.DayText(day);
+        editor.Reset(agendaDay);
+    }
+
+    private void ReopenDraft()
+    {
+        editor.Reopen();
+        feedback = "Editing the proposed changes. The original slot is unchanged.";
+        focusTarget = FocusTarget.Editor;
+    }
+
+    private void Discard()
+    {
+        HideSuggestions();
+        editor.Reset(agendaDay);
+        feedback = "Fictional draft discarded. The original slot is unchanged.";
+        focusTarget = FocusTarget.Feedback;
+    }
+
+    private void Schedule()
+    {
+        if (Busy)
+            return;
+        var result = service.ScheduleNext(editor.CreateDraft());
+        if (result.IsSuccess)
+            FinishBooking(result.Value!);
+        DisplayResult(result, "Fictional change saved in memory. No real record changed.");
+    }
+
+    private void FinishBooking(Appointment value)
+    {
+        agendaDay = AppointmentEditorState.DayText(value.Day);
+    }
+
+    private void Update(Appointment row, AppointmentStatus status)
+    {
+        if (!Busy)
+            DisplayResult(service.ChangeStatusReviewed(row, status), "Fictional change saved in memory. No real record changed.");
+    }
+
+    private void StartCancellation(Appointment row)
+    {
+        if (Busy || row.Status is not (AppointmentStatus.Scheduled or AppointmentStatus.CheckedIn))
+            return;
+        cancellation = row;
+        focusTarget = FocusTarget.Cancel;
+    }
+
+    private void ConfirmCancellation()
+    {
+        if (cancellation is null)
+            return;
+        var result = service.Cancel(cancellation);
+        cancellation = null;
+        DisplayResult(result, "Fictional cancellation saved in memory. No real record changed.");
+    }
+
+    private void DiscardCancellation()
+    {
+        cancellation = null;
+        feedback = "Fictional cancellation discarded. The original slot is unchanged.";
+        focusTarget = FocusTarget.Feedback;
+    }
+
+    private void DisplayResult(AppointmentResult result, string success)
+    {
+        feedback = result.IsSuccess ? success : $"No simulated change saved: {ErrorLabel(result.Error)}";
+        focusTarget = FocusTarget.Feedback;
+    }
+
+    private static string ErrorLabel(AppointmentError error) => error switch
+    {
+        AppointmentError.ConflictPatient => "the demo patient has an overlapping appointment.",
+        AppointmentError.ConflictChair => "the selected chair is already occupied.",
+        AppointmentError.InvalidTime => "the full appointment must fit between 09:00 and 17:00 NPT.",
+        AppointmentError.InvalidStatusTransition => "the current appointment status does not allow this change.",
+        AppointmentError.StaleWrite => "the fictional review snapshot is no longer current.",
+        AppointmentError.CapacityReached => "the fictional appointment ID range is exhausted.",
+        _ => error.ToString()
+    };
+
+    private async Task Reset()
+    {
+        service.Reset();
+        await AgendaReset.InvokeAsync();
+        cancellation = null;
+        agendaDay = AppointmentEditorState.DayText(AppointmentFixture.DemoDay);
+        editor.Reset(agendaDay);
+        ResetPlanning();
+        capacityRevision++;
+        feedback = "Fictional seed appointments restored.";
+        focusTarget = FocusTarget.Feedback;
+    }
+
+    private void ResetPlanning()
+    {
+        ClearFilters();
+        InitializeWaiting();
+        availabilityTime = "09:00";
+        availabilityDuration = 30;
+        waitingPatientId = "";
+        waitingTreatmentId = "T01";
+        waitingFeedback = "";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusTarget == FocusTarget.None)
+            return;
+        var target = TargetElement();
+        focusTarget = FocusTarget.None;
+        await target.FocusAsync();
+    }
+
+    private ElementReference TargetElement() => focusTarget switch
+    {
+        FocusTarget.Editor => editorHeading,
+        FocusTarget.Preview => previewHeading,
+        FocusTarget.Cancel => cancelHeading,
+        FocusTarget.Waiting => waitingHeading,
+        FocusTarget.Agenda => ReceptionAgendaTarget(),
+        _ => feedbackElement
+    };
+}
+

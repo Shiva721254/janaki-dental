@@ -1,0 +1,8 @@
+.sync-lab { margin-top:1rem; padding:.8rem; color:#253E38; background:#F2F5EE; border:1px solid #CBD9CE; border-radius:14px; min-width:0; overflow-wrap:anywhere; }
+.sync-lab h3 { margin:0; font-size:1rem; color:#15574E; }
+.sync-lab p, .sync-lab dl { margin:.6rem 0; font-size:.85rem; }
+.sync-lab dt { font-weight:650; }
+.sync-lab dd { margin:0 0 .45rem; }
+.sync-actions { display:grid; gap:.45rem; margin:.6rem 0; }
+.sync-lab button { font:inherit; font-weight:650; min-height:44px; max-width:100%; margin:.2rem 0; padding:.5rem .65rem; background:#FFFDF9; color:#15574E; border:1px solid #15574E; border-radius:10px; white-space:normal; overflow-wrap:anywhere; cursor:pointer; }
+.sync-lab button:focus-visible, .sync-lab [tabindex]:focus-visible { outline:3px solid #15574E; outline-offset:3px; }

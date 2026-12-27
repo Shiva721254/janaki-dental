@@ -1,0 +1,23 @@
+.shared-agenda { margin-top:.8rem; padding:.8rem; background:var(--paper); border:1px solid var(--line); border-radius:14px; min-width:0; overflow-wrap:anywhere; display:grid; gap:.55rem; }
+.shared-agenda h3,.shared-agenda h4,.shared-agenda p { margin:0; }
+.shared-agenda p,.shared-agenda label { font-size:.85rem; }
+.shared-agenda label { font-weight:650; }
+.shared-agenda select,.shared-agenda input { box-sizing:border-box; font:inherit; width:100%; min-width:0; max-width:100%; min-height:44px; border:1px solid #839B8D; border-radius:9px; background:var(--paper); color:var(--ink); padding:.55rem .65rem; }
+.shared-agenda select:focus-visible,.shared-agenda input:focus-visible { outline:3px solid var(--teal); outline-offset:3px; }
+.shared-records { display:grid; gap:.45rem; }
+.shared-record { border:1px solid var(--line); border-radius:10px; padding:.65rem; min-width:0; display:grid; gap:.2rem; }
+.shared-status { font-weight:700; color:var(--teal); }
+.empty { color:var(--muted); }
+.shared-record button { font:inherit; font-weight:650; min-height:44px; margin-top:.3rem; max-width:100%; padding:.5rem .65rem; background:var(--paper); color:var(--teal); border:1px solid var(--teal); border-radius:9px; white-space:normal; overflow-wrap:anywhere; cursor:pointer; }
+.shared-record button:focus-visible { outline:3px solid var(--teal); outline-offset:3px; }
+.daily-dashboard { border:1px solid var(--line); padding:.65rem; border-radius:10px; display:grid; gap:.55rem; min-width:0; }
+.daily-counts { margin:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem; }
+.daily-counts div { border:1px solid var(--line); border-radius:8px; padding:.45rem; min-width:0; }
+.daily-counts dt { font-size:.8rem; }
+.daily-counts dd { margin:0; font-weight:750; font-size:1.2rem; color:var(--ink); }
+.daily-next { color:var(--teal); font-weight:700; }
+.daily-reminder { display:grid; gap:.35rem; border-top:1px solid var(--line); padding-top:.5rem; }
+.daily-reminder [role=status] { font-weight:750; color:var(--teal); }
+.daily-reminder-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:.4rem; }
+.daily-reminder button { font:inherit; font-weight:650; min-height:44px; min-width:0; padding:.45rem; background:var(--paper); color:var(--teal); border:1px solid var(--teal); border-radius:9px; white-space:normal; overflow-wrap:anywhere; cursor:pointer; }
+.daily-reminder button:focus-visible,.daily-reminder [role=status]:focus { outline:3px solid var(--teal); outline-offset:3px; }

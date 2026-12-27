@@ -1,0 +1,69 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Billing
+@using Janaki.Proofs.SyntheticComponents.Appointments
+@using System.Globalization
+@using Microsoft.AspNetCore.Components
+
+<section class="admin-workspace" aria-labelledby="admin-heading" data-testid="admin-workspace">
+    <h2 id="admin-heading">Fictional daily operations</h2>
+    <div class="admin-controls">
+        <label for="admin-day">Review day (NPT)</label>
+        <select id="admin-day" data-testid="admin-day" value="@DateText(_day)" @onchange="ChangeDay">
+            @foreach (var day in Days)
+            {
+                <option value="@DateText(day)">@DateText(day)</option>
+            }
+        </select>
+        <p>Use your browser’s print command to preview the aggregate report. No patient details or charges are included.</p>
+    </div>
+    @if (Reader.GetDay(_day) is { } report)
+    {
+        <article class="admin-report" data-testid="admin-report" aria-labelledby="admin-report-heading">
+            <h3 id="admin-report-heading">Janaki Dental — fictional daily handover</h3>
+            <p data-testid="admin-report-day">@DateText(report.Day) NPT</p>
+            <p>Illustrative session only. Not a clinical record, invoice, ledger or operational readiness decision.</p>
+            <div class="admin-grid">
+                <section aria-labelledby="admin-appointments-heading">
+                    <h4 id="admin-appointments-heading">Agenda summary</h4>
+                    <dl>
+                        <div><dt>Total appointments</dt><dd data-testid="admin-total">@report.AppointmentTotal</dd></div>
+                        <div><dt>Scheduled</dt><dd data-testid="admin-scheduled">@report.Agenda.Scheduled</dd></div>
+                        <div><dt>Checked in</dt><dd data-testid="admin-checkedin">@report.Agenda.CheckedIn</dd></div>
+                        <div><dt>Completed</dt><dd data-testid="admin-completed">@report.Agenda.Completed</dd></div>
+                        <div><dt>Cancelled</dt><dd data-testid="admin-cancelled">@report.Agenda.Cancelled</dd></div>
+                    </dl>
+                </section>
+                <section aria-labelledby="admin-billing-heading">
+                    <h4 id="admin-billing-heading">Illustrative billing preparation</h4>
+                    <dl>
+                        <div><dt>Items needing attention</dt><dd data-testid="admin-attention">@report.BillingAttention</dd></div>
+                        <div><dt>Awaiting preparation</dt><dd data-testid="admin-eligible">@report.Billing.EligibleCount</dd></div>
+                        <div><dt>Awaiting review</dt><dd data-testid="admin-unreviewed">@report.Billing.NotReviewedCount</dd></div>
+                        <div><dt>Stale drafts</dt><dd data-testid="admin-stale">@report.Billing.StaleCount</dd></div>
+                        <div><dt>Reconciled fictional drafts</dt><dd data-testid="admin-reconciled">@report.Billing.ReconciledCount</dd></div>
+                    </dl>
+                </section>
+            </div>
+            <p>Counts only, from the current temporary session. Reload or agenda reset may change these counts.</p>
+        </article>
+    }
+    else
+    {
+        <p role="status">Choose an available fictional review day.</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IAdministrativeDailyReader Reader { get; set; } = default!;
+    private DateOnly _day = AppointmentFixture.DemoDay;
+    private static IReadOnlyList<DateOnly> Days { get; } = Array.AsReadOnly(Enumerable.Range(0, AppointmentFixture.DemoDayCount)
+        .Select(index => AppointmentFixture.DemoDay.AddDays(index)).ToArray());
+
+    private static string DateText(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private void ChangeDay(ChangeEventArgs args)
+    {
+        if (DateOnly.TryParseExact(args.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var day) && AppointmentFixture.IsDemoDay(day))
+            _day = day;
+    }
+}
