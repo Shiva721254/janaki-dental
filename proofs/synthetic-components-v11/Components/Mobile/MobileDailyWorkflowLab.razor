@@ -1,0 +1,29 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Mobile
+
+<section class="daily-lab" aria-label="Daily review simulation" data-testid="mobile-daily-workflow">
+    <h3>Daily review simulation</h3>
+    <p>These are fictional nonclinical review markers for the selected demo day. No actual tasks, deadlines, alerts or follow-up are created.</p>
+    <p role="status" tabindex="-1" @ref="_summary" data-testid="mobile-task-summary">@Summary</p>
+    <div class="task-list">
+        @foreach (var task in State.DailyTasks)
+        {
+            <article @key="task.Id" class="task-item">
+                <h4>@task.Label</h4>
+                <p class="task-status" data-testid="@TestId("status", task.Id)">@StatusLabel(task.Status)</p>
+                @if (task.Status == MobileTaskStatus.Pending)
+                {
+                    <div class="task-actions">
+                        <button type="button" data-testid="@TestId("complete", task.Id)" @onclick="() => Change(task.Id, MobileTaskStatus.Completed)" aria-label="@($"Simulate completion: {task.Label}")">Simulate completion</button>
+                        <button type="button" data-testid="@TestId("miss", task.Id)" @onclick="() => Change(task.Id, MobileTaskStatus.Missed)" aria-label="@($"Simulate missed: {task.Label}")">Simulate missed</button>
+                    </div>
+                }
+                else if (task.Status == MobileTaskStatus.Missed)
+                {
+                    <button type="button" data-testid="@TestId("ack", task.Id)" @onclick="() => Change(task.Id, MobileTaskStatus.AcknowledgedMissed)" aria-label="@($"Acknowledge missed: {task.Label}")">Acknowledge missed marker</button>
+                }
+            </article>
+        }
+    </div>
+    <button type="button" data-testid="mobile-task-reset" @onclick="Reset">Reset daily simulation</button>
+    <p>Markers reset when leaving the schedule, changing demo day or changing access/display preview.</p>
+</section>

@@ -1,0 +1,5 @@
+.queue { padding: .7rem; display: grid; align-content: start; gap: .45rem; min-width: 0; border-radius: .55rem; background: #e2ebdf; overflow-wrap: anywhere; }
+.queue h4, .queue p, .queue ul { margin: 0; }
+.queue h4 span { color: #15574e; white-space: nowrap; }
+.queue ul { padding-inline-start: 1.2rem; }
+.queue li + li { margin-top: .35rem; }

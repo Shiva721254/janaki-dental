@@ -1,0 +1,10 @@
+.daily-summary { border: 1px solid #aeb8bf; border-radius: .55rem; padding: 1rem; margin-block: 1rem; }
+.daily-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin-block: 1rem; }
+.daily-grid > div { background: #edf4f5; color: #172f36; border-radius: .35rem; padding: .8rem; min-width: 0; overflow-wrap: anywhere; }
+.daily-grid dt { font-weight: 600; }
+.daily-grid dd { margin: .25rem 0 0; font-variant-numeric: tabular-nums; }
+.daily-breakdown { border-left: .25rem solid #21666d; padding: .75rem; margin-top: .75rem; overflow-wrap: anywhere; }
+.daily-breakdown h5 { font-size: 1rem; margin: 0 0 .5rem; }
+.daily-breakdown ul { padding-inline-start: 1.25rem; }
+.daily-summary button { padding: .55rem .85rem; min-height: 44px; border: 1px solid #175966; background: #fff; color: #12434c; border-radius: .35rem; max-width: 100%; }
+.daily-summary button:focus-visible, .daily-breakdown h5:focus { outline: 3px solid #175966; outline-offset: 3px; }

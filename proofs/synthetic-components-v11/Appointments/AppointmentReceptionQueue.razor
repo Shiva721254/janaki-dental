@@ -1,0 +1,27 @@
+@namespace Janaki.Proofs.SyntheticComponents.Appointments
+@using Microsoft.AspNetCore.Components
+
+<article class="queue" data-testid="@($"appt-reception-{Kind}")">
+    <h4>@Heading <span>(@Rows.Count)</span></h4>
+    @if (Rows.Count == 0)
+    {
+        <p>No fictional appointments.</p>
+    }
+    else
+    {
+        <ul>
+            @foreach (var row in Rows)
+            {
+                <li @key="row.Id" data-testid="@($"appt-reception-{Kind}-{row.Id}")">
+                    @row.Id — @row.PatientId — @AppointmentEditorState.TimeText(row.Start) NPT, chair @row.Chair
+                </li>
+            }
+        </ul>
+    }
+</article>
+
+@code {
+    [Parameter, EditorRequired] public string Heading { get; set; } = "";
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<Appointment> Rows { get; set; } = Array.Empty<Appointment>();
+}

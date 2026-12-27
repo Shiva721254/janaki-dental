@@ -1,0 +1,60 @@
+@namespace Janaki.Proofs.SyntheticComponents.Components.Mobile
+
+@if (State.CanUsePatientWorkspace)
+{
+<section class="sync-lab" data-testid="mobile-sync-lab" aria-label="Offline and conflict simulation">
+    <h3>Offline and conflict simulation</h3>
+    <p>Fixed fictional markers only. Not a real offline mode, queue, network request, storage or synchronization.</p>
+    <p role="status" tabindex="-1" @ref="_status" data-testid="mobile-sync-stage"><strong>@StageLabel</strong></p>
+    @if (State.SyncStage == MobileSyncStage.Idle)
+    {
+        <button type="button" data-testid="mobile-sync-offline" @onclick="StartOffline">Simulate offline</button>
+    }
+    else if (State.SyncStage == MobileSyncStage.Offline)
+    {
+        <button type="button" data-testid="mobile-sync-queue" @onclick="Queue">Queue fictional marker</button>
+    }
+    else if (State.SyncStage == MobileSyncStage.Queued)
+    {
+        <p>Demo marker B, base revision 1. No patient data is queued.</p>
+        @if (State.MarkerReviewOpen)
+        {
+            <section aria-labelledby="mobile-sync-marker-title" data-testid="mobile-sync-marker-review">
+                <h4 id="mobile-sync-marker-title" tabindex="-1" @ref="_markerHeading">Review queued fictional marker</h4>
+                <dl><dt>Marker</dt><dd>B</dd><dt>Base revision</dt><dd>1</dd><dt>Scope</dt><dd>Fixed demonstration only; no patient, appointment or clinical record.</dd></dl>
+                <div class="sync-actions">
+                    <button type="button" data-testid="mobile-sync-review-close" @onclick="CloseMarkerReview">Close review</button>
+                    <button type="button" data-testid="mobile-sync-withdraw-marker" @onclick="WithdrawMarker">Withdraw fictional marker</button>
+                </div>
+            </section>
+        }
+        else
+        {
+            <button type="button" data-testid="mobile-sync-review-marker" @onclick="ReviewMarker">Review queued marker</button>
+        }
+        <div class="sync-actions">
+            <button type="button" data-testid="mobile-sync-reconnect-clean" @onclick="() => Reconnect(false)">Simulate reconnect without conflict</button>
+            <button type="button" data-testid="mobile-sync-reconnect-conflict" @onclick="() => Reconnect(true)">Simulate reconnect with conflict</button>
+        </div>
+    }
+    else if (State.SyncStage == MobileSyncStage.Conflict)
+    {
+        <dl data-testid="mobile-sync-conflict">
+            <dt>Base · revision 1</dt><dd>Marker A</dd>
+            <dt>Local demo · based on revision 1</dt><dd>Marker B</dd>
+            <dt>Remote demo · revision 2</dt><dd>Marker C</dd>
+        </dl>
+        <p>No automatic overwrite. Choose a demonstration outcome.</p>
+        <div class="sync-actions">
+            <button type="button" data-testid="mobile-sync-keep-remote" @onclick="() => Resolve(MobileSyncOutcome.RetainedRemote)">Retain remote marker</button>
+            <button type="button" data-testid="mobile-sync-keep-local" @onclick="() => Resolve(MobileSyncOutcome.RetainedLocal)">Retain local marker</button>
+            <button type="button" data-testid="mobile-sync-discard" @onclick="() => Resolve(MobileSyncOutcome.Discarded)">Discard simulation</button>
+        </div>
+    }
+    @if (State.SyncStage != MobileSyncStage.Idle)
+    {
+        <button type="button" data-testid="mobile-sync-reset" @onclick="Reset">Reset simulation</button>
+    }
+    <p>All choices are temporary labels only; they do not modify any record or establish offline readiness.</p>
+</section>
+}

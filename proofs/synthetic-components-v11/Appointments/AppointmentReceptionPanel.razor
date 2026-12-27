@@ -1,0 +1,36 @@
+@namespace Janaki.Proofs.SyntheticComponents.Appointments
+@using System.Globalization
+@using Microsoft.AspNetCore.Components
+
+<section class="reception" aria-labelledby="appt-reception-heading" data-testid="appt-reception-summary">
+    <h3 id="appt-reception-heading">Fictional reception handover</h3>
+    <p>Unfiltered demo day @AppointmentEditorState.DayText(Day). Select an illustrative review time, not the current time. No patient contact or attendance judgement.</p>
+    <label for="appt-reception-time">Demo review time (NPT)
+        <select id="appt-reception-time" data-testid="appt-reception-time" @bind="reviewTime">
+            @foreach (var time in ReviewTimes)
+            {
+                <option value="@time">@time</option>
+            }
+        </select>
+    </label>
+    @if (TryReviewTime(out var selectedReview) && Reader.Read(Day, selectedReview) is { } summary)
+    {
+        <div class="queues" aria-live="polite">
+            <AppointmentReceptionQueue Heading="Scheduled at or before review time" Kind="due" Rows="summary.ScheduledDue" />
+            <AppointmentReceptionQueue Heading="Scheduled after review time" Kind="upcoming" Rows="summary.Upcoming" />
+            <AppointmentReceptionQueue Heading="Checked in" Kind="checkedin" Rows="summary.CheckedIn" />
+        </div>
+    }
+    else
+    {
+        <p>Select a valid fictional review time and demo day.</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IAppointmentReceptionReader Reader { get; set; } = default!;
+    [Parameter, EditorRequired] public DateOnly Day { get; set; }
+    private static IReadOnlyList<string> ReviewTimes { get; } = Array.AsReadOnly(AppointmentEditorState.DemoTimes.Append("17:00").ToArray());
+    private string reviewTime = "09:00";
+    private bool TryReviewTime(out TimeOnly time) => TimeOnly.TryParseExact(reviewTime, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
+}
