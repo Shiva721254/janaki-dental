@@ -68,12 +68,16 @@ def _unique_pairs(pairs):
     return result
 
 
+def _invalid_constant(value):
+    raise ValueError("nonfinite JSON constant")
+
+
 def _read_record(source, pin):
     bundle.require(isinstance(pin, str) and bundle.HEX.fullmatch(pin), "invalid evidence pin")
     raw = source.read(JSON_LIMIT + 1)
     bundle.require(0 < len(raw) <= JSON_LIMIT, "evidence size rejected")
     bundle.require(hashlib.sha256(raw).hexdigest() == pin, "evidence pin mismatch")
-    result = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs)
+    result = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs, parse_constant=_invalid_constant)
     bundle.require(isinstance(result, dict), "evidence object required")
     return result
 
@@ -99,14 +103,26 @@ def _inspect_archive(source, info, approval, artifact):
         bundle.check_image(archive)
 
 
+def _exact_integers(record, keys):
+    bundle.require(all(type(record[key]) is int and record[key] > 0 for key in keys),
+                   "invalid evidence identifier")
+
+
+def _check_records(approval, run, artifact):
+    _exact_integers(run, ("id", "run_attempt"))
+    _exact_integers(artifact, ("id", "size_in_bytes"))
+    _exact_integers(artifact["workflow_run"], ("id",))
+    bundle.check_approval(approval)
+    bundle.check_run(approval, run)
+    bundle.check_artifact(approval, artifact)
+
+
 def _inspect(directory, pins):
     before = os.fstat(directory)
     _directory(before)
     with ExitStack() as stack:
         approval, run, artifact = _records(stack, directory, pins)
-        bundle.check_approval(approval)
-        bundle.check_run(approval, run)
-        bundle.check_artifact(approval, artifact)
+        _check_records(approval, run, artifact)
         source, info = stack.enter_context(_open_checked(directory, "release.zip", bundle.MAX_ARCHIVE))
         _inspect_archive(source, info, approval, artifact)
     _unchanged(directory, before)
@@ -118,7 +134,7 @@ def inspect_handoff(directory_fd, pins):
     directory = os.dup(directory_fd)
     try:
         _inspect(directory, pins)
-    except (ValueError, KeyError, TypeError, OSError, RuntimeError, zipfile.BadZipFile):
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, RuntimeError, OverflowError, zipfile.BadZipFile):
         raise ValueError("protected evidence rejected") from None
     finally:
         os.close(directory)
