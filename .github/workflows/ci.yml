@@ -146,6 +146,36 @@ jobs:
             --mount "type=bind,source=$fixture_dir,target=/fixtures,readonly" \
             --workdir /fixtures "$image" python3 -B run_root_fixture_ci.py
 
+  isolated-rollback-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout test source without persisted credentials
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Build and rehearse distinguishable disposable fixture images
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          suffix="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          fixture_dir="$(mktemp -d "$RUNNER_TEMP/janaki-rollback-fixtures.XXXXXXXX")"
+          install -m 0644 -- deploy/Dockerfile.rollback-fixture "$fixture_dir/Dockerfile"
+          install -m 0644 -- deploy/fixture_app.py "$fixture_dir/fixture_app.py"
+          image='python:3.12-slim-trixie@sha256:c0f2c86bffc717a7b42cb53ff6022ff5f51f25f355ef496fca4b06b316e78fcd'
+          docker --context default pull --platform linux/amd64 "$image"
+          for version in baseline candidate; do
+            docker --context default build --platform linux/amd64 --network none --pull=false \
+              --build-arg "FIXTURE_VERSION=$version" \
+              --tag "janaki-rollback-fixture-$version:$suffix" "$fixture_dir"
+          done
+          python3 -B deploy/rehearse_fixture_rollback.py
+
   secrets-scan:
     runs-on: ubuntu-latest
     permissions:
