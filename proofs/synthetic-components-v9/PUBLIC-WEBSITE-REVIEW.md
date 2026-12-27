@@ -48,7 +48,7 @@ Restore and publish the exact public project from the V9 candidate's unchanged d
 Wait for GET http://127.0.0.1:18744/health. Use `JDC_PUBLIC_PROOF=1 node Checks/verify-wasm-browser.mjs` for the common Chromium harness. While the isolated server remains running, use:
 
     if command -v firefox >/dev/null && command -v geckodriver >/dev/null; then
-      timeout 120s node Checks/public-firefox-checks.mjs
+      JDC_FIREFOX_BIN="$(command -v firefox)" timeout 150s node Checks/public-firefox-checks.mjs
     else
       echo 'SKIP Firefox: firefox/geckodriver unavailable on runner'
     fi
@@ -59,4 +59,4 @@ Terminate the transient server afterward. Do not copy deployment configuration o
 
 The exact V8 candidate 89d96d95138d515286ec560b390bbae437188766 passed 249 Chromium public checks in CI 52150275659 (public job 161259338677). V8 hero encoded body 70,798, transfer 71,098; observed initial homepage viewport transfer 186,967 bytes desktop and 98,680 bytes narrow. This is prior-baseline evidence, not V9 execution.
 
-Both V9 browser modules pass Node syntax and AST method-length audits (Chromium 24 function bodies, maximum 9 physical lines; Firefox 35 bodies, maximum 9; no packed adjacent statements). Local geckodriver was unavailable on PATH; no new dependencies or external network access were attempted. V9 hosted Chromium/Firefox execution remains pending at this source checkpoint, as do screen-reader/assistive-technology, full zoom/responsive, security-header and restricted authentication validations. Formal P06 acceptance and all outstanding gates remain unchanged, including WP06-AT-04, full WP06-AT-12, WP08/R9, V16/V18 and specialist review.
+Both V9 browser modules pass Node syntax and AST method-length audits (Chromium 24 function bodies, maximum 9 physical lines; Firefox 37 bodies, maximum 9; no packed adjacent statements). Local geckodriver was unavailable on PATH; no new dependencies or external network access were attempted. The initial V9 hosted public job 161264096124 passed 261 Chromium checks; Firefox reached geckodriver startup but session creation exceeded its initial 20-second request bound, so no Firefox browser assertions completed. The retry retains the same proof checks and proxy isolation, extends only session creation to 55 seconds, exposes geckodriver informational diagnostics, sets temporary blank-startup/background preferences and terminates the owned driver process group on cleanup. Firefox retry evidence remains pending, as do screen-reader/assistive-technology, full zoom/responsive, security-header and restricted authentication validations. Formal P06 acceptance and all outstanding gates remain unchanged, including WP06-AT-04, full WP06-AT-12, WP08/R9, V16/V18 and specialist review.

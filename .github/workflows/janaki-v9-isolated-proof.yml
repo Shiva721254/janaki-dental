@@ -100,7 +100,7 @@ jobs:
           curl --fail --silent http://127.0.0.1:18744/health >/dev/null
           JDC_PUBLIC_PROOF=1 timeout 180s node proofs/synthetic-components-v9/Checks/verify-wasm-browser.mjs
           if command -v firefox >/dev/null && command -v geckodriver >/dev/null; then
-            timeout 120s node proofs/synthetic-components-v9/Checks/public-firefox-checks.mjs
+            JDC_FIREFOX_BIN="$(command -v firefox)" timeout 150s node proofs/synthetic-components-v9/Checks/public-firefox-checks.mjs
           else
             echo 'SKIP Firefox: firefox/geckodriver unavailable on runner'
           fi

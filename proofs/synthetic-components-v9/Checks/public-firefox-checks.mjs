@@ -79,7 +79,7 @@ function stopProxy(proxy) {
 }
 
 function startDriver() {
-  const child = spawn('geckodriver', ['--host', '127.0.0.1', '--port', '18745'], { stdio: 'ignore' });
+  const child = spawn('geckodriver', ['--host', '127.0.0.1', '--port', '18745', '--log', 'info'], { stdio: 'inherit', detached: true });
   child.once('error', error => console.error(`Firefox driver start failed: ${error.message}`));
   return child;
 }
@@ -94,8 +94,8 @@ async function driverReady(driver) {
   throw new Error('Firefox driver never became ready');
 }
 
-async function command(path, method = 'GET', body) {
-  const options = { method, signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json' } };
+async function command(path, method = 'GET', body, timeout = 20000) {
+  const options = { method, signal: AbortSignal.timeout(timeout), headers: { 'Content-Type': 'application/json' } };
   if (body !== undefined) options.body = JSON.stringify(body);
   const reply = await fetch(driverOrigin + path, options);
   const result = await reply.json();
@@ -115,9 +115,22 @@ function preferences(port) {
   };
 }
 
+function startupPreferences() {
+  return {
+    'browser.startup.page': 0, 'browser.startup.homepage': 'about:blank',
+    'startup.homepage_welcome_url': 'about:blank', 'startup.homepage_welcome_url.additional': '',
+    'browser.shell.checkDefaultBrowser': false, 'browser.newtabpage.enabled': false,
+    'datareporting.policy.dataSubmissionEnabled': false, 'datareporting.healthreport.uploadEnabled': false,
+    'toolkit.telemetry.enabled': false, 'browser.discovery.enabled': false,
+    'extensions.update.enabled': false, 'app.update.enabled': false
+  };
+}
+
 async function startSession(port) {
-  const options = { args: ['-headless'], prefs: preferences(port) };
-  const data = await command('/session', 'POST', { capabilities: { alwaysMatch: { browserName: 'firefox', 'moz:firefoxOptions': options } } });
+  const options = { args: ['-headless'], prefs: { ...preferences(port), ...startupPreferences() } };
+  if (process.env.JDC_FIREFOX_BIN) options.binary = process.env.JDC_FIREFOX_BIN;
+  console.log('OBSERVED Firefox driver ready; creating isolated session (55-second bound)');
+  const data = await command('/session', 'POST', { capabilities: { alwaysMatch: { browserName: 'firefox', 'moz:firefoxOptions': options } } }, 55000);
   if (!data.sessionId || data.capabilities?.browserName !== 'firefox') throw new Error('Expected Firefox WebDriver session');
   console.log(`OBSERVED Firefox ${data.capabilities.browserVersion}`);
   return '/session/' + data.sessionId;
@@ -196,6 +209,15 @@ async function verify(session) {
   console.log(`OBSERVED Firefox ${traffic.allowed} GET/HEAD app requests; ${traffic.blocked} non-app proxy attempts blocked (browser background attempts not attributed to page traffic)`);
 }
 
+function stopDriver(driver) {
+  if (!driver?.pid || driver.exitCode !== null) return;
+  try {
+    process.kill(-driver.pid, 'SIGTERM');
+  } catch (error) {
+    console.error(`Firefox driver cleanup: ${error.message}`);
+  }
+}
+
 const proxy = await startProxy();
 let driver;
 let session;
@@ -207,6 +229,6 @@ try {
   console.log(`PASS ${checks} bounded Firefox browser checks`);
 } finally {
   if (session) await command(session, 'DELETE').catch(error => console.error(`Firefox cleanup: ${error.message}`));
-  if (driver) driver.kill();
+  stopDriver(driver);
   await stopProxy(proxy);
 }
