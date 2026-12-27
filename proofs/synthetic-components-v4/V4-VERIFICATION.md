@@ -25,3 +25,7 @@ A separate, branch-filtered GitHub-hosted CI-only workflow is proposed for this 
 ## Gates unchanged
 
 P00/P01/P02 accepted; P03 conditional 5/8; P04 D01–D06/D08 held (D07 reported closed), E06 specialist decision held; P05 B01–B10 held; P06 standalone WP01–WP07 conditionally recognized. WP06-AT-04, full WP06-AT-12, WP07, WP08/R9, V16/V18, OFF-02/OFF-05, OP-02 and other open requirements remain mandatory. No merge, production/preview deployment, real patient data, live appointment submission, actual clinical workflow integration, payment activation, unrelated service change or unattended deployment activation.
+
+## Hosted attempt 1 and remediation
+
+Exact run 52135806046 on `fde2dd0917552cfeb27fe5e0dc2fa4f65ced210c` failed at restore (NU1008); the repository central package management inherited by proof projects rejected inline version attributes. Action policy passed; packaging/browser steps were skipped. Added proof-local central package versions with identical 10.0.16 pins and removed inline versions. This does not change repository-wide policy. Fresh local build with EnforceCodeStyleInBuild=true, AnalysisLevel=latest-recommended and Deterministic=true found seven CA1859 test fixture type diagnostics; replaced only concrete test-fixture local/factory declarations, preserving service/repository contracts. Final strict rebuild 0 warnings, 0 errors; 187/187 assertions; pinned analyzer rerun 34 trees / 0 diagnostics. New exact hosted run required.

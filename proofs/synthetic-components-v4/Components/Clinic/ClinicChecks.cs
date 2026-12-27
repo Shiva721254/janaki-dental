@@ -8,7 +8,7 @@ public static class ClinicChecks
     public static int Run()
         => SearchChecks() + ScopeChecks() + ValidationChecks() + PreviewChecks() + ConfirmChecks();
 
-    private static ISyntheticPatientService Fresh()
+    private static SyntheticPatientService Fresh()
         => new SyntheticPatientService(new InMemorySyntheticPatientRepository());
 
     private static int SearchChecks()

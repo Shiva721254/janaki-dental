@@ -73,7 +73,7 @@ public static class BillingChecks
         count.Check(preview.Total == 3000m, "reset does not change prior snapshot");
     }
 
-    private static IBillingDraftService NewService() =>
+    private static BillingDraftService NewService() =>
         new BillingDraftService(new BillingFixtureCatalogue(), new InMemoryBillingDraftRepository());
 
     private sealed class Counter

@@ -7,7 +7,7 @@ public static class MobileChecks
 
     private static int CheckAgenda()
     {
-        IMobileReadModel model = new FixtureMobileReadModel();
+        var model = new FixtureMobileReadModel();
         return Check(model.Agenda(MobileWorkspaceState.DemoDay, AppointmentStatus.All).Count == 4, "four demo appointments")
             + Check(model.Agenda(MobileWorkspaceState.DemoDay, AppointmentStatus.Booked).Count == 3, "three booked")
             + Check(model.Agenda(MobileWorkspaceState.DemoDay, AppointmentStatus.Cancelled).Count == 1, "one cancelled")
@@ -17,7 +17,7 @@ public static class MobileChecks
 
     private static int CheckDirectory()
     {
-        IMobileReadModel model = new FixtureMobileReadModel();
+        var model = new FixtureMobileReadModel();
         return Check(model.FindPatients("", PatientStatus.All).Count == 4, "four fictional patients")
             + Check(model.FindPatients("jd-1002", PatientStatus.All).Single().Id == "JD-1002", "case-insensitive ID")
             + Check(model.FindPatients("Demo Patient D", PatientStatus.Inactive).Count == 1, "combined name and status")
@@ -27,7 +27,7 @@ public static class MobileChecks
 
     private static int CheckCatalogue()
     {
-        IMobileReadModel model = new FixtureMobileReadModel();
+        var model = new FixtureMobileReadModel();
         return Check(model.FindTreatments("").Count == 4, "four fictional services")
             + Check(model.FindTreatments(" cleaning ").Single().DemoFee == 1500m, "fee fixture and trimming")
             + Check(model.FindTreatments("Filling").Single().Duration == 45, "catalogue duration")

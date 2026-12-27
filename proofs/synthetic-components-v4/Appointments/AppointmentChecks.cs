@@ -127,7 +127,7 @@ public static class AppointmentChecks
     private sealed class Scenario
     {
         public InMemoryAppointmentRepository Repository { get; } = new();
-        public IAppointmentService Service { get; }
+        public AppointmentService Service { get; }
 
         public Scenario() => Service = new AppointmentService(Repository);
     }

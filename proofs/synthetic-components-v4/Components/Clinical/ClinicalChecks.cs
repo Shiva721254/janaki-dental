@@ -7,7 +7,7 @@ public static class ClinicalChecks
 
     private static int CheckFixture()
     {
-        IClinicalChartFixture fixture = new FixtureClinicalChart();
+        var fixture = new FixtureClinicalChart();
         return Check(fixture.Slots.Count == 28, "28 fictional illustration slots")
             + Check(fixture.Slots.Select(slot => slot.Number).SequenceEqual(Enumerable.Range(1, 28)), "unique ordered numbering")
             + Check(fixture.Categories.Count == 3, "fixed non-clinical marker options");
