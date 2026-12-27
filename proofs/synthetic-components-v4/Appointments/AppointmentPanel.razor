@@ -1,0 +1,131 @@
+@namespace Janaki.Proofs.SyntheticComponents.Appointments
+@using System
+@using System.Globalization
+@using System.Linq
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+
+<section aria-labelledby="appointment-panel-title">
+    <h2 id="appointment-panel-title">Synthetic appointment lab</h2>
+    <p>27 December 2026 · Nepal time (Asia/Kathmandu)</p>
+    <p>Fictional patients and chairs only; no real bookings or persistence.</p>
+
+    <h3>Day agenda</h3>
+    <ul>
+        @foreach (var row in service.GetDay(AppointmentFixture.DemoDay))
+        {
+            <li @key="row.Id">
+                <strong>@row.Id</strong>
+                @row.PatientId · @row.Start.ToString("HH:mm")–@row.End.ToString("HH:mm")
+                · Chair @row.Chair · @StatusLabel(row.Status)
+                @if (row.Status == AppointmentStatus.Scheduled)
+                {
+                    <button type="button" aria-label="@($"Check in {row.Id}")" @onclick="() => Update(row.Id, AppointmentStatus.CheckedIn)">Check in</button>
+                }
+                @if (row.Status == AppointmentStatus.CheckedIn)
+                {
+                    <button type="button" aria-label="@($"Complete {row.Id}")" @onclick="() => Update(row.Id, AppointmentStatus.Completed)">Complete</button>
+                }
+                @if (row.Status is AppointmentStatus.Scheduled or AppointmentStatus.CheckedIn)
+                {
+                    <button type="button" aria-label="@($"Cancel {row.Id}")" @onclick="() => Update(row.Id, AppointmentStatus.Cancelled)">Cancel</button>
+                }
+            </li>
+        }
+    </ul>
+
+    <h3>Simulate booking</h3>
+    <div>
+        <label for="appt-patient">Demo patient</label>
+        <select id="appt-patient" @bind="patientId">
+            @foreach (var patient in AppointmentFixture.Patients)
+            {
+                <option value="@patient.Id">@patient.Name (@patient.Id)</option>
+            }
+        </select>
+    </div>
+    <div>
+        <label for="appt-treatment">Demo treatment</label>
+        <select id="appt-treatment" @bind="treatmentId">
+            @foreach (var treatment in AppointmentFixture.Treatments)
+            {
+                <option value="@treatment.Id">@treatment.Name (@treatment.DurationMinutes min)</option>
+            }
+        </select>
+    </div>
+    <div>
+        <label for="appt-time">Start time (NPT)</label>
+        <select id="appt-time" @bind="startTime">
+            <option>09:15</option>
+            <option>09:45</option>
+            <option>11:00</option>
+            <option>13:00</option>
+            <option>16:50</option>
+        </select>
+    </div>
+    <div>
+        <label for="appt-chair">Demo chair</label>
+        <select id="appt-chair" @bind="chair">
+            <option value="1">Chair 1</option>
+            <option value="2">Chair 2</option>
+        </select>
+    </div>
+    <button type="button" @onclick="Schedule">Simulate booking</button>
+    <button type="button" @onclick="Reset">Reset fictional agenda</button>
+    <p role="status" aria-live="polite">@feedback</p>
+</section>
+
+@code {
+    private IAppointmentService service = NewService();
+    private int serial = 5;
+    private string patientId = "JD-1001";
+    private string treatmentId = "T01";
+    private string startTime = "11:00";
+    private int chair = 1;
+    private string feedback = "Choose a fictional slot. Try 09:15 for an overlap or 16:50 for an out-of-hours result.";
+
+    private static IAppointmentService NewService() =>
+        new AppointmentService(new InMemoryAppointmentRepository());
+
+    private static string StatusLabel(AppointmentStatus status) =>
+        status == AppointmentStatus.CheckedIn ? "Checked in" : status.ToString();
+
+    private AppointmentDraft MakeDraft()
+    {
+        var treatment = AppointmentFixture.Treatments.Single(item => item.Id == treatmentId);
+        var time = TimeOnly.ParseExact(startTime, "HH:mm", CultureInfo.InvariantCulture);
+        return new AppointmentDraft(AppointmentFixture.DemoDay, time, treatment.DurationMinutes, patientId, treatmentId, chair);
+    }
+
+    private void Schedule()
+    {
+        var id = FormattableString.Invariant($"LAB-{serial:D2}");
+        var result = service.Schedule(id, MakeDraft());
+        if (result.IsSuccess)
+            serial++;
+        DisplayResult(result);
+    }
+
+    private void Update(string id, AppointmentStatus status) =>
+        DisplayResult(service.ChangeStatus(id, status));
+
+    private void DisplayResult(AppointmentResult result) =>
+        feedback = result.IsSuccess ? "Fictional change saved in memory. No real record changed."
+            : $"No simulated change saved: {ErrorLabel(result.Error)}";
+
+    private static string ErrorLabel(AppointmentError error) =>
+        error switch
+        {
+            AppointmentError.ConflictPatient => "the demo patient has an overlapping appointment.",
+            AppointmentError.ConflictChair => "the selected chair is already occupied.",
+            AppointmentError.InvalidTime => "the full appointment must fit between 09:00 and 17:00 NPT.",
+            _ => error.ToString()
+        };
+
+    private void Reset()
+    {
+        service = NewService();
+        serial = 5;
+        feedback = "Fictional seed appointments restored.";
+    }
+}
