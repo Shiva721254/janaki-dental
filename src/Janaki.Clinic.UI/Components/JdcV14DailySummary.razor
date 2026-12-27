@@ -12,6 +12,11 @@
         <div><dt>Cancelled</dt><dd>@Count(rows, AppointmentStatus.Cancelled)</dd></div>
         <div><dt>No-show</dt><dd>@Count(rows, AppointmentStatus.NoShow)</dd></div>
     </dl>
+    <div class="summary-blocking-duration">
+        <p class="summary-blocking-scheduled">Scheduled chair-blocking minutes: @JdcV17ChairDayDuration.MinutesText(rows, ClinicDate, AppointmentStatus.Scheduled)</p>
+        <p class="summary-blocking-completed">Completed chair-blocking minutes: @JdcV17ChairDayDuration.MinutesText(rows, ClinicDate, AppointmentStatus.Completed)</p>
+        <p class="summary-blocking-note">Summed appointment minutes within the selected Kathmandu day, rounded to two decimals. Loaded synthetic records only; not availability or actual utilisation.</p>
+    </div>
     <h3>Appointments by chair</h3>
     @if (rows.Length == 0)
     {
@@ -31,6 +36,8 @@
                         <li>Completed: @Count(chairRows, AppointmentStatus.Completed)</li>
                         <li>Cancelled: @Count(chairRows, AppointmentStatus.Cancelled)</li>
                         <li>No-show: @Count(chairRows, AppointmentStatus.NoShow)</li>
+                        <li class="chair-blocking-scheduled">Scheduled chair-blocking minutes: @JdcV17ChairDayDuration.MinutesText(chairRows, ClinicDate, AppointmentStatus.Scheduled)</li>
+                        <li class="chair-blocking-completed">Completed chair-blocking minutes: @JdcV17ChairDayDuration.MinutesText(chairRows, ClinicDate, AppointmentStatus.Completed)</li>
                     </ul>
                 </li>
             }

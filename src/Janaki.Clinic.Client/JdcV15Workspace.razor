@@ -39,11 +39,12 @@
     {
         <JdcV14DailySummary Appointments="appointments" ClinicDate="clinicDate" />
         <div class="workspace-grid">
-            <JdcV14PatientRegistry Patients="patients" />
+            <JdcV14PatientRegistry Patients="patients" Appointments="appointments" ClinicDate="clinicDate" />
             <JdcV14Appointments Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
         </div>
         <JdcV14MobileAgenda Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
         <JdcV16AppointmentDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
+        <JdcV17RescheduleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" />
     }
 </main>
 

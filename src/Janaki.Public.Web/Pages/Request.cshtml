@@ -17,7 +17,31 @@
 }
 @if (Model.Outcome is RequestOutcome.Received or RequestOutcome.Replayed)
 {
-    <section class="status" role="status"><h2>Example request received</h2><p>No appointment is confirmed, and no contact will be made.</p><a asp-page="/Request">Start another example</a></section>
+    <section class="status" role="status" aria-labelledby="request-receipt-heading">
+        <h2 id="request-receipt-heading">Example request received</h2>
+        @if (Model.Outcome == RequestOutcome.Replayed)
+        {
+            <p>This identical example was already received. No additional example was created.</p>
+        }
+        <p>No appointment is confirmed, and no contact will be made. This receipt does not check appointment availability.</p>
+        @if (Model.Treatment is ("exam-demo" or "cleaning-demo") && Model.PreferredDate is not null
+            && Model.Contact is ("0000000000" or "0000000001") && Model.OnBehalf is ("self" or "other"))
+        {
+            <h3 id="request-receipt-summary-heading">Fictional request summary</h3>
+            <dl id="request-receipt-details" aria-labelledby="request-receipt-summary-heading">
+                <dt>Example treatment</dt>
+                <dd>@(Model.Treatment == "exam-demo" ? "Consultation (demo)" : "Cleaning (demo)")</dd>
+                <dt>Preferred date (not confirmed)</dt>
+                <dd>@Model.PreferredDate</dd>
+                <dt>Fictional contact number</dt>
+                <dd>@(Model.Contact == "0000000000" ? "0000000000 (demo)" : "0000000001 (demo)")</dd>
+                <dt>Request for</dt>
+                <dd>@(Model.OnBehalf == "self" ? "Myself (demo)" : "Another person (demo)")</dd>
+            </dl>
+        }
+        <p>To explore different fictional choices, start a new example.</p>
+        <a class="button" asp-page="/Request">Start another example</a>
+    </section>
 }
 else
 {

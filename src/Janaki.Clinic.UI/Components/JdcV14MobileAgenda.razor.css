@@ -94,6 +94,24 @@
   font-weight: 600;
 }
 
+.agenda-review-toggle {
+  min-height: 44px;
+  padding: .5rem .75rem;
+  border: 1px solid #718a80;
+  border-radius: .5rem;
+  background: #fff;
+  color: var(--jdc-ui-ink, #253e38);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.agenda-review-toggle[aria-pressed="true"] { background: #e2ebdf; border-color: #31574e; }
+.agenda-review-toggle:focus-visible { outline: 3px solid #31574e; outline-offset: 2px; }
+.agenda-selected-detail { padding: .75rem; background: #eff5f0; border-radius: .5rem; overflow-wrap: anywhere; }
+.agenda-selected-detail h3 { margin: 0 0 .4rem; font-size: 1rem; }
+.agenda-selected-detail p { margin: .25rem 0 0; }
+
 .agenda-empty {
   margin: .75rem 0 0;
   padding: .875rem;

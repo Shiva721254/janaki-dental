@@ -68,3 +68,16 @@
 .patient-summary dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 0.3rem 0.75rem; margin: 0; }
 .patient-summary dt { font-weight: 600; }
 .patient-summary dd { margin: 0; }
+.patient-day-appointments { margin-top: 0.75rem; border-top: 1px solid var(--jdc-brand-eucalyptus, #638b7c); }
+.patient-day-appointments h4 { margin: 0.75rem 0 0.5rem; }
+.patient-day-empty { margin: 0; }
+.patient-day-list { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.patient-day-appointment {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--jdc-brand-eucalyptus, #638b7c);
+  border-radius: 0.4rem;
+  background: #fff;
+}

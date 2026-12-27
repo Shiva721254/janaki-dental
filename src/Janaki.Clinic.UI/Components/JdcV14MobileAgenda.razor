@@ -17,7 +17,7 @@
     {
         <div class="agenda-filters">
             <label for="jdc-v16-agenda-chair">Chair</label>
-            <select id="jdc-v16-agenda-chair" @bind="selectedChair">
+            <select id="jdc-v16-agenda-chair" @bind="selectedChair" @bind:after="ClearSelection">
                 <option value="">All chairs</option>
                 @foreach (var chair in ChairNumbers(dayAppointments))
                 {
@@ -25,7 +25,7 @@
                 }
             </select>
             <label for="jdc-v16-agenda-status">Status</label>
-            <select id="jdc-v16-agenda-status" @bind="selectedStatus">
+            <select id="jdc-v16-agenda-status" @bind="selectedStatus" @bind:after="ClearSelection">
                 <option value="">All statuses</option>
                 <option value="@AppointmentStatus.Scheduled">Scheduled</option>
                 <option value="@AppointmentStatus.Completed">Completed</option>
@@ -51,6 +51,19 @@
                         </div>
                         <p class="agenda-patient">@JdcV14ClinicDay.PatientLabel(appointment.PatientId, Patients)</p>
                         <p class="agenda-chair">Chair @appointment.ChairNumber</p>
+                        <button type="button" class="agenda-review-toggle"
+                                aria-pressed="@(selectedAppointmentId == appointment.AppointmentId ? "true" : "false")"
+                                aria-label="@ReviewLabel(appointment)" @onclick="() => ToggleSelection(appointment.AppointmentId)">Review slot</button>
+                        @if (selectedAppointmentId == appointment.AppointmentId)
+                        {
+                            <section class="agenda-selected-detail" aria-label="Selected appointment" role="status">
+                                <h3>Selected appointment</h3>
+                                <p>@JdcV14ClinicDay.PatientLabel(appointment.PatientId, Patients)</p>
+                                <p>@TimeLabel(appointment.StartUtc) - @TimeLabel(appointment.EndUtc) · Chair @appointment.ChairNumber</p>
+                                <p>Status: @JdcV14ClinicDay.StatusLabel(appointment.Status)</p>
+                                <p>Read-only synthetic slot.</p>
+                            </section>
+                        }
                     </li>
                 }
             </ol>
@@ -66,11 +79,13 @@
     private DateOnly? filterDate;
     private int? selectedChair;
     private string selectedStatus = string.Empty;
+    private Guid? selectedAppointmentId;
 
     private AppointmentDto[] DayAppointments => JdcV14ClinicDay.Rows(Appointments, ClinicDate);
 
     protected override void OnParametersSet()
     {
+        ClearSelection();
         if (filterDate != ClinicDate)
         {
             ResetFilters();
@@ -91,7 +106,14 @@
     {
         selectedChair = null;
         selectedStatus = string.Empty;
+        ClearSelection();
     }
+
+    private void ClearSelection() => selectedAppointmentId = null;
+
+    private void ToggleSelection(Guid id) => selectedAppointmentId = selectedAppointmentId == id ? null : id;
+
+    private string ReviewLabel(AppointmentDto row) => $"Review slot {TimeLabel(row.StartUtc)} - {TimeLabel(row.EndUtc)}, chair {row.ChairNumber}";
 
     private string TimeLabel(DateTimeOffset instant) => JdcV14ClinicDay.DisplayTime(instant, ClinicDate);
 }

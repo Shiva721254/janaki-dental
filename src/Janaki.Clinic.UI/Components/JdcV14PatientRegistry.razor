@@ -1,3 +1,4 @@
+@using System.Globalization
 @using Janaki.Contracts
 
 <section class="patient-registry" aria-labelledby="jdc-v14-patients-heading">
@@ -49,6 +50,29 @@
                     <dt>Clinic number</dt><dd>@selected.ClinicNumber</dd>
                     <dt>Status</dt><dd>@(selected.IsActive ? "Active" : "Inactive")</dd>
                 </dl>
+                @if (ClinicDate is DateOnly day)
+                {
+                    var patientRows = SelectedAppointments(selected.PatientId, day);
+                    <div class="patient-day-appointments" aria-labelledby="jdc-v17-patient-appointments-heading">
+                        <h4 id="jdc-v17-patient-appointments-heading">Appointments on @day.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</h4>
+                        @if (patientRows.Length == 0)
+                        {
+                            <p class="patient-day-empty">No appointments for this patient in the loaded day.</p>
+                        }
+                        else
+                        {
+                            <ul class="patient-day-list" role="list" aria-label="Selected patient's appointments">
+                                @foreach (var row in patientRows)
+                                {
+                                    <li class="patient-day-appointment" @key="row.AppointmentId">
+                                        <strong>@JdcV14ClinicDay.DisplayTime(row.StartUtc, day) - @JdcV14ClinicDay.DisplayTime(row.EndUtc, day)</strong>
+                                        <span>Chair @row.ChairNumber / @JdcV14ClinicDay.StatusLabel(row.Status)</span>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                }
             </section>
         }
     </div>
@@ -57,6 +81,9 @@
 @code {
     [Parameter]
     public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = Array.Empty<PatientDetailsDto>();
+
+    [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
+    [Parameter] public DateOnly? ClinicDate { get; set; }
 
     private string query = string.Empty;
     private Guid? selectedPatientId;
@@ -74,6 +101,9 @@
         if (selectedPatientId is Guid patientId && !Patients.Any(patient => patient.PatientId == patientId && MatchesQuery(patient)))
             selectedPatientId = null;
     }
+
+    private AppointmentDto[] SelectedAppointments(Guid patientId, DateOnly day) => JdcV14ClinicDay.Rows(Appointments, day)
+        .Where(row => row.PatientId == patientId).ToArray();
 
     private bool MatchesQuery(PatientDetailsDto patient)
     {
