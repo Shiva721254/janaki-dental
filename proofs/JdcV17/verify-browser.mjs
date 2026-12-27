@@ -311,11 +311,14 @@ async function verifyMobileFilters(client) {
   await requests(scopedCounts(1, 0, 0, 1), 'Mobile filtering and chair summaries issue no additional requests');
 }
 
-async function verifyRescheduleDraft(client) {
+async function verifyOriginalDraft(client) {
   await expect(client, 'Only one scoped scheduled appointment is selectable', count('#v17-original-slot option', 2));
   await control(client, '#v17-original-slot', '0', 'change');
   await click(client, '#v17-reschedule-review');
   await expect(client, 'Original slot is not its own conflict', has('.reschedule-result', 'matches the original appointment'));
+}
+
+async function verifyProposedReschedule(client) {
   await control(client, '#v17-reschedule-time', '720', 'change');
   await expect(client, 'Reschedule edit clears outcome', count('.reschedule-result', 0));
   await click(client, '#v17-reschedule-review');
@@ -323,6 +326,11 @@ async function verifyRescheduleDraft(client) {
   await control(client, '#v17-reschedule-chair', '2', 'change');
   await click(client, '#v17-reschedule-review');
   await expect(client, 'Different clear slot is advisory and not changed', has('.reschedule-result', 'Availability is not confirmed; no change was made.'));
+}
+
+async function verifyRescheduleDraft(client) {
+  await verifyOriginalDraft(client);
+  await verifyProposedReschedule(client);
 }
 
 async function verifyMobileReview(client) {
@@ -342,7 +350,7 @@ async function verifyInactiveDraft(client) {
   await expect(client, 'Inactive patient cannot review a draft', has('.slot-review-result', 'One active synthetic patient is required'));
 }
 
-async function verifyApiSearch(client) {
+async function verifyNarrowedPatient(client) {
   await submitSearch(client, narrowSearch);
   await requests(scopedCounts(1, 1, 0, 2), 'Submitted name search issues only expected GETs');
   await expect(client, 'API search narrows registry to B', `${ready} && ${agendaCounts(1, 3)} && ${has(selectors.patient, 'Synthetic Patient B')}`);
@@ -351,9 +359,17 @@ async function verifyApiSearch(client) {
   await expect(client, 'Narrowed patient scope includes only own completed slot', `${count('.patient-day-appointment', 1)} && ${has('.patient-day-appointment', '12:00 - 12:30')} && ${has('.patient-day-appointment', 'Chair 1 / Completed')}`);
   await verifyInactiveDraft(client);
   await expect(client, 'Inactive patient has no reschedule selector', `${count('#v17-original-slot', 0)} && ${has('.reschedule-empty', 'No eligible scheduled')}`);
+}
+
+async function verifyRestoredPatient(client) {
   await submitSearch(client, initialSearch);
   await requests(scopedCounts(2, 1, 0, 3), 'Reset issues only expected GETs');
   await expect(client, 'API search reset restores rows and labels', `${ready} && ${agendaCounts(1, 3)} && ${scopedNames(selectors.desktop, initialSearch, narrowSearch)} && ${scopedNames(selectors.mobile, initialSearch, narrowSearch)}`);
+}
+
+async function verifyApiSearch(client) {
+  await verifyNarrowedPatient(client);
+  await verifyRestoredPatient(client);
 }
 
 async function verifyLocalRegistry(client) {
@@ -377,7 +393,7 @@ async function verifyStatus(client) {
   await requests(scopedCounts(2, 1, 0, 3), 'Local appointment status filters issue no additional requests');
 }
 
-async function verifyNextDay(client) {
+async function prepareDayChange(client) {
   await click(client, '#v16-draft-review');
   await expect(client, 'Draft result exists before date change', count('.slot-review-result', 1));
   await control(client, '#jdc-v16-agenda-chair', '2', 'change');
@@ -386,6 +402,9 @@ async function verifyNextDay(client) {
   await click(client, '#v17-reschedule-review');
   await expect(client, 'Reschedule result exists before date switch', count('.reschedule-result', 1));
   await control(client, selectors.day, 'next', 'change');
+}
+
+async function verifyNextDaySnapshot(client) {
   await requests(scopedCounts(3, 1, 0, 3, 1), 'Date change issues only expected GETs');
   await expect(client, 'Next day updates summary to 1/0/0/0', `${ready} && ${totals([1, 0, 0, 0])}`);
   await expect(client, 'Next day updates desktop date and chair', `${count(selectors.desktop, 1)} && ${has(selectors.desktop, 'Chair 3')}`);
@@ -394,9 +413,18 @@ async function verifyNextDay(client) {
   await expect(client, 'Date change resets draft and chair summary', `${count('.slot-review-result', 0)} && ${count('.chair-summary-card', 1)} && ${has('.chair-summary-card', 'Chair 3')}`);
   await expect(client, 'Next day resets reschedule selection and result', `${count('.reschedule-result', 0)} && document.querySelector('#v17-original-slot').value === '-1'`);
   await expect(client, 'Next day chair-blocking minutes use new snapshot', `${has('.summary-blocking-scheduled', 'Scheduled chair-blocking minutes: 30')} && ${has('.summary-blocking-completed', 'Completed chair-blocking minutes: 0')}`);
+}
+
+async function verifyDayRefresh(client) {
   await click(client, selectors.refresh);
   await requests(scopedCounts(4, 1, 0, 3, 2), 'Explicit refresh issues only expected GETs');
   await expect(client, 'Refresh preserves next-day data', `${ready} && ${agendaCounts(1, 1)} && ${totals([1, 0, 0, 0])}`);
+}
+
+async function verifyNextDay(client) {
+  await prepareDayChange(client);
+  await verifyNextDaySnapshot(client);
+  await verifyDayRefresh(client);
 }
 
 async function verifyResetDay(client) {
@@ -405,7 +433,7 @@ async function verifyResetDay(client) {
   await expect(client, 'Date reset restores both agendas and totals', `${ready} && ${agendaCounts(1, 3)} && ${totals([1, 1, 1, 0])}`);
 }
 
-async function verifyFailure(client) {
+async function prepareFixtureFailure(client) {
   await click(client, '.patient-summary-toggle');
   await click(client, '#v16-draft-review');
   await expect(client, 'Scoped summary exists before API failure', count('.patient-summary', 1));
@@ -414,17 +442,29 @@ async function verifyFailure(client) {
   await click(client, '#v17-reschedule-review');
   await click(client, '.agenda-review-toggle');
   await expect(client, 'V17 local reviews exist before failure', `${count('.reschedule-result', 1)} && ${count('.agenda-selected-detail', 1)}`);
+}
+
+async function verifyFixtureFailureClears(client) {
   await submitSearch(client, failedSearch);
   await requests(scopedCounts(5, 1, 1, 5, 2), 'Deliberate fixture 503 has expected two responses');
   await expect(client, 'API error is safe and explicit', has(selectors.apiError, 'Synthetic API data unavailable. Try again.'));
   await expect(client, 'API error clears all previous rows and totals', `${agendaCounts(0, 0)} && ${count(selectors.totals, 0)}`);
   await expect(client, 'Failure clears draft, chair totals and patient summary', `${count('.slot-preview', 0)} && ${count('.chair-summary-card', 0)} && ${count('.patient-summary', 0)}`);
   await expect(client, 'Failure clears V17 local review and admin time', `${count('.reschedule-preview', 0)} && ${count('.agenda-selected-detail', 0)} && ${count('.summary-blocking-scheduled', 0)}`);
+}
+
+async function verifyFixtureRecovery(client) {
   await submitSearch(client, initialSearch);
   await requests(scopedCounts(6, 1, 1, 6, 2), 'Recovery issues only expected GETs');
   await expect(client, 'Recovery never restores V17 review results', `${count('.reschedule-result', 0)} && ${count('.agenda-selected-detail', 0)}`);
   await expect(client, 'Recovery does not restore stale draft or selected summary', `${count('.slot-review-result', 0)} && ${count('.patient-summary', 0)}`);
   await expect(client, 'Explicit recovery restores fresh data', `${ready} && ${agendaCounts(1, 3)} && ${totals([1, 1, 1, 0])} && ${count(selectors.apiError, 0)}`);
+}
+
+async function verifyFailure(client) {
+  await prepareFixtureFailure(client);
+  await verifyFixtureFailureClears(client);
+  await verifyFixtureRecovery(client);
 }
 
 async function viewport(client, width) {
@@ -443,19 +483,27 @@ async function verifyBoundaries(client) {
   record('No browser runtime errors observed');
 }
 
-async function verifyReadFlows(client) {
+async function verifyInitialWorkflows(client) {
   await verifyInitial(client);
   await verifyPatientSummary(client);
   await verifySlotDraft(client);
   await verifyMobileFilters(client);
   await verifyRescheduleDraft(client);
   await verifyMobileReview(client);
+}
+
+async function verifyWorkflowTransitions(client) {
   await verifyApiSearch(client);
   await verifyLocalRegistry(client);
   await verifyStatus(client);
   await verifyNextDay(client);
   await verifyResetDay(client);
   await verifyFailure(client);
+}
+
+async function verifyReadFlows(client) {
+  await verifyInitialWorkflows(client);
+  await verifyWorkflowTransitions(client);
 }
 
 async function verify(client) {
