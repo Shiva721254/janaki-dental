@@ -6,6 +6,7 @@ using Janaki.Infrastructure.Time;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace Janaki.Infrastructure;
@@ -23,6 +24,9 @@ public static class InfrastructureExtensions
         ConfigureDataProtection(services, dataProtectionKeysDirectory);
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
         services.AddSingleton<IClinicClock, SystemClinicClock>();
+        services.AddSingleton<ICanonicalSyncFingerprint, CanonicalSyncFingerprint>();
+        services.TryAddScoped<ISyncReceiptKeyProvider, UnavailableSyncReceiptKeyProvider>();
+        services.AddScoped<ISyncReceiptSigner, SyncReceiptSigner>();
         RegisterStores(services, clinicConnectionString, allowInMemoryFallback);
         return services;
     }
@@ -57,10 +61,22 @@ public static class InfrastructureExtensions
     private static void RegisterPostgresAccessStores(IServiceCollection services, string connectionString)
     {
         services.AddSingleton(NpgsqlDataSource.Create(connectionString));
+        services.AddScoped<PostgresClinicTransactionScope>();
+        services.AddScoped<IClinicTransactionScope>(sp => sp.GetRequiredService<PostgresClinicTransactionScope>());
         services.AddScoped<IStaffAccountStore, PostgresStaffAccountStore>();
         services.AddScoped<ISessionStore, PostgresSessionStore>();
         services.AddScoped<IDeviceStore, PostgresDeviceStore>();
         services.AddScoped<IActivityAuditStore, PostgresActivityAuditStore>();
+        services.AddScoped<ISyncOperationLogStore, PostgresSyncOperationLogStore>();
+        RegisterPostgresBusinessStores(services);
+    }
+
+    private static void RegisterPostgresBusinessStores(IServiceCollection services)
+    {
+        services.AddScoped<ITreatmentCatalogueStore, PostgresTreatmentCatalogueStore>();
+        services.AddScoped<IPatientRepository, PostgresPatientRepository>();
+        services.AddScoped<IPatientAssignmentRepository, PostgresPatientAssignmentRepository>();
+        services.AddScoped<IAppointmentRepository, PostgresAppointmentRepository>();
     }
 
     private static void RegisterInMemoryAccessStores(IServiceCollection services)
@@ -69,5 +85,16 @@ public static class InfrastructureExtensions
         services.AddSingleton<ISessionStore, InMemorySessionStore>();
         services.AddSingleton<IDeviceStore, InMemoryDeviceStore>();
         services.AddSingleton<IActivityAuditStore, InMemoryActivityAuditStore>();
+        RegisterUnavailableBusinessStores(services);
+    }
+
+    private static void RegisterUnavailableBusinessStores(IServiceCollection services)
+    {
+        services.AddScoped<ITreatmentCatalogueStore, UnavailableTreatmentCatalogueStore>();
+        services.AddScoped<IPatientRepository, UnavailableP03Persistence>();
+        services.AddScoped<IPatientAssignmentRepository, UnavailableP03Persistence>();
+        services.AddScoped<IClinicTransactionScope, UnavailableP03Persistence>();
+        services.AddScoped<IAppointmentRepository, UnavailableAppointmentRepository>();
+        services.AddScoped<ISyncOperationLogStore, UnavailableSyncOperationLogStore>();
     }
 }

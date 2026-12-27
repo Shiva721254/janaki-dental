@@ -19,7 +19,7 @@ public sealed class ClinicApiAccessSecurityTests
     {
         await using var factory = CreateTestingFactory();
         using var client = CreateHttpsClient(factory);
-        string[] protectedPaths = ["/api/v1/auth/me", "/api/v1/access/devices", "/api/v1/access/activity"];
+        string[] protectedPaths = ["/api/v1/auth/me", "/api/v1/access/devices", "/api/v1/access/activity", "/api/v1/patients?search=synthetic"];
         foreach (var path in protectedPaths)
         {
             var resp = await client.GetAsync(path);
@@ -36,6 +36,7 @@ public sealed class ClinicApiAccessSecurityTests
         var boot = await BootstrapOwnerViaHttpAsync(client);
         await LoginViaApiAsync(factory, client, boot.Owner, boot.InitialDevice);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/v1/auth/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/v1/patients", null)).StatusCode);
     }
 
     [Fact]
