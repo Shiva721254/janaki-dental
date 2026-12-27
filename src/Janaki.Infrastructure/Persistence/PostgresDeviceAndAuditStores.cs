@@ -92,7 +92,7 @@ internal sealed class PostgresDeviceStore(NpgsqlDataSource dataSource) : IDevice
         new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetBoolean(4), r.GetBoolean(5), r.GetFieldValue<DateTimeOffset>(6));
 }
 
-internal sealed class PostgresActivityAuditStore(NpgsqlDataSource dataSource) : IActivityAuditStore
+internal sealed class PostgresActivityAuditStore(PostgresClinicTransactionScope transactionScope) : IActivityAuditStore
 {
     private const string InsertSql = """
         INSERT INTO access.activity (activity_id, occurred_utc, actor_account_id, transmitting_account_id, action, resource_type, resource_id, outcome)
@@ -106,14 +106,14 @@ internal sealed class PostgresActivityAuditStore(NpgsqlDataSource dataSource) : 
 
     public async Task AppendAsync(ActivityAuditEntry entry, CancellationToken cancellationToken)
     {
-        await using var cmd = dataSource.CreateCommand(InsertSql);
+        await using var cmd = transactionScope.CreateCommand(InsertSql);
         AddAuditParams(cmd, entry);
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<ActivityAuditEntry>> ListRecentAsync(int limit, CancellationToken cancellationToken)
     {
-        await using var cmd = dataSource.CreateCommand(SelectRecentSql);
+        await using var cmd = transactionScope.CreateCommand(SelectRecentSql);
         cmd.Parameters.AddWithValue("lim", limit);
         var list = new List<ActivityAuditEntry>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);

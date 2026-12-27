@@ -24,10 +24,10 @@ internal sealed class ProvisionalPermissionMatrix : IAuthorizationPort
 
     private static Dictionary<ClinicRole, string[]> BuildMatrix() => new()
     {
-        [ClinicRole.Receptionist] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.AppointmentsWrite, ClinicPermissions.BillingPaymentWrite],
-        [ClinicRole.Dentist] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.ClinicalRead, ClinicPermissions.ClinicalWrite],
-        [ClinicRole.DentalAssistant] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.ClinicalRead],
-        [ClinicRole.Administrator] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.AppointmentsWrite, ClinicPermissions.BillingDiscountOrReversal, ClinicPermissions.AccessAccountsManage, ClinicPermissions.AccessActivityRead],
-        [ClinicRole.Owner] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.BillingDiscountOrReversal, ClinicPermissions.AccessAccountsManage, ClinicPermissions.AccessActivityRead, ClinicPermissions.ExportFull]
+        [ClinicRole.Receptionist] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.AppointmentsWrite, ClinicPermissions.BillingPaymentWrite, ClinicPermissions.CatalogueRead],
+        [ClinicRole.Dentist] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.ClinicalRead, ClinicPermissions.ClinicalWrite, ClinicPermissions.CatalogueRead],
+        [ClinicRole.DentalAssistant] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.ClinicalRead, ClinicPermissions.CatalogueRead],
+        [ClinicRole.Administrator] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.AppointmentsWrite, ClinicPermissions.BillingDiscountOrReversal, ClinicPermissions.AccessAccountsManage, ClinicPermissions.AccessActivityRead, ClinicPermissions.CatalogueRead, ClinicPermissions.CatalogueWrite],
+        [ClinicRole.Owner] = [ClinicPermissions.AppointmentsRead, ClinicPermissions.BillingDiscountOrReversal, ClinicPermissions.AccessAccountsManage, ClinicPermissions.AccessActivityRead, ClinicPermissions.ExportFull, ClinicPermissions.CatalogueRead, ClinicPermissions.CatalogueWrite]
     };
 }

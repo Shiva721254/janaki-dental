@@ -42,6 +42,42 @@ public sealed class PostgreSql18AccessSchemaTests : IAsyncLifetime
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 
     [Fact]
+    public async Task SharedClinicTransactionCommitsAuditOnSuccess()
+    {
+        using var provider = BuildRuntimeServiceProvider();
+        using var scope = provider.CreateScope();
+        var tx = scope.ServiceProvider.GetRequiredService<IClinicTransactionScope>();
+        var audit = scope.ServiceProvider.GetRequiredService<IActivityAuditPort>();
+        Assert.True(await tx.ExecuteAsync(ct => AppendAuditAsync(audit, ct), CancellationToken.None));
+        Assert.Equal(1L, await CountRowsAsync("access.activity"));
+    }
+
+    [Fact]
+    public async Task SharedClinicTransactionRollsBackAuditOnFailure()
+    {
+        using var provider = BuildRuntimeServiceProvider();
+        using var scope = provider.CreateScope();
+        var tx = scope.ServiceProvider.GetRequiredService<IClinicTransactionScope>();
+        var audit = scope.ServiceProvider.GetRequiredService<IActivityAuditPort>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            tx.ExecuteAsync(ct => AppendThenFailAsync(audit, ct), CancellationToken.None));
+        Assert.Equal(0L, await CountRowsAsync("access.activity"));
+        Assert.True(await tx.ExecuteAsync(ct => AppendAuditAsync(audit, ct), CancellationToken.None));
+    }
+
+    private static async Task<bool> AppendAuditAsync(IActivityAuditPort audit, CancellationToken ct)
+    {
+        await audit.RecordAsync(null, "test.atomic", "synthetic", Guid.NewGuid().ToString(), "allowed", ct);
+        return true;
+    }
+
+    private static async Task<bool> AppendThenFailAsync(IActivityAuditPort audit, CancellationToken ct)
+    {
+        await AppendAuditAsync(audit, ct);
+        throw new InvalidOperationException("Synthetic transaction failure.");
+    }
+
+    [Fact]
     public async Task AccessMigrationIsRepeatableAndProvisionsAllAccessTables()
     {
         await ExecuteAsMigratorAsync(AccessSchemaMigration.UpSql);
