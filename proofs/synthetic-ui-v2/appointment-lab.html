@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>Janaki Dental — Appointment Lab</title>
+<style>
+:root{--ink:#253e38;--teal:#15574e;--ivory:#fbf7f0;--sage:#e2ebdf;--line:#d6dfd7;--muted:#526961;--white:#fff;--error:#862f25}
+*{box-sizing:border-box}body{margin:0;background:var(--ivory);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+a,button,input,select{font:inherit}button{cursor:pointer;min-height:44px}button:disabled{opacity:.55;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #9a5c35;outline-offset:3px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(1.7rem,4vw,2.6rem);line-height:1.15;letter-spacing:-.04em}h2{font-size:1.25rem}
+header{background:var(--teal);color:white;padding:1.05rem 1.5rem}.brand{display:flex;align-items:center;gap:.8rem;max-width:1180px;margin:auto}
+.brand-mark{padding:.1rem .7rem;border-radius:12px;background:white;color:var(--teal);font:bold 1.85rem Georgia,serif}.brand strong{font:1.4rem Georgia,serif}.brand small{display:block;color:#e3f0e2}
+main{max-width:1180px;margin:auto;padding:1.5rem;min-width:0}.skip{position:absolute;left:1rem;top:-6rem;background:white;padding:1rem;z-index:5}.skip:focus{top:1rem}
+.notice{color:var(--ink);background:var(--sage);border:1px solid #bdcebf;border-radius:10px;padding:.65rem 1rem;margin-bottom:1.25rem;font-size:.95rem}
+.page-title{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.35rem}.eyebrow{font-size:.85rem;font-weight:650;color:var(--muted)}
+.subtle{color:var(--muted);font-size:.9rem}.date-tools,.actions{display:flex;flex-wrap:wrap;gap:.45rem;align-items:end}
+.date-tools input{max-width:100%;width:155px}
+.control{background:white;border:1px solid #9cafa2;color:var(--ink);padding:.55rem .85rem;border-radius:8px;font-weight:650;overflow-wrap:anywhere}
+.primary{color:white;background:var(--teal);border-color:var(--teal)}.danger{color:var(--error)}
+input,select{height:44px;border:1px solid #9cafa2;border-radius:8px;background:white;color:var(--ink);padding:.45rem .6rem;width:100%;min-width:0}
+label{display:block;font-weight:650;font-size:.92rem;margin-bottom:.3rem}
+.layout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr);gap:1.2rem;align-items:start}
+.panel{min-width:0;background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 25px #253e3808}
+.panel > header{background:white;color:var(--ink);border-radius:16px 16px 0 0;border-bottom:1px solid var(--line);padding:1.1rem 1.25rem}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;padding:1rem;border-bottom:1px solid var(--line)}
+.metric{padding:.7rem;background:#f1f5ee;border-radius:10px;overflow-wrap:anywhere}.metric strong{font-size:1.4rem;display:block}.metric span{font-size:.85rem}
+.appointments{list-style:none;padding:0;margin:0}.slot{display:grid;grid-template-columns:80px minmax(0,1fr);gap:.8rem;padding:1rem;border-bottom:1px solid var(--line)}
+.slot:last-child{border-bottom:0}.slot-time{font-weight:700}.slot-time small{display:block;font-size:.84rem;color:var(--muted);font-weight:500}
+.slot h3{font-size:1.08rem}.slot-status{display:inline-block;font-size:.8rem;font-weight:650;padding:.23rem .55rem;border-radius:6px;color:#234c40;background:#e2ebdf;overflow-wrap:anywhere}
+.slot-status[data-status=cancelled]{color:#712d26;background:#f8e6e3}.slot-status[data-status=completed]{background:#e8eeee;color:#305159}
+.slot-content .actions{margin-top:.7rem}.slot .control{font-size:.88rem}.empty{padding:1rem;color:var(--muted)}
+.editor{padding:1.2rem;display:grid;gap:1rem}.form-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.8rem}
+.field-note{font-size:.8rem;color:var(--muted);margin-top:.25rem}.message{border-left:4px solid var(--teal);background:#edf4ee;padding:.8rem;margin:0 1.2rem 1.2rem;overflow-wrap:anywhere}.message:empty{display:none}
+.message.error{border-color:var(--error);background:#fff1ee;color:var(--error)}
+[hidden]{display:none!important}.experiment{padding:1rem 1.2rem;border-top:1px solid var(--line);display:grid;gap:.65rem}
+footer{padding:1rem 0;color:var(--muted);font-size:.85rem}
+@media(max-width:850px){.layout{grid-template-columns:1fr}}
+@media(max-width:480px){main{padding:.8rem}.brand{gap:.55rem}header{padding:.8rem}.metrics{padding:.8rem}.metric{padding:.45rem}.slot{grid-template-columns:64px minmax(0,1fr);gap:.55rem;padding:.8rem}.form-row{grid-template-columns:1fr}.editor{padding:.8rem}.date-tools{width:100%}.date-tools div{flex:1;min-width:0}.date-tools input{width:100%}.control{padding:.5rem .65rem}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header><div class="brand"><div class="brand-mark" aria-hidden="true">J</div><div><strong>Janaki Dental</strong><small>Appointment lab</small></div></div></header>
+<main id="main">
+<p class="notice"><strong>Synthetic prototype:</strong> fictional data only. No live bookings, patient records, payments or persistence. Reload resets every change.</p>
+<div class="page-title"><div><p class="eyebrow">Daily scheduling · Nepal Time (NPT, Asia/Kathmandu)</p><h1>Appointment day</h1><p class="subtle">Demo clinic hours 09:00–17:00. Two fictional treatment chairs.</p></div>
+<div class="date-tools"><button class="control" id="prev" type="button" aria-label="Previous appointment day">Previous</button><div><label for="viewDate">Schedule date</label><input id="viewDate" type="date" min="2020-01-01" max="2099-12-31" value="2026-12-27"></div><button class="control" id="next" type="button" aria-label="Next appointment day">Next</button><button class="control" id="demoDate" type="button">Demo day</button></div></div>
+<div class="layout">
+<section class="panel" aria-labelledby="scheduleTitle"><header><h2 id="scheduleTitle">Day agenda</h2><p id="agendaDate" class="subtle"></p></header>
+<div id="metrics" class="metrics" aria-label="Day summary"></div>
+<ul id="agenda" class="appointments"></ul>
+<p id="empty" class="empty" hidden>No fictional appointments on this day.</p>
+<p id="scheduleMessage" class="message" role="status" aria-live="polite"></p></section>
+<section class="panel" aria-labelledby="editorTitle"><header><h2 id="editorTitle">Simulate an appointment</h2><p class="subtle">Choose only a fictional patient and treatment.</p></header>
+<form id="editor" class="editor" novalidate>
+<div><label for="patient">Demo patient</label><select id="patient" required></select></div>
+<div><label for="treatment">Treatment</label><select id="treatment" required></select><p class="field-note">Illustrative duration only; no clinical or billing guidance.</p></div>
+<div class="form-row"><div><label for="date">Appointment date (NPT)</label><input id="date" type="date" min="2020-01-01" max="2099-12-31" required></div><div><label for="time">Start time (NPT)</label><input id="time" type="time" step="300" required value="11:00"></div></div>
+<div class="form-row"><div><label for="duration">Duration (minutes)</label><input id="duration" type="number" step="5" min="15" max="120" value="30" required aria-describedby="durationNote"><p id="durationNote" class="field-note">15–120 min; 5-minute increments.</p></div><div><label for="chair">Demo chair</label><select id="chair"><option value="1">Chair 1</option><option value="2">Chair 2</option></select></div></div>
+<div class="actions"><button id="submit" class="control primary" type="submit">Simulate booking</button><button id="cancelEdit" class="control" type="button" hidden>Discard edit</button></div>
+</form>
+<p id="editorMessage" class="message" role="status" aria-live="polite"></p>
+<div class="experiment"><h2>Try a conflict</h2><p class="subtle">Load an overlapping or out-of-hours scenario. Review the inputs, then simulate.</p><div class="actions"><button id="conflict" class="control" type="button">Load overlap</button><button id="boundary" class="control" type="button">Load invalid boundary</button><button id="reset" class="control" type="button">Reset lab</button></div></div></section>
+</div>
+<footer>Scheduling simulation only. Status changes are in-memory and mean no real clinic record has been changed.</footer>
+</main>
+<script id="appointmentLogic">
+"use strict";
+const DEMO_DAY="2026-12-27";
+const PATIENTS=Object.freeze([["JD-1001","Demo Patient A"],["JD-1002","Demo Patient B"],["JD-1003","Demo Patient C"],["JD-1004","Demo Patient D"]]);
+const TREATMENTS=Object.freeze([["T01","Consultation",30,500],["T02","Cleaning",45,1500],["T03","Filling",45,2000],["T04","Follow-up",20,300]]);
+function seed(){
+  return [
+    {id:"LAB-01",date:DEMO_DAY,time:"09:00",duration:30,patient:"JD-1001",treatment:"T01",chair:1,status:"completed"},
+    {id:"LAB-02",date:DEMO_DAY,time:"09:45",duration:45,patient:"JD-1002",treatment:"T02",chair:1,status:"scheduled"},
+    {id:"LAB-03",date:DEMO_DAY,time:"10:00",duration:45,patient:"JD-1003",treatment:"T03",chair:2,status:"checked-in"},
+    {id:"LAB-04",date:DEMO_DAY,time:"13:00",duration:20,patient:"JD-1004",treatment:"T04",chair:1,status:"scheduled"}
+  ];
+}
+function minutes(time){
+  if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))return NaN;
+  const [hours,mins]=time.split(":").map(Number);
+  return hours*60+mins;
+}
+function clock(value){
+  return String(Math.floor(value/60)).padStart(2,"0")+":"+String(value%60).padStart(2,"0");
+}
+function validDate(value){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<"2020-01-01"||value>"2099-12-31")return false;
+  const date=new Date(value+"T00:00:00Z");
+  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;
+}
+function shiftDate(value,amount){
+  if(!validDate(value))return DEMO_DAY;
+  const date=new Date(value+"T00:00:00Z");
+  date.setUTCDate(date.getUTCDate()+amount);
+  const next=date.toISOString().slice(0,10);
+  return validDate(next)?next:value;
+}
+function overlaps(left,right){
+  return minutes(left.time)<minutes(right.time)+right.duration&&minutes(right.time)<minutes(left.time)+left.duration;
+}
+function findConflict(candidate,rows){
+  return rows.find(row=>row.id!==candidate.id&&row.date===candidate.date&&
+    row.status!=="cancelled"&&overlaps(row,candidate)&&
+    (row.patient===candidate.patient||row.chair===candidate.chair));
+}
+function validFixture(row){
+  return PATIENTS.some(p=>p[0]===row.patient)&&TREATMENTS.some(t=>t[0]===row.treatment)&&[1,2].includes(row.chair);
+}
+function validationError(row,rows){
+  const start=minutes(row.time);
+  if(!validFixture(row)||!validDate(row.date))return "Choose valid demo patient, treatment, chair and date.";
+  if(!Number.isInteger(row.duration)||row.duration<15||row.duration>120||row.duration%5!==0)return "Duration must be a whole 5-minute increment between 15 and 120.";
+  if(!Number.isFinite(start)||start%5!==0||start<540||start+row.duration>1020)return "Choose a 5-minute start within 09:00–17:00 NPT, with the entire duration in clinic hours.";
+  const clash=findConflict(row,rows);
+  if(clash)return "Conflict with "+clash.id+" ("+(clash.patient===row.patient?"same demo patient":"chair already occupied")+"). No simulated change saved.";
+  return "";
+}
+const TRANSITIONS=Object.freeze({scheduled:["checked-in","cancelled"],"checked-in":["completed","cancelled"],completed:[],cancelled:[]});
+function changeStatus(rows,id,target){
+  const row=rows.find(item=>item.id===id);
+  if(!row||!TRANSITIONS[row.status]?.includes(target))return {error:"That demo status transition is not available.",rows};
+  return {error:"",rows:rows.map(item=>item.id===id?{...item,status:target}:item)};
+}
+function book(rows,candidate){
+  if(rows.some(row=>row.id===candidate.id))return {error:"Demo identifier already exists.",rows};
+  const next={...candidate,status:"scheduled"};
+  const error=validationError(next,rows);
+  return error?{error,rows}:{error:"",rows:[...rows,next]};
+}
+function reschedule(rows,candidate){
+  const old=rows.find(row=>row.id===candidate.id);
+  if(!old||old.status!=="scheduled")return {error:"Only scheduled demo appointments may be rescheduled.",rows};
+  const revised={...old,...candidate,status:old.status};
+  const error=validationError(revised,rows);
+  return error?{error,rows}:{error:"",rows:rows.map(row=>row.id===old.id?revised:row)};
+}
+function dailyAgenda(rows,date){
+  return rows.filter(row=>row.date===date).sort((a,b)=>a.time.localeCompare(b.time)||a.chair-b.chair);
+}
+if(typeof module!=="undefined")module.exports={DEMO_DAY,PATIENTS,TREATMENTS,seed,minutes,clock,validDate,shiftDate,overlaps,findConflict,validationError,changeStatus,book,reschedule,dailyAgenda};
+</script>
+<script>
+"use strict";
+const byId=id=>document.getElementById(id);
+let appointments=seed();
+let currentDate=DEMO_DAY;
+let editId=null;
+let serial=5;
+const STATUS_LABELS={scheduled:"Scheduled","checked-in":"Checked in",completed:"Completed",cancelled:"Cancelled"};
+function element(tag,text,className){
+  const node=document.createElement(tag);
+  if(text!==undefined)node.textContent=text;
+  if(className)node.className=className;
+  return node;
+}
+function message(id,text,error=false){
+  const node=byId(id);
+  node.classList.toggle("error",error);
+  node.textContent=text;
+}
+function fillSelect(id,items){
+  const select=byId(id);
+  for(const item of items){
+    const option=element("option",item[1]);
+    option.value=item[0];
+    select.append(option);
+  }
+}
+function treatmentFor(id){
+  return TREATMENTS.find(row=>row[0]===id);
+}
+function patientFor(id){
+  return PATIENTS.find(row=>row[0]===id)[1];
+}
+function button(label,handler,extra=""){
+  const control=element("button",label,"control "+extra);
+  control.type="button";
+  control.addEventListener("click",handler);
+  return control;
+}
+function statusAction(row,target,label){
+  return button(label,()=>setStatus(row.id,target),target==="cancelled"?"danger":"");
+}
+function actionRow(row){
+  const actions=element("div",undefined,"actions");
+  if(row.status==="scheduled")actions.append(button("Reschedule",()=>startEdit(row)),statusAction(row,"checked-in","Check in"));
+  if(row.status==="checked-in")actions.append(statusAction(row,"completed","Complete"));
+  if(["scheduled","checked-in"].includes(row.status))actions.append(statusAction(row,"cancelled","Cancel appointment"));
+  return actions;
+}
+function renderTime(row){
+  const timeBox=element("div",row.time,"slot-time");
+  timeBox.append(element("small",clock(minutes(row.time)+row.duration)));
+  return timeBox;
+}
+function renderDetails(row){
+  const content=element("div",undefined,"slot-content");
+  content.append(element("h3",patientFor(row.patient)),element("p",row.patient+" · "+treatmentFor(row.treatment)[1]+" ("+row.duration+" min)","subtle"));
+  content.append(element("p","Chair "+row.chair+" · "+row.id,"subtle"));
+  const status=element("span",STATUS_LABELS[row.status],"slot-status");
+  status.dataset.status=row.status;
+  content.append(status,actionRow(row));
+  return content;
+}
+function renderSlot(row){
+  const item=element("li",undefined,"slot");
+  item.append(renderTime(row),renderDetails(row));
+  return item;
+}
+function metric(label,value){
+  const item=element("div",undefined,"metric");
+  item.append(element("strong",String(value)),element("span",label));
+  return item;
+}
+function renderMetrics(rows){
+  const active=rows.filter(row=>["scheduled","checked-in"].includes(row.status)).length;
+  const completed=rows.filter(row=>row.status==="completed").length;
+  const cancelled=rows.filter(row=>row.status==="cancelled").length;
+  byId("metrics").replaceChildren(metric("Upcoming / in clinic",active),metric("Completed",completed),metric("Cancelled",cancelled));
+}
+function render(){
+  const rows=dailyAgenda(appointments,currentDate);
+  byId("viewDate").value=currentDate;
+  byId("agendaDate").textContent=currentDate+" · NPT";
+  byId("agenda").replaceChildren(...rows.map(renderSlot));
+  byId("empty").hidden=rows.length!==0;
+  renderMetrics(rows);
+}
+function setDay(value){
+  if(!validDate(value)){message("scheduleMessage","Select a valid demo date.",true);return;}
+  currentDate=value;
+  if(!editId)byId("date").value=value;
+  message("scheduleMessage","");
+  render();
+}
+function setStatus(id,target){
+  const result=changeStatus(appointments,id,target);
+  if(result.error){message("scheduleMessage",result.error,true);return;}
+  appointments=result.rows;
+  if(editId===id)resetEditor();
+  render();
+  byId("scheduleMessage").tabIndex=-1;
+  message("scheduleMessage","Demo status updated to "+STATUS_LABELS[target]+". No real record changed.");
+  byId("scheduleMessage").focus();
+}
+function setDuration(){
+  byId("duration").value=treatmentFor(byId("treatment").value)[2];
+}
+function applyFields(values){
+  for(const key of ["patient","treatment","date","time","duration","chair"]){
+    byId(key).value=String(values[key]);
+  }
+}
+function resetEditor(){
+  editId=null;
+  byId("editorTitle").textContent="Simulate an appointment";
+  byId("submit").textContent="Simulate booking";
+  byId("cancelEdit").hidden=true;
+  applyFields({patient:PATIENTS[0][0],treatment:TREATMENTS[0][0],date:currentDate,time:"11:00",duration:30,chair:1});
+  message("editorMessage","");
+}
+function startEdit(row){
+  editId=row.id;
+  byId("editorTitle").textContent="Reschedule "+row.id;
+  byId("submit").textContent="Simulate reschedule";
+  byId("cancelEdit").hidden=false;
+  applyFields(row);
+  message("editorMessage","Editing a fictional appointment. No changes until simulated reschedule.");
+  byId("patient").focus();
+}
+function draft(){
+  const row={id:editId||"LAB-"+String(serial).padStart(2,"0")};
+  for(const key of ["patient","treatment","date","time"])row[key]=byId(key).value;
+  row.duration=Number(byId("duration").value);
+  row.chair=Number(byId("chair").value);
+  return row;
+}
+function submit(event){
+  event.preventDefault();
+  const candidate=draft();
+  const result=editId?reschedule(appointments,candidate):book(appointments,candidate);
+  if(result.error){message("editorMessage",result.error,true);return;}
+  appointments=result.rows;
+  if(!editId)serial++;
+  setDay(candidate.date);
+  resetEditor();
+  message("editorMessage","Demo appointment saved in memory. No live booking was sent.");
+}
+function scenario(kind){
+  resetEditor();
+  const sample=kind==="overlap"?{patient:"JD-1004",treatment:"T01",date:DEMO_DAY,time:"09:10",duration:30,chair:1}:{patient:"JD-1004",treatment:"T02",date:DEMO_DAY,time:"16:50",duration:45,chair:2};
+  setDay(DEMO_DAY);
+  applyFields(sample);
+  message("editorMessage","Scenario loaded. Simulate booking to verify rejection.");
+  byId("patient").focus();
+}
+function resetLab(){
+  appointments=seed();
+  serial=5;
+  editId=null;
+  setDay(DEMO_DAY);
+  resetEditor();
+  message("scheduleMessage","Fictional seed appointments restored.");
+}
+function bindListeners(){
+  byId("prev").addEventListener("click",()=>setDay(shiftDate(currentDate,-1)));
+  byId("next").addEventListener("click",()=>setDay(shiftDate(currentDate,1)));
+  byId("demoDate").addEventListener("click",()=>setDay(DEMO_DAY));
+  byId("viewDate").addEventListener("change",()=>setDay(byId("viewDate").value));
+  byId("treatment").addEventListener("change",setDuration);
+  byId("editor").addEventListener("submit",submit);
+}
+function bindLabActions(){
+  byId("cancelEdit").addEventListener("click",()=>{resetEditor();byId("patient").focus();});
+  byId("conflict").addEventListener("click",()=>scenario("overlap"));
+  byId("boundary").addEventListener("click",()=>scenario("boundary"));
+  byId("reset").addEventListener("click",resetLab);
+}
+fillSelect("patient",PATIENTS);
+fillSelect("treatment",TREATMENTS);
+bindListeners();
+bindLabActions();
+resetEditor();
+render();
+</script>
+</body>
+</html>
