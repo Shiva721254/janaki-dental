@@ -1,0 +1,39 @@
+# V7 public website – bounded source and browser regression plan
+
+This is a read-only review of the public website source at the verified develop checkpoint. It does not modify the public website or perform integration, deployment or staging acceptance. The V7 public proof is designed to run on a temporary GitHub-hosted runner in Staging environment, loopback only, with the synthetic data source unavailable.
+
+## Exact source evidence
+
+- Repository: Shiva721254/janaki-dental.
+- Develop checkpoint: e9f6483fefd9e0b4e95b987b4e522005c0352e54.
+- Previous PR 41 baseline: b33827ac76cd966f55fcf8851356e63b7e48acd3. GitHub compare reports develop ahead, 96 changed paths, none under src/Janaki.Public.Web/.
+- Exact develop source inspected: Program.cs, Infrastructure/PublicPersistence.cs, project file, shared layout/service cards, six page templates, Request page model, brand-tokens.css, site.css, hero and brand SVG assets.
+- Hero Git blob: 2e7a969fbc8099396e3c7633af4b7ab65eee552b; fetched bytes decoded from source: 70,798; JPEG frame dimensions: 960 × 640. Header logo Git blob: bea702ab67be5658cc92637e54e9fea4cac4dfd7.
+- PublicPersistence permits a synthetic repository only in Development or Testing with a local public database role, not Staging. Program applies no-store, noindex, nosniff, no-referrer and a self-only content policy. These source observations do not constitute an independent staging HTTP-header check.
+- No changes to public production assets are authorized or performed; preserving exact verified source avoids an unnecessary branding revision.
+
+## Browser proof
+
+The exported verifyPublicSite(client, api) uses the existing CDP browser harness. That harness must block any non-loopback origin and any public request method other than GET/HEAD; cache disabled and a disposable Chromium profile are required. No form submission, actual patient information, API calls or external page requests are made. The core proof covers six routes (/, /Treatments, /Team, /Contact, /Request, /Privacy) at actual 1280 and 320 CSS-pixel viewport widths.
+
+For each route, verify:
+
+- Exact URL navigation completion, English document language, exact title, one matching visible main heading, main landmark, preview notice, labelled nav/current-page semantics and noindex.
+- Approved loaded named header logo, seven brand/UI tokens, alt attributes on all images, approved favicon reference.
+- No document horizontal overflow; actual Tab to a visibly focused skip link, then pointer activation of the keyboard-focused skip link and focus on main.
+- Additional checks: six decorative service cards paired with headings on homepage and treatment page, approved hero caption/alt/dimensions/high priority, exact encoded hero byte size and bounded network transfer; disabled request submission with four labelled, required controls, bounded native date input and exact fictional select values.
+- No browser local/session storage or service-worker registrations. Existing shared harness also checks external requests and runtime errors.
+
+The hero resource timing must measure precisely 70,798 encoded body bytes and 70,798–80,000 bytes including transfer overhead with disabled cache. Homepage measured initial viewport transfer is checked against 200,000 bytes and logged; it is a snapshot of completed browser navigation/resource timing entries before skip activation, not a fully scrolled lazy-loaded asset budget, a mobile throughput benchmark, or Lighthouse/Core Web Vitals. The browser proof does not claim full WCAG/keyboard coverage, visual or physical-device acceptance, complete image loading below the fold, confirmed clinic information, restricted upstream authentication/unauthenticated behavior, real request workflow or any formal public work-package acceptance.
+
+## Isolated hosted invocation
+
+Restore and publish the exact public project from the V7 candidate's unchanged develop ancestry, resolving the repository's existing package versions. Example temporary runner command after publish:
+
+    ASPNETCORE_ENVIRONMENT=Staging DOTNET_ENVIRONMENT=Staging ASPNETCORE_URLS=http://127.0.0.1:18744 PublicSynthetic__ConnectionString='' dotnet "$RUNNER_TEMP/jdc-v7-public-site/Janaki.Public.Web.dll" --contentRoot "$RUNNER_TEMP/jdc-v7-public-site"
+
+Wait for GET http://127.0.0.1:18744/health. Use JDC_PUBLIC_PROOF=1 for the common browser harness and terminate the transient server afterward. Do not copy deployment configuration or use any real environment credentials. Report exact run evidence only after hosted checks complete.
+
+## Verification status before hosted run
+
+The exact-source review and JS syntax check have been completed. Browser regression results are pending the integrated V7 hosted workflow; no passing browser result is asserted here. Formal P06 acceptance and all outstanding gates remain unchanged, including WP06-AT-04, full WP06-AT-12, WP08/R9, V16/V18 and specialist review.
