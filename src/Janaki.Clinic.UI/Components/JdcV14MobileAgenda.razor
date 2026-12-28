@@ -9,7 +9,7 @@
 
 <section class="mobile-agenda" aria-label="Mobile agenda">
     <h2>Mobile agenda</h2>
-    <p class="agenda-date">@ClinicDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) · Kathmandu time (UTC+05:45)</p>
+    <p class="agenda-date">@ClinicDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) � Kathmandu time (UTC+05:45)</p>
     @if (dayAppointments.Length == 0)
     {
         <p class="agenda-empty" role="status">No appointments for the selected clinic date.</p>
@@ -73,7 +73,7 @@
                             <section class="agenda-selected-detail" aria-label="Selected appointment" role="status" tabindex="-1" @ref="selectedDetail">
                                 <h3>Selected appointment</h3>
                                 <p>@JdcV14ClinicDay.PatientLabel(appointment.PatientId, Patients)</p>
-                                <p>@TimeLabel(appointment.StartUtc) - @TimeLabel(appointment.EndUtc) · Chair @appointment.ChairNumber</p>
+                                <p>@TimeLabel(appointment.StartUtc) - @TimeLabel(appointment.EndUtc) � Chair @appointment.ChairNumber</p>
                                 <p>Status: @JdcV14ClinicDay.StatusLabel(appointment.Status)</p>
                                 <p>Read-only synthetic slot.</p>
                                 <p class="agenda-review-position">Slot @(selectedIndex + 1) of @visibleAppointments.Length</p>
@@ -112,7 +112,8 @@
     private Guid? selectedAppointmentId;
     private IReadOnlyList<AppointmentDto>? snapshotAppointments;
     private IReadOnlyList<PatientDetailsDto>? snapshotPatients;
-    private Guid? snapshotRetrievedPatientId;
+    private AppointmentDto[] snapshotAppointmentRows = [];
+    private PatientDetailsDto[] snapshotPatientRows = [];
     private ElementReference previousButton;
     private ElementReference nextButton;
     private ElementReference selectedDetail;
@@ -145,13 +146,17 @@
 
     private void ResetSelectionForNewSnapshot()
     {
-        if (!ReferenceEquals(snapshotAppointments, Appointments) || !ReferenceEquals(snapshotPatients, Patients)
-            || snapshotRetrievedPatientId != RetrievedPatientId)
-            SetRetrievedPatientOnly(false);
+        if (MatchesSnapshot()) return;
+        SetRetrievedPatientOnly(false);
         snapshotAppointments = Appointments;
         snapshotPatients = Patients;
-        snapshotRetrievedPatientId = RetrievedPatientId;
+        snapshotAppointmentRows = Appointments.ToArray();
+        snapshotPatientRows = Patients.ToArray();
     }
+
+    private bool MatchesSnapshot() => filterDate == ClinicDate
+        && ReferenceEquals(snapshotAppointments, Appointments) && ReferenceEquals(snapshotPatients, Patients)
+        && snapshotAppointmentRows.SequenceEqual(Appointments) && snapshotPatientRows.SequenceEqual(Patients);
 
     protected override Task OnAfterRenderAsync(bool firstRender)
     {
@@ -196,6 +201,7 @@
 
     private void ToggleSelection(Guid id)
     {
+        if (!MatchesSnapshot()) return;
         pendingFocus = NavigationFocus.None;
         selectedAppointmentId = selectedAppointmentId == id ? null : id;
     }
@@ -203,7 +209,7 @@
     private bool IsReviewEligible(Guid id) => JdcV17ReschedulePreview.Eligible(ClinicDate, Patients, Appointments)
         .Any(row => row.AppointmentId == id);
 
-    private bool CanLinkReview(Guid id) => OnReviewSelectionChanged.HasDelegate && selectedAppointmentId == id
+    private bool CanLinkReview(Guid id) => MatchesSnapshot() && OnReviewSelectionChanged.HasDelegate && selectedAppointmentId == id
         && VisibleRows(DayAppointments).Any(row => row.AppointmentId == id) && IsReviewEligible(id);
 
     private Task ToggleReviewLink(Guid id) => CanLinkReview(id)
@@ -222,6 +228,7 @@
 
     private void MoveSelection(int offset)
     {
+        if (!MatchesSnapshot()) return;
         var rows = VisibleRows(DayAppointments);
         var index = SelectionIndex(rows);
         if (index < 0 || (offset != -1 && offset != 1)) return;

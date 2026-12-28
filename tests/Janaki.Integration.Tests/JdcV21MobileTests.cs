@@ -69,6 +69,67 @@ public sealed class JdcV21MobileTests
         Assert.Empty(changes);
     }
 
+    [Theory]
+    [InlineData("chair")]
+    [InlineData("time")]
+    [InlineData("version")]
+    public async Task SameIdMutationRejectsRepeatedStaleMobileHandoff(string change)
+    {
+        var rows = new[] { Row() };
+        var changes = new List<Guid?>();
+        var agenda = Agenda(Patients(), rows, changes);
+        Select(agenda, rows[0]);
+        rows[0] = ChangedRow(rows[0], change);
+        Assert.False(CanLink(agenda, rows[0]));
+        await ToggleLink(agenda, rows[0]);
+        await ToggleLink(agenda, rows[0]);
+        Assert.Empty(changes);
+    }
+
+    [Theory]
+    [InlineData("chair")]
+    [InlineData("time")]
+    [InlineData("version")]
+    public async Task SameIdMutationRequiresExplicitReselectionAfterLifecycle(string change)
+    {
+        var rows = new[] { Row() };
+        var changes = new List<Guid?>();
+        var agenda = Agenda(Patients(), rows, changes);
+        Select(agenda, rows[0]);
+        rows[0] = ChangedRow(rows[0], change);
+        Call(agenda, "OnParametersSet");
+        await ToggleLink(agenda, rows[0]);
+        Select(agenda, rows[0]);
+        await ToggleLink(agenda, rows[0]);
+        Assert.Equal(new Guid?[] { rows[0].AppointmentId }, changes);
+    }
+
+    [Fact]
+    public async Task SameIdPatientMutationRejectsStaleMobileHandoff()
+    {
+        var patients = Patients();
+        var row = Row();
+        var changes = new List<Guid?>();
+        var agenda = Agenda(patients, [row], changes);
+        Select(agenda, row);
+        patients[0] = patients[0] with { RowVersion = 2 };
+        Assert.False(CanLink(agenda, row));
+        await ToggleLink(agenda, row);
+        Assert.Empty(changes);
+    }
+
+    [Fact]
+    public async Task ExistingLinkCanStillBeClearedAfterEligibleSlotMutation()
+    {
+        var rows = new[] { Row() };
+        var changes = new List<Guid?>();
+        var agenda = Agenda(Patients(), rows, changes);
+        SetLinked(agenda, rows[0].AppointmentId);
+        rows[0] = ChangedRow(rows[0], "chair");
+        await (Task)Call(agenda, "ClearLinkedReview", rows[0].AppointmentId)!;
+        Assert.Equal(new Guid?[] { null }, changes);
+    }
+
     [Fact]
     public void NavigationAndFilterChangesNeverClearExistingLink()
     {
@@ -158,6 +219,14 @@ public sealed class JdcV21MobileTests
         "prior day" => Row() with { StartUtc = Start.AddDays(-1), EndUtc = Start.AddDays(-1).AddMinutes(30) },
         "empty id" => Row() with { AppointmentId = Guid.Empty },
         _ => throw new ArgumentOutOfRangeException(nameof(reason))
+    };
+
+    private static AppointmentDto ChangedRow(AppointmentDto row, string change) => change switch
+    {
+        "chair" => row with { ChairNumber = 2 },
+        "time" => row with { StartUtc = row.StartUtc.AddHours(1), EndUtc = row.EndUtc.AddHours(1) },
+        "version" => row with { RowVersion = 2 },
+        _ => throw new ArgumentOutOfRangeException(nameof(change))
     };
 
     private static PatientDetailsDto[] IneligiblePatients(string reason) => reason switch

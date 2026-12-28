@@ -38,6 +38,19 @@ public sealed class JdcV19MobileFocusTests
     }
 
     [Fact]
+    public void SameIdMutationClearsSelectionAndScheduledFocus()
+    {
+        var rows = Rows();
+        var agenda = Agenda(rows);
+        Call(agenda, "ToggleSelection", rows[0].AppointmentId);
+        Call(agenda, "MoveSelection", 1);
+        rows[1] = rows[1] with { RowVersion = 2 };
+        Load(agenda, rows, agenda.Patients, Day);
+        Assert.Equal(-1, Index(agenda, rows));
+        Assert.Equal("None", PendingFocus(agenda));
+    }
+
+    [Fact]
     public void NewPatientSnapshotClearsSelectionAndScheduledFocus()
     {
         var rows = Rows();

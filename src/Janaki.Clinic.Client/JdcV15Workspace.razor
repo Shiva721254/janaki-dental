@@ -11,10 +11,10 @@
         <div class="api-controls">
             <div>
                 <label for="v15-api-search">Retrieve by exact synthetic patient name</label>
-                <input id="v15-api-search" type="search" @bind="search" @bind:event="oninput" maxlength="200" autocomplete="off" disabled="@loading" />
+                <input id="v15-api-search" type="search" @bind="search" @bind:event="oninput" @bind:after="ClearSnapshot" maxlength="200" autocomplete="off" disabled="@loading" />
             </div>
             <div>
-                <label for="v15-clinic-date">Clinic date (Kathmandu)</label>
+                <label for="v15-clinic-date">Clinic date (Kathmandu; applies entered name)</label>
                 <select id="v15-clinic-date" @bind="selectedDay" @bind:after="RefreshAsync" disabled="@loading">
                     <option value="first">@FirstDay.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</option>
                     <option value="next">@SecondDay.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</option>
@@ -30,23 +30,27 @@
         {
             <p class="v15-api-error" role="alert">Synthetic API data unavailable. Try again.</p>
         }
+        else if (!snapshotCurrent)
+        {
+            <p class="v15-api-status" role="status">Pending lookup. Retrieve / refresh to continue.</p>
+        }
         else
         {
             <p class="v15-api-status" role="status">Loaded synthetic API data.</p>
         }
     </header>
-    @if (!loading && !failed)
+    @if (!loading && !failed && snapshotCurrent && snapshot is { } loaded)
     {
-        <JdcV14DailySummary Appointments="appointments" ClinicDate="clinicDate" />
+        <JdcV14DailySummary Appointments="loaded.Appointments" ClinicDate="loaded.Request.ClinicDate" />
         <div class="workspace-grid">
-            <JdcV14PatientRegistry Patients="patients" Appointments="appointments" ClinicDate="clinicDate" OnPatientSelectionChanged="SetFocusedPatient" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
-            <JdcV14Appointments Appointments="appointments" Patients="patients" ClinicDate="clinicDate" FocusedPatientId="focusedPatientId" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
+            <JdcV14PatientRegistry Patients="loaded.Patients" Appointments="loaded.Appointments" ClinicDate="loaded.Request.ClinicDate" OnPatientSelectionChanged="SetFocusedPatient" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
+            <JdcV14Appointments Appointments="loaded.Appointments" Patients="loaded.Patients" ClinicDate="loaded.Request.ClinicDate" FocusedPatientId="focusedPatientId" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
         </div>
         <JdcV21TreatmentCatalogue />
-        <JdcV14MobileAgenda Appointments="appointments" Patients="patients" ClinicDate="clinicDate" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
-        <JdcV16AppointmentDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" FocusedPatientId="focusedPatientId" />
-        <JdcV17RescheduleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" ReviewAppointmentId="reviewAppointmentId" />
-        <JdcV18LifecycleDraft Appointments="appointments" Patients="patients" ClinicDate="clinicDate" ReviewAppointmentId="reviewAppointmentId" />
+        <JdcV14MobileAgenda Appointments="loaded.Appointments" Patients="loaded.Patients" ClinicDate="loaded.Request.ClinicDate" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
+        <JdcV16AppointmentDraft Appointments="loaded.Appointments" Patients="loaded.Patients" ClinicDate="loaded.Request.ClinicDate" FocusedPatientId="focusedPatientId" />
+        <JdcV17RescheduleDraft Appointments="loaded.Appointments" Patients="loaded.Patients" ClinicDate="loaded.Request.ClinicDate" ReviewAppointmentId="reviewAppointmentId" />
+        <JdcV18LifecycleDraft Appointments="loaded.Appointments" Patients="loaded.Patients" ClinicDate="loaded.Request.ClinicDate" ReviewAppointmentId="reviewAppointmentId" />
     }
 </main>
 
@@ -60,50 +64,60 @@
     private Guid? reviewAppointmentId;
     private bool loading;
     private bool failed;
-    private IReadOnlyList<PatientDetailsDto> patients = [];
-    private IReadOnlyList<AppointmentDto> appointments = [];
+    private JdcV15ReadSnapshot? snapshot;
     private DateOnly clinicDate => selectedDay == "next" ? SecondDay : FirstDay;
+    private JdcV15ReadRequest currentRequest => new(search, clinicDate);
+    private bool snapshotCurrent => snapshot?.Matches(currentRequest) == true;
 
     protected override Task OnInitializedAsync() => RefreshAsync();
 
     private async Task RefreshAsync()
     {
         if (loading) return;
+        var requested = currentRequest;
         BeginRefresh();
-        try { await ReadSnapshotAsync(); }
+        try
+        {
+            await ReadSnapshotAsync(requested);
+        }
         catch (Exception exception) when (exception is HttpRequestException or InvalidDataException or ArgumentException or OperationCanceledException or NotSupportedException)
         {
-            failed = true;
+            failed = requested == currentRequest;
         }
-        finally { loading = false; }
+        finally
+        {
+            loading = false;
+        }
     }
 
-    private void SetFocusedPatient(Guid? patientId) => focusedPatientId = patientId;
+    private void SetFocusedPatient(Guid? patientId) => focusedPatientId = snapshotCurrent && snapshot is { } loaded &&
+        loaded.Patients.Any(patient => patient.PatientId == patientId) ? patientId : null;
 
     private void SetReviewAppointment(Guid? id)
     {
-        reviewAppointmentId = id is Guid candidate &&
-            JdcV17ReschedulePreview.Eligible(clinicDate, patients, appointments).Any(row => row.AppointmentId == candidate)
-            ? id : null;
+        reviewAppointmentId = snapshotCurrent && snapshot is { } loaded && id is Guid candidate &&
+            JdcV17ReschedulePreview.Eligible(loaded.Request.ClinicDate, loaded.Patients, loaded.Appointments)
+                .Any(row => row.AppointmentId == candidate) ? id : null;
     }
 
     private void BeginRefresh()
     {
         loading = true;
+        ClearSnapshot();
+    }
+
+    private void ClearSnapshot()
+    {
         failed = false;
         focusedPatientId = null;
         reviewAppointmentId = null;
-        patients = [];
-        appointments = [];
+        snapshot = null;
     }
 
-    private async Task ReadSnapshotAsync()
+    private async Task ReadSnapshotAsync(JdcV15ReadRequest requested)
     {
-        var patientRead = Reader.SearchPatientsAsync(search, lifetime.Token);
-        var appointmentRead = Reader.ListAppointmentsAsync(clinicDate, lifetime.Token);
-        await Task.WhenAll(patientRead, appointmentRead);
-        patients = await patientRead;
-        appointments = await appointmentRead;
+        var retrieved = await JdcV15ReadSnapshot.RetrieveAsync(Reader, requested, lifetime.Token);
+        if (retrieved.Matches(currentRequest)) snapshot = retrieved;
     }
 
     public void Dispose()

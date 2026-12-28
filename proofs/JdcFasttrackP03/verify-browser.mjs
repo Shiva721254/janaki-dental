@@ -352,7 +352,11 @@ async function verifyInactiveDraft(client) {
 }
 
 async function verifyNarrowedPatient(client) {
-  await submitSearch(client, narrowQuery);
+  await fill(client, selectors.apiSearch, narrowQuery);
+  await expect(client, 'Unsubmitted search hides preceding clinic and mobile snapshot', `${agendaCounts(0, 0)} && ${count(selectors.totals, 0)} && ${has(selectors.apiStatus, 'Pending lookup.')}`);
+  await expect(client, 'Unsubmitted search hides all advisory controls', `${count('.slot-preview', 0)} && ${count('.reschedule-preview', 0)} && ${count('.lifecycle-preview', 0)}`);
+  await requests(scopedCounts(1, 0, 0, 1), 'Unsubmitted search performs no API request');
+  await click(client, selectors.refresh);
   await requests(scopedCounts(1, 1, 0, 2), 'Submitted name search issues only expected GETs');
   await expect(client, 'Normalized API search narrows registry to B', `${ready} && ${agendaCounts(1, 3)} && ${has(selectors.patient, 'Synthetic Patient B')}`);
   await expect(client, 'Desktop/mobile names never exceed fetched scope', `${scopedNames(selectors.desktop, narrowSearch, initialSearch)} && ${scopedNames(selectors.mobile, narrowSearch, initialSearch)}`);

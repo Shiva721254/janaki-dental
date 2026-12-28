@@ -11,6 +11,22 @@ public interface IJdcV15ReadClient
     Task<IReadOnlyList<AppointmentDto>> ListAppointmentsAsync(DateOnly clinicDate, CancellationToken ct);
 }
 
+public sealed record JdcV15ReadRequest(string Search, DateOnly ClinicDate);
+
+public sealed record JdcV15ReadSnapshot(JdcV15ReadRequest Request, IReadOnlyList<PatientDetailsDto> Patients,
+    IReadOnlyList<AppointmentDto> Appointments)
+{
+    public bool Matches(JdcV15ReadRequest current) => Request == current;
+
+    public static async Task<JdcV15ReadSnapshot> RetrieveAsync(IJdcV15ReadClient reader, JdcV15ReadRequest request, CancellationToken ct)
+    {
+        var patientRead = reader.SearchPatientsAsync(request.Search, ct);
+        var appointmentRead = reader.ListAppointmentsAsync(request.ClinicDate, ct);
+        await Task.WhenAll(patientRead, appointmentRead);
+        return new(request, await patientRead, await appointmentRead);
+    }
+}
+
 public sealed class JdcV15ReadClient(HttpClient http) : IJdcV15ReadClient
 {
     public Task<IReadOnlyList<PatientDetailsDto>> SearchPatientsAsync(string search, CancellationToken ct)
