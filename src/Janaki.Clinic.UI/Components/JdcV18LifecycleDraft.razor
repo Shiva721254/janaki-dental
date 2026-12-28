@@ -75,9 +75,19 @@
 
     private void ClearReview() => review = null;
 
+    private AppointmentDto? CurrentOriginal()
+    {
+        var original = Eligible.ElementAtOrDefault(selectedIndex);
+        if (reviewSnapshot.Matches(ClinicDate, Patients, Appointments) && previousReviewAppointmentId == ReviewAppointmentId
+            && (ReviewAppointmentId is not Guid id || original?.AppointmentId == id)) return original;
+        selectedIndex = -1;
+        ClearReview();
+        return null;
+    }
+
     private void Review()
     {
-        var row = Eligible.ElementAtOrDefault(selectedIndex);
+        var row = CurrentOriginal();
         review = row is null ? JdcV18LifecycleOutcome.IneligibleAppointment :
             JdcV18LifecyclePreview.Review(ClinicDate, row.AppointmentId, target, scenario, Patients, Appointments);
     }

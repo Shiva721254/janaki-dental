@@ -149,11 +149,13 @@
             ? JdcV16SlotPreview.Alternatives(ClinicDate, chair, minute, Patients, Appointments) : null;
     }
 
-    private bool IsCurrentAlternativeScope()
+    private bool IsCurrentAlternativeScope() => IsCurrentReviewScope() && CanSuggestAlternatives;
+
+    private bool IsCurrentReviewScope()
     {
-        if (!reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments) && observedFocus == FocusedPatientId &&
+        if (reviewSnapshot.Matches(ClinicDate, Patients, Appointments) && observedFocus == FocusedPatientId &&
             (linkedPatientId is null || linkedPatientId == EligibleFocusedPatient?.PatientId))
-            return CanSuggestAlternatives;
+            return true;
         ClearPatientLink();
         return false;
     }
@@ -180,11 +182,7 @@
 
     private void Review()
     {
-        if (linkedPatientId is Guid id && EligibleFocusedPatient?.PatientId != id)
-        {
-            ClearPatientLink();
-            return;
-        }
+        if (!IsCurrentReviewScope() && CanSuggestAlternatives) return;
         review = JdcV16SlotPreview.Review(ClinicDate, chair, minute, Patients, Appointments);
     }
 

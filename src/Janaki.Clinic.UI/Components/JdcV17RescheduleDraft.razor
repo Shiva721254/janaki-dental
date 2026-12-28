@@ -163,19 +163,19 @@
         focusReview = false;
     }
 
-    private AppointmentDto? CurrentAlternativeOriginal()
+    private AppointmentDto? CurrentOriginal()
     {
-        if (!reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments) && previousReviewAppointmentId == ReviewAppointmentId)
-            return SelectedOriginal;
+        var original = SelectedOriginal;
+        if (reviewSnapshot.Matches(ClinicDate, Patients, Appointments) && previousReviewAppointmentId == ReviewAppointmentId
+            && (ReviewAppointmentId is not Guid id || original?.AppointmentId == id)) return original;
         selectedIndex = -1;
-        previousReviewAppointmentId = ReviewAppointmentId;
         ClearReview();
         return null;
     }
 
     private void ToggleAlternatives()
     {
-        var original = CurrentAlternativeOriginal();
+        var original = CurrentOriginal();
         if (original is null) return;
         alternatives = alternatives is null
             ? JdcV17ReschedulePreview.Alternatives(ClinicDate, chair, minute, original.AppointmentId, Patients, Appointments)
@@ -184,7 +184,7 @@
 
     private void SelectAlternative(JdcV16SlotCandidate candidate)
     {
-        var original = CurrentAlternativeOriginal();
+        var original = CurrentOriginal();
         if (original is null || alternatives?.Contains(candidate) != true ||
             JdcV17ReschedulePreview.Review(ClinicDate, candidate.Chair, candidate.Minute, original.AppointmentId, Patients, Appointments) != JdcV17RescheduleOutcome.NoVisibleConflict)
         {
@@ -199,7 +199,7 @@
 
     private void Review()
     {
-        var row = Eligible.ElementAtOrDefault(selectedIndex);
+        var row = CurrentOriginal();
         review = row is null ? JdcV17RescheduleOutcome.IneligibleAppointment :
             JdcV17ReschedulePreview.Review(ClinicDate, chair, minute, row.AppointmentId, Patients, Appointments);
     }
