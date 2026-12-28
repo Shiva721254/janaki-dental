@@ -26,6 +26,10 @@
         {
             <p class="v15-api-status" role="status">Loading synthetic API data.</p>
         }
+        else if (string.IsNullOrWhiteSpace(search))
+        {
+            <p class="v15-api-status" role="status">Enter an exact synthetic patient name to retrieve data.</p>
+        }
         else if (failed)
         {
             <p class="v15-api-error" role="alert">Synthetic API data unavailable. Try again.</p>
@@ -73,7 +77,7 @@
 
     private async Task RefreshAsync()
     {
-        if (loading) return;
+        if (!CanRefresh()) return;
         var requested = currentRequest;
         BeginRefresh();
         try
@@ -88,6 +92,14 @@
         {
             loading = false;
         }
+    }
+
+    private bool CanRefresh()
+    {
+        if (loading) return false;
+        if (!string.IsNullOrWhiteSpace(search)) return true;
+        ClearSnapshot();
+        return false;
     }
 
     private void SetFocusedPatient(Guid? patientId) => focusedPatientId = snapshotCurrent && snapshot is { } loaded &&

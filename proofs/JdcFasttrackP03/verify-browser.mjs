@@ -351,11 +351,37 @@ async function verifyInactiveDraft(client) {
   await expect(client, 'Inactive patient cannot review a draft', has('.slot-review-result', 'One active synthetic patient is required'));
 }
 
-async function verifyNarrowedPatient(client) {
+const requiredName = `${has(selectors.apiStatus, 'Enter an exact synthetic patient name to retrieve data.')} && ${count(selectors.apiError, 0)}`;
+const hiddenSnapshot = `${agendaCounts(0, 0)} && ${count(selectors.totals, 0)} && ${count('.slot-preview', 0)} && ${count('.reschedule-preview', 0)} && ${count('.lifecycle-preview', 0)}`;
+
+async function verifyRequiredNameAttempt(client, value, label) {
+  await submitSearch(client, value);
+  await expect(client, `${label} retrieval announces required name rather than an outage`, requiredName);
+  await expect(client, `${label} retrieval hides all prior clinic/mobile rows, totals and reviews`, hiddenSnapshot);
+  await requests(scopedCounts(1, 0, 0, 1), `${label} retrieval issues no API request`);
+}
+
+async function verifyRequiredName(client) {
+  await verifyPendingNarrowedPatient(client);
+  await verifyRequiredNameAttempt(client, '', 'Blank');
+  await verifyRequiredNameAttempt(client, '   ', 'Whitespace-only');
+  await control(client, selectors.day, 'next', 'change');
+  await expect(client, 'Date change without a name remains explicitly invalid', `${requiredName} && ${hiddenSnapshot}`);
+  await control(client, selectors.day, 'first', 'change');
+  await expect(client, 'Date reset without a name preserves invalid lookup state', `${requiredName} && ${hiddenSnapshot}`);
+  await requests(scopedCounts(1, 0, 0, 1), 'Date changes with no name issue no API request');
+}
+
+async function verifyPendingNarrowedPatient(client) {
   await fill(client, selectors.apiSearch, narrowQuery);
   await expect(client, 'Unsubmitted search hides preceding clinic and mobile snapshot', `${agendaCounts(0, 0)} && ${count(selectors.totals, 0)} && ${has(selectors.apiStatus, 'Pending lookup.')}`);
   await expect(client, 'Unsubmitted search hides all advisory controls', `${count('.slot-preview', 0)} && ${count('.reschedule-preview', 0)} && ${count('.lifecycle-preview', 0)}`);
   await requests(scopedCounts(1, 0, 0, 1), 'Unsubmitted search performs no API request');
+}
+
+async function verifyNarrowedPatient(client) {
+  await fill(client, selectors.apiSearch, narrowQuery);
+  await expect(client, 'Correcting the required name restores pending lookup before submission', `${has(selectors.apiStatus, 'Pending lookup.')} && ${count(selectors.apiError, 0)} && ${hiddenSnapshot}`);
   await click(client, selectors.refresh);
   await requests(scopedCounts(1, 1, 0, 2), 'Submitted name search issues only expected GETs');
   await expect(client, 'Normalized API search narrows registry to B', `${ready} && ${agendaCounts(1, 3)} && ${has(selectors.patient, 'Synthetic Patient B')}`);
@@ -375,6 +401,7 @@ async function verifyRestoredPatient(client) {
 }
 
 async function verifyApiSearch(client) {
+  await verifyRequiredName(client);
   await verifyNarrowedPatient(client);
   await verifyRestoredPatient(client);
 }
