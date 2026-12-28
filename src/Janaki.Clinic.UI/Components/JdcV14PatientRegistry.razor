@@ -67,6 +67,14 @@
                                     <li class="patient-day-appointment" @key="row.AppointmentId">
                                         <strong>@JdcV14ClinicDay.DisplayTime(row.StartUtc, day) - @JdcV14ClinicDay.DisplayTime(row.EndUtc, day)</strong>
                                         <span>Chair @row.ChairNumber / @JdcV14ClinicDay.StatusLabel(row.Status)</span>
+                                        @if (CanLinkReview(row.AppointmentId))
+                                        {
+                                            <button type="button" class="registry-review-toggle"
+                                                    aria-pressed="@(ReviewAppointmentId == row.AppointmentId ? "true" : "false")"
+                                                    aria-label="@ReviewLabel(row, day)" @onclick="() => ToggleReviewLink(row.AppointmentId)">
+                                                @ReviewAction(row.AppointmentId)
+                                            </button>
+                                        }
                                     </li>
                                 }
                             </ul>
@@ -85,6 +93,8 @@
     [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
     [Parameter] public DateOnly? ClinicDate { get; set; }
     [Parameter] public EventCallback<Guid?> OnPatientSelectionChanged { get; set; }
+    [Parameter] public Guid? ReviewAppointmentId { get; set; }
+    [Parameter] public EventCallback<Guid?> OnReviewSelectionChanged { get; set; }
 
     private string query = string.Empty;
     private Guid? selectedPatientId;
@@ -113,6 +123,18 @@
 
     private AppointmentDto[] SelectedAppointments(Guid patientId, DateOnly day) => JdcV14ClinicDay.Rows(Appointments, day)
         .Where(row => row.PatientId == patientId).ToArray();
+
+    private bool CanLinkReview(Guid id) => OnReviewSelectionChanged.HasDelegate && ClinicDate is DateOnly day
+        && selectedPatientId is Guid patientId && Patients.Any(patient => patient.PatientId == patientId && MatchesQuery(patient))
+        && JdcV17ReschedulePreview.Eligible(day, Patients, Appointments).Any(row => row.AppointmentId == id && row.PatientId == patientId);
+
+    private Task ToggleReviewLink(Guid id) => CanLinkReview(id)
+        ? OnReviewSelectionChanged.InvokeAsync(ReviewAppointmentId == id ? null : id) : Task.CompletedTask;
+
+    private string ReviewAction(Guid id) => ReviewAppointmentId == id ? "Clear registry slot link" : "Use registry slot in both reviews";
+
+    private string ReviewLabel(AppointmentDto row, DateOnly day) =>
+        $"{ReviewAction(row.AppointmentId)}: {JdcV14ClinicDay.DisplayTime(row.StartUtc, day)} - {JdcV14ClinicDay.DisplayTime(row.EndUtc, day)}, Chair {row.ChairNumber}";
 
     private bool MatchesQuery(PatientDetailsDto patient)
     {

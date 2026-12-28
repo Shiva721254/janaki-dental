@@ -45,7 +45,7 @@
   font-size: 0.875rem;
   font-weight: 600;
 }
-.patient-summary-toggle {
+.patient-summary-toggle, .registry-review-toggle {
   min-height: 44px;
   padding: 0.5rem 0.8rem;
   border: 1px solid var(--jdc-ui-action, #15574e);
@@ -54,8 +54,8 @@
   color: var(--jdc-ui-action, #15574e);
   font: inherit;
 }
-.patient-summary-toggle[aria-pressed="true"] { background: var(--jdc-ui-action, #15574e); color: #fff; }
-.patient-summary-toggle:focus-visible { outline: 3px solid var(--jdc-ui-action, #15574e); outline-offset: 2px; }
+.patient-summary-toggle[aria-pressed="true"], .registry-review-toggle[aria-pressed="true"] { background: var(--jdc-ui-action, #15574e); color: #fff; }
+.patient-summary-toggle:focus-visible, .registry-review-toggle:focus-visible { outline: 3px solid var(--jdc-ui-action, #15574e); outline-offset: 2px; }
 .patient-summary {
   margin-top: 0.75rem;
   padding: 0.75rem;
@@ -81,3 +81,5 @@
   border-radius: 0.4rem;
   background: #fff;
 }
+
+.registry-review-toggle { width: 100%; overflow-wrap: anywhere; }

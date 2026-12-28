@@ -39,7 +39,7 @@
     {
         <JdcV14DailySummary Appointments="appointments" ClinicDate="clinicDate" />
         <div class="workspace-grid">
-            <JdcV14PatientRegistry Patients="patients" Appointments="appointments" ClinicDate="clinicDate" OnPatientSelectionChanged="SetFocusedPatient" />
+            <JdcV14PatientRegistry Patients="patients" Appointments="appointments" ClinicDate="clinicDate" OnPatientSelectionChanged="SetFocusedPatient" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
             <JdcV14Appointments Appointments="appointments" Patients="patients" ClinicDate="clinicDate" FocusedPatientId="focusedPatientId" ReviewAppointmentId="reviewAppointmentId" OnReviewSelectionChanged="SetReviewAppointment" />
         </div>
         <JdcV21TreatmentCatalogue />

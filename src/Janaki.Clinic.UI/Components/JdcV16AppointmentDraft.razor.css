@@ -10,4 +10,10 @@
 .slot-patient-link[aria-pressed="true"] { color: #fff; background: #15574e; }
 .slot-patient-link:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
 .slot-patient-linked { padding: 0.5rem; color: #15362f; background: #e3eee8; border-radius: 0.5rem; }
+.slot-alternatives-toggle, .slot-alternative-choice { min-height: 44px; max-width: 100%; padding: 0.5rem 0.75rem; font: inherit; color: #15574e; background: #fff; border: 1px solid #536c64; border-radius: 0.375rem; }
+.slot-alternatives-toggle:focus-visible, .slot-alternative-choice:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
+.slot-alternatives-region { margin-top: 0.75rem; }
+.slot-alternative-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0.5rem; list-style: none; padding: 0; }
+.slot-alternative-list li { min-width: 0; }
+.slot-alternative-choice { width: 100%; overflow-wrap: anywhere; }
 @media (max-width: 480px) { .slot-controls { grid-template-columns: minmax(0, 1fr); } }

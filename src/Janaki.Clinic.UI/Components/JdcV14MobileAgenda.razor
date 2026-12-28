@@ -40,12 +40,14 @@
                     Show retrieved patient only
                 </label>
             }
-            <button type="button" class="agenda-reset" @onclick="ResetFilters">Reset agenda filters</button>
+            <button type="button" class="agenda-reset" @ref="resetButton" @onclick="ResetFilters">Reset agenda filters</button>
         </div>
         <p class="agenda-filter-count" role="status">@visibleAppointments.Length of @dayAppointments.Length appointments shown.</p>
-        @if (OnReviewSelectionChanged.HasDelegate && ReviewAppointmentId is Guid linkedId && IsReviewEligible(linkedId))
+        @if (ReviewAppointmentId is Guid linkedId && CanClearLinkedReview(linkedId))
         {
             <p class="agenda-handoff-status" role="status">A slot is linked to both advisory reviews.</p>
+            <button id="jdc-fasttrack-clear-shared-review" type="button" class="agenda-clear-shared-review"
+                    @onclick="() => ClearLinkedReview(linkedId)">Clear linked advisory reviews</button>
         }
         @if (visibleAppointments.Length == 0)
         {
@@ -114,6 +116,7 @@
     private ElementReference previousButton;
     private ElementReference nextButton;
     private ElementReference selectedDetail;
+    private ElementReference resetButton;
     private NavigationFocus pendingFocus;
 
     private enum NavigationFocus
@@ -121,7 +124,8 @@
         None,
         Previous,
         Next,
-        Detail
+        Detail,
+        Filters
     }
 
     private AppointmentDto[] DayAppointments => JdcV14ClinicDay.Rows(Appointments, ClinicDate);
@@ -158,6 +162,7 @@
             NavigationFocus.Previous => previousButton.FocusAsync().AsTask(),
             NavigationFocus.Next => nextButton.FocusAsync().AsTask(),
             NavigationFocus.Detail => selectedDetail.FocusAsync().AsTask(),
+            NavigationFocus.Filters => resetButton.FocusAsync().AsTask(),
             _ => Task.CompletedTask
         };
     }
@@ -203,6 +208,15 @@
 
     private Task ToggleReviewLink(Guid id) => CanLinkReview(id)
         ? OnReviewSelectionChanged.InvokeAsync(ReviewAppointmentId == id ? null : id) : Task.CompletedTask;
+
+    private bool CanClearLinkedReview(Guid id) => OnReviewSelectionChanged.HasDelegate && ReviewAppointmentId == id && IsReviewEligible(id);
+
+    private Task ClearLinkedReview(Guid id)
+    {
+        if (!CanClearLinkedReview(id)) return Task.CompletedTask;
+        pendingFocus = NavigationFocus.Filters;
+        return OnReviewSelectionChanged.InvokeAsync(null);
+    }
 
     private int SelectionIndex(AppointmentDto[] rows) => Array.FindIndex(rows, row => row.AppointmentId == selectedAppointmentId);
 

@@ -122,7 +122,7 @@
   font-weight: 600;
 }
 
-.agenda-review-toggle, .agenda-handoff-toggle {
+.agenda-review-toggle, .agenda-handoff-toggle, .agenda-clear-shared-review {
   min-height: 44px;
   padding: .5rem .75rem;
   border: 1px solid #718a80;
@@ -135,7 +135,7 @@
 }
 
 .agenda-review-toggle[aria-pressed="true"], .agenda-handoff-toggle[aria-pressed="true"] { background: #e2ebdf; border-color: #31574e; }
-.agenda-review-toggle:focus-visible, .agenda-handoff-toggle:focus-visible { outline: 3px solid #31574e; outline-offset: 2px; }
+.agenda-review-toggle:focus-visible, .agenda-handoff-toggle:focus-visible, .agenda-clear-shared-review:focus-visible { outline: 3px solid #31574e; outline-offset: 2px; }
 .agenda-selected-detail { padding: .75rem; background: #eff5f0; border-radius: .5rem; overflow-wrap: anywhere; }
 .agenda-selected-detail h3 { margin: 0 0 .4rem; font-size: 1rem; }
 .agenda-selected-detail p { margin: .25rem 0 0; }
@@ -153,3 +153,5 @@
 .agenda-review-navigation button:focus-visible { outline: 3px solid #31574e; outline-offset: 2px; }
 .agenda-review-navigation button:disabled { background: #eff5f0; color: #52665f; cursor: default; }
 .agenda-selected-detail:focus { outline: 3px solid #31574e; outline-offset: 2px; }
+
+.agenda-clear-shared-review { box-sizing: border-box; width: 100%; margin-top: .5rem; overflow-wrap: anywhere; }
