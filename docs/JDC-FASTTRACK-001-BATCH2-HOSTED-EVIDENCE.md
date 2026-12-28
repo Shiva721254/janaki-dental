@@ -1,0 +1,18 @@
+# JDC-FASTTRACK-001 batch 2 — verified synthetic P03 workflow closure slice
+
+Date: 28 December 2026. Exact candidate `db7f0203e7972a61215bdc05cd5fd6219aae3587` tree `5422b67e6fa60c85c9b27c0beb2763809dedf12c`, parent verified V21 `089f55706aab1225c9bd3fe34e8d376f87bfbd5a`, one commit/14 exact paths; `feature/jdc-fasttrack-p03-batch2-20261228`. Accepted develop `e9f6483fefd9e0b4e95b987b4e522005c0352e54` reconfirmed identical, V21 source unchanged. No merges/deployments/live integrations.
+
+## Exact verification
+- Hosted quality CI `52290717465`, jobs `161713329240`, `161713329636`, `161713329745`, `161713329825` success; 725/725 automated tests, 14 architecture, 30 analyzer, 154 unit, 527 integration, zero failed/skipped. Build 0 warnings/errors, formatting, method analyzer, coverage, dependency, secrets, disposable runtime, root+rollback fixtures and PG18 provisioning/role isolation passed.
+- Measured coverage: Access 96.32%, Patients 95.33%, Catalogue 88.61%, Appointments 97.54%, PublicRequestService 100%; thresholds >=80% pass.
+- Hosted actual WASM/Chromium `52290717519` job `161713329081`: 185/185 browser checks, +13 over V21. Inherited 172 retained; exact 16 fixture GETs only, no unrelated/external/write/credential requests, no storage/cookie/SW. Bounded synthetic Debug build only; Release and combined opt-in rejection preserved.
+- Local 296/296 targeted tests (50 new over V21) including 21 registry, 18 alternatives, 11 mobile cases; Debug compilation passed. Two independent cross-workstream read-only reviews passed bounded source and proof design; no blocking defects. No claim of full manual WCAG, field device testing or operational availability.
+
+## Functional outcome
+- Patient registry explicit eligible selected appointment handoff to both advisory forms with same existing scope and parent revalidation.
+- Appointment draft up to six nearest fictional 30-minute slots without visible chair overlap in loaded snapshot, deterministic ordering, active patient and snapshot checks. Selecting fills existing draft, clears prior result, requires separate review. Chair-only advisory, not patient/staff availability or actual booking.
+- Mobile explicit global clear even if filter hides linked appointment, no hidden record disclosure, current eligibility and stale-event rejection, unchanged filter and verified reset focus, 320px accessible button.
+- Existing catalogue/admin/public regressions unchanged; no new API routes, persistence, real write or actual clinic bridge.
+
+## Specialist decisions
+Prepared `docs/JDC-FASTTRACK-001-SPECIALIST-DECISIONS.md`, exact original Rev 3 and intake hashes, qualified independent human decision checklist, owner/clinic operations/field evidence and later specialist decision responsibility. No outreach or sign-off received. Integrated P03 conditional candidate `a9b4d4eb39fa95f3c83b2c27d2ef64377011417f` remains separate and diverges from develop. Historical CI `51815445472` reconfirmed 413/413 automated tests and 1/1 disposable integrated umbrella gate; this evidence applies to that commit, not new V21 source, and does not prove E06. P00–P02 accepted, P03 formal 5/8; WP06–WP08 remain unaccepted. E06 / WP06-AT-04 / full WP06-AT-12: independent qualified design review, separate owner implementation authority, technical verification, separate acceptance. All architecture V16/V18, OFF-02/05, OP-02, P04 D01–D06/D08, P05 B01–B10, P06 WP08/R9, WEB-01 and real media/TLS/manual auditory accessibility, production key handling/restore and breached-password review preserved. No production authorization. Next: owner arranges qualified review against exact Rev 3; do not extend advisory functionality indefinitely as substitute for held gates.
