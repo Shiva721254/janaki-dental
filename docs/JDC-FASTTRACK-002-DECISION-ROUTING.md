@@ -13,12 +13,12 @@
 | Priority | Action | Current evidence state |
 |---|---|---|
 | 1 | Identify independent E06 reviewer; obtain written design-only proposal and verify reviewer competence/confidentiality before sharing any approved materials | Not assigned / not contacted |
-| 2 | Identify qualified clinic dentist and separately confirm clinic operations owner; send D01–D05 and V16/V18 forms for decision-specific evidence | Not confirmed by this checkpoint |
-| 3 | Identify qualified Nepal accountant and request B01–B05 specification with qualified references | Not confirmed by this checkpoint |
+| 2 | Identify qualified clinic dentist and separately confirm clinic operations owner; send D01–D05 and V16/V18 forms for decision-specific evidence | Owner confirms he can arrange a qualified clinic dentist; decision-specific signed evidence and clinic operations owner still pending |
+| 3 | Identify qualified Nepal accountant and request B01–B05 specification with qualified references | Owner confirms he can arrange a qualified Nepal accountant; decision-specific signed evidence pending |
 | 4 | Identify architecture/security/operations/privacy reviewers for D06/B06–B09/OP-02 after prerequisites | Pending |
 | 5 | Return sanitized completed forms and exact reference/qualification/date/evidence, permitted/denied/conditional answer, limits, unresolved disagreements and owner acknowledgement | All responses outstanding from this checkpoint |
 
-Unknown, disputed or missing responses stay open. Owner-reported verification is useful scoped evidence, not independent specialist approval. No signatures invented. Do not collect real patient records, production secrets, operational keys, or payment data. Do not publish identifying reviewer personal data in a public repo. Use private appropriate channels for actual specialist exchanges.
+Owner sourcing confirmation received 28 December 2026: can arrange a qualified clinic dentist and a qualified Nepal accountant. This is a commitment to arrange the reviews, not a received qualification record, signed specialist decision, external contact, or implementation authorization. Unknown, disputed or missing responses stay open. Owner-reported verification is useful scoped evidence, not independent specialist approval. No signatures invented. Do not collect real patient records, production secrets, operational keys, or payment data. Do not publish identifying reviewer personal data in a public repo. Use private appropriate channels for actual specialist exchanges.
 
 ## Retained gates
 
