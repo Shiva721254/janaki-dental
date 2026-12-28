@@ -1,0 +1,198 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+<section class="slot-preview" aria-labelledby="v16-slot-heading">
+    <h2 id="v16-slot-heading">Appointment draft review</h2>
+    <p>Review a 30-minute fictional slot against the loaded day. This is not a booking, reservation or availability confirmation.</p>
+    @if (HasScopedPatient)
+    {
+        <p>Draft patient: <strong>@Patients[0].FullName</strong></p>
+    }
+    else
+    {
+        <p class="slot-patient-warning">Retrieve one active synthetic patient before reviewing a draft.</p>
+    }
+    @if (EligibleFocusedPatient is { } scopedPatient)
+    {
+        <button id="jdc-v21-booking-handoff" class="slot-patient-link" type="button"
+                aria-pressed="@(linkedPatientId is not null ? "true" : "false")"
+                @onclick="TogglePatientLink">
+            @(linkedPatientId is not null ? "Clear linked draft patient" : "Use selected patient in draft")
+        </button>
+        @if (linkedPatientId is not null)
+        {
+            <p class="slot-patient-linked" id="jdc-v21-booking-context" role="status">Linked from patient registry: @(scopedPatient.FullName). Draft only.</p>
+        }
+    }
+    <p>Clinic date: @ClinicDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) (Kathmandu)</p>
+    <div class="slot-controls">
+        <label for="v16-draft-chair">Demo chair</label>
+        <select id="v16-draft-chair" @bind="chair" @bind:after="ClearReview">
+            @for (var index = JdcV16SlotPreview.MinimumChair; index <= JdcV16SlotPreview.MaximumChair; index++)
+            {
+                <option value="@index">Chair @index</option>
+            }
+        </select>
+        <label for="v16-draft-time">Start time</label>
+        <select id="v16-draft-time" @bind="minute" @bind:after="ClearReview">
+            @for (var index = JdcV16SlotPreview.OpeningMinute; index <= JdcV16SlotPreview.LastStartMinute; index += JdcV16SlotPreview.SlotMinutes)
+            {
+                <option value="@index">@TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(index)).ToString("HH:mm", CultureInfo.InvariantCulture)</option>
+            }
+        </select>
+        <button id="v16-draft-review" type="button" @ref="reviewButton" @onclick="Review">Review draft</button>
+    </div>
+    @if (review is not null)
+    {
+        <p class="slot-review-result" role="status">@ReviewMessage(review.Value)</p>
+    }
+    @if (CanSuggestAlternatives)
+    {
+        <button id="jdc-fasttrack-slot-alternatives" type="button" class="slot-alternatives-toggle"
+                aria-expanded="@(alternatives is not null ? "true" : "false")"
+                aria-controls="jdc-fasttrack-slot-alternatives-region" @onclick="ToggleAlternatives">
+            @(alternatives is null ? "Show nearby alternatives" : "Hide nearby alternatives")
+        </button>
+        <div id="jdc-fasttrack-slot-alternatives-region" class="slot-alternatives-region" hidden="@(alternatives is null)">
+            @if (alternatives is { } candidates)
+            {
+                <p>Chair overlap only; this does not check patient or staff availability.</p>
+                <p role="status" class="slot-alternative-count">@candidates.Length candidate(s) shown. Select one to fill the draft; then review it separately.</p>
+                @if (candidates.Length == 0)
+                {
+                    <p class="slot-alternative-empty">No alternative without visible chair overlap was found within the fictional slot range.</p>
+                }
+                else
+                {
+                    <p>No visible overlap in the loaded snapshot. Availability is not confirmed.</p>
+                    <ul class="slot-alternative-list" role="list" aria-label="Nearby fictional alternatives">
+                        @foreach (var candidate in candidates)
+                        {
+                            <li @key="candidate">
+                                <button type="button" class="slot-alternative-choice" @onclick="() => SelectAlternative(candidate)">
+                                    @CandidateLabel(candidate)
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = [];
+    [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
+    [Parameter] public DateOnly ClinicDate { get; set; }
+    [Parameter] public Guid? FocusedPatientId { get; set; }
+    private int chair = 1;
+    private int minute = 600;
+    private Guid? linkedPatientId;
+    private JdcV16SlotReview? review;
+    private JdcV16SlotCandidate[]? alternatives;
+    private Guid? observedFocus;
+    private ElementReference reviewButton;
+    private bool focusReview;
+    private readonly JdcV19ReviewSnapshot reviewSnapshot = new();
+    private bool HasScopedPatient => Patients.Count == 1 && Patients[0].IsActive && Patients[0].PatientId != Guid.Empty;
+    private bool CanSuggestAlternatives => HasScopedPatient && ClinicDate != DateOnly.MinValue && ClinicDate != DateOnly.MaxValue;
+    private PatientDetailsDto? EligibleFocusedPatient => HasScopedPatient && Patients[0].PatientId == FocusedPatientId ? Patients[0] : null;
+
+    protected override void OnParametersSet()
+    {
+        var focusChanged = observedFocus != FocusedPatientId;
+        observedFocus = FocusedPatientId;
+        if (reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments) ||
+            linkedPatientId is Guid id && EligibleFocusedPatient?.PatientId != id)
+            ClearPatientLink();
+        else if (focusChanged)
+            alternatives = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusReview) return;
+        focusReview = false;
+        await reviewButton.FocusAsync();
+    }
+
+    private void TogglePatientLink()
+    {
+        var eligible = EligibleFocusedPatient;
+        if (eligible is null || linkedPatientId == eligible.PatientId)
+        {
+            ClearPatientLink();
+            return;
+        }
+        linkedPatientId = eligible.PatientId;
+        ClearReview();
+    }
+
+    private void ClearPatientLink()
+    {
+        linkedPatientId = null;
+        ClearReview();
+    }
+
+    private void ClearReview()
+    {
+        review = null;
+        alternatives = null;
+        focusReview = false;
+    }
+
+    private void ToggleAlternatives()
+    {
+        if (!IsCurrentAlternativeScope()) return;
+        alternatives = alternatives is null
+            ? JdcV16SlotPreview.Alternatives(ClinicDate, chair, minute, Patients, Appointments) : null;
+    }
+
+    private bool IsCurrentAlternativeScope()
+    {
+        if (!reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments) && observedFocus == FocusedPatientId &&
+            (linkedPatientId is null || linkedPatientId == EligibleFocusedPatient?.PatientId))
+            return CanSuggestAlternatives;
+        ClearPatientLink();
+        return false;
+    }
+
+    private void SelectAlternative(JdcV16SlotCandidate candidate)
+    {
+        if (!IsCurrentAlternativeScope() || alternatives?.Contains(candidate) != true ||
+            JdcV16SlotPreview.Review(ClinicDate, candidate.Chair, candidate.Minute, Patients, Appointments) != JdcV16SlotReview.NoVisibleConflict)
+        {
+            ClearReview();
+            return;
+        }
+        chair = candidate.Chair;
+        minute = candidate.Minute;
+        ClearReview();
+        focusReview = true;
+    }
+
+    private static string CandidateLabel(JdcV16SlotCandidate candidate) =>
+        $"Chair {candidate.Chair}, {TimeLabel(candidate.Minute)} - {TimeLabel(candidate.Minute + JdcV16SlotPreview.SlotMinutes)}";
+
+    private static string TimeLabel(int minute) =>
+        TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(minute)).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    private void Review()
+    {
+        if (linkedPatientId is Guid id && EligibleFocusedPatient?.PatientId != id)
+        {
+            ClearPatientLink();
+            return;
+        }
+        review = JdcV16SlotPreview.Review(ClinicDate, chair, minute, Patients, Appointments);
+    }
+
+    private static string ReviewMessage(JdcV16SlotReview outcome) => outcome switch
+    {
+        JdcV16SlotReview.ActivePatientRequired => "One active synthetic patient is required. No draft reviewed.",
+        JdcV16SlotReview.VisibleConflict => "A chair-blocking appointment overlaps this chair and time in the loaded snapshot. Nothing was booked.",
+        JdcV16SlotReview.NoVisibleConflict => "No overlap in the loaded snapshot. Availability is not confirmed; nothing was booked.",
+        _ => "Invalid demo slot. Nothing was booked."
+    };
+}

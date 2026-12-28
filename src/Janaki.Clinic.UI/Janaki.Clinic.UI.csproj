@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
+    <ProjectReference Include="..\Janaki.Contracts\Janaki.Contracts.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,215 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+@{ var eligible = Eligible; }
+
+<section class="reschedule-preview" aria-labelledby="v17-reschedule-heading">
+    <h2 id="v17-reschedule-heading">Review a reschedule draft</h2>
+    <p>Review a fictional 30-minute scheduled appointment for the retrieved active patient on this date. Nothing is changed, reserved or confirmed.</p>
+    @if (eligible.Length == 0)
+    {
+        <p class="reschedule-empty">No eligible scheduled 30-minute appointment for the retrieved active patient on the selected date.</p>
+    }
+    else
+    {
+        <div class="reschedule-controls">
+            <label for="v17-original-slot">Original appointment</label>
+            <select id="v17-original-slot" @bind="selectedIndex" @bind:after="ClearReview" disabled="@LinkedSelectionActive">
+                <option value="-1">Select appointment</option>
+                @for (var index = 0; index < eligible.Length; index++)
+                {
+                    var row = eligible[index];
+                    <option value="@index">@JdcV14ClinicDay.DisplayTime(row.StartUtc, ClinicDate) - @JdcV14ClinicDay.DisplayTime(row.EndUtc, ClinicDate), Chair @row.ChairNumber</option>
+                }
+            </select>
+            <label for="v17-reschedule-chair">Proposed demo chair</label>
+            <select id="v17-reschedule-chair" @bind="chair" @bind:after="ClearReview">
+                @for (var index = 1; index <= 3; index++)
+                {
+                    <option value="@index">Chair @index</option>
+                }
+            </select>
+            <label for="v17-reschedule-time">Proposed start (Kathmandu)</label>
+            <select id="v17-reschedule-time" @bind="minute" @bind:after="ClearReview">
+                @for (var index = 540; index <= 960; index += 30)
+                {
+                    <option value="@index">@TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(index)).ToString("HH:mm", CultureInfo.InvariantCulture)</option>
+                }
+            </select>
+            <button type="button" id="v17-reschedule-review" @ref="reviewButton" @onclick="Review" disabled="@(selectedIndex < 0)">Review proposed change</button>
+        </div>
+        @if (LinkedSelectionActive)
+        {
+            <p class="appointment-linked-help">Clear linked selection in the appointment list to select a different slot.</p>
+        }
+        @if (review is not null)
+        {
+            <p class="reschedule-result" role="status">@ReviewMessage(review.Value)</p>
+            @if (ReviewedOriginal is { } original)
+            {
+                <section id="jdc-v21-reschedule-comparison" class="reschedule-comparison" aria-labelledby="jdc-v21-comparison-heading">
+                    <h3 id="jdc-v21-comparison-heading">Original and proposed appointment (Kathmandu)</h3>
+                    <dl>
+                        <div>
+                            <dt>Original appointment</dt>
+                            <dd id="jdc-v21-original-slot">@OriginalSlot(original)</dd>
+                        </div>
+                        <div>
+                            <dt>Proposed review slot</dt>
+                            <dd id="jdc-v21-proposed-slot">@ProposedSlot</dd>
+                        </div>
+                    </dl>
+                    <p id="jdc-v21-slot-change">@ChangeSummary(original)</p>
+                </section>
+            }
+        }
+        @if (SelectedOriginal is not null)
+        {
+            <div class="reschedule-alternatives">
+                <button id="jdc-r01-reschedule-alternatives" type="button" aria-expanded="@(alternatives is not null ? "true" : "false")"
+                        aria-controls="jdc-r01-reschedule-alternatives-region" @onclick="ToggleAlternatives">
+                    @(alternatives is null ? "Show nearby reschedule alternatives" : "Hide nearby reschedule alternatives")
+                </button>
+                <div id="jdc-r01-reschedule-alternatives-region" hidden="@(alternatives is null)">
+                    @if (alternatives is { } candidates)
+                    {
+                        <p>Chair overlap only, excluding the original appointment. Availability is not confirmed.</p>
+                        <p role="status">@candidates.Length candidate(s) shown. Select one to fill the proposal, then review it separately.</p>
+                        @if (candidates.Length == 0)
+                        {
+                            <p>No nearby change without visible chair overlap was found within the fictional slot range.</p>
+                        }
+                        else
+                        {
+                            <ul role="list" aria-label="Nearby fictional reschedule alternatives">
+                                @foreach (var candidate in candidates)
+                                {
+                                    <li @key="candidate">
+                                        <button type="button" class="reschedule-alternative-choice" @onclick="() => SelectAlternative(candidate)">
+                                            @SlotLabel(candidate.Chair, candidate.Minute)
+                                        </button>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    }
+                </div>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = [];
+    [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
+    [Parameter] public DateOnly ClinicDate { get; set; }
+    [Parameter] public Guid? ReviewAppointmentId { get; set; }
+    private Guid? previousReviewAppointmentId;
+    private int selectedIndex = -1;
+    private int chair = 1;
+    private int minute = 600;
+    private JdcV17RescheduleOutcome? review;
+    private JdcV16SlotCandidate[]? alternatives;
+    private ElementReference reviewButton;
+    private bool focusReview;
+    private readonly JdcV19ReviewSnapshot reviewSnapshot = new();
+    private AppointmentDto[] Eligible => JdcV17ReschedulePreview.Eligible(ClinicDate, Patients, Appointments);
+    private AppointmentDto? SelectedOriginal => Eligible.ElementAtOrDefault(selectedIndex);
+
+    private bool LinkedSelectionActive => ReviewAppointmentId is Guid id &&
+        Eligible.ElementAtOrDefault(selectedIndex)?.AppointmentId == id;
+
+    protected override void OnParametersSet()
+    {
+        var reset = reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments);
+        var handoffChanged = previousReviewAppointmentId != ReviewAppointmentId;
+        previousReviewAppointmentId = ReviewAppointmentId;
+        if (!reset && !handoffChanged) return;
+        selectedIndex = handoffChanged && ReviewAppointmentId is Guid id
+            ? Array.FindIndex(Eligible, row => row.AppointmentId == id) : -1;
+        ClearReview();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusReview) return;
+        focusReview = false;
+        await reviewButton.FocusAsync();
+    }
+
+    private AppointmentDto? ReviewedOriginal => review is JdcV17RescheduleOutcome.VisibleConflict
+        or JdcV17RescheduleOutcome.NoVisibleConflict or JdcV17RescheduleOutcome.UnchangedSlot
+        ? Eligible.ElementAtOrDefault(selectedIndex) : null;
+
+    private string OriginalSlot(AppointmentDto row) =>
+        $"Chair {row.ChairNumber}, {JdcV14ClinicDay.DisplayTime(row.StartUtc, ClinicDate)} - {JdcV14ClinicDay.DisplayTime(row.EndUtc, ClinicDate)}";
+
+    private string ProposedSlot => SlotLabel(chair, minute);
+
+    private static string SlotLabel(int chair, int minute) =>
+        $"Chair {chair}, {DisplayMinute(minute)} - {DisplayMinute(minute + JdcV16SlotPreview.SlotMinutes)}";
+
+    private static string DisplayMinute(int value) =>
+        TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(value)).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    private string ChangeSummary(AppointmentDto row) => JdcV17ReschedulePreview.IsSameSlot(row, chair, minute)
+        ? "Proposed chair and time match the original."
+        : "Proposed chair or time differs from the original.";
+
+    private void ClearReview()
+    {
+        review = null;
+        alternatives = null;
+        focusReview = false;
+    }
+
+    private AppointmentDto? CurrentAlternativeOriginal()
+    {
+        if (!reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments) && previousReviewAppointmentId == ReviewAppointmentId)
+            return SelectedOriginal;
+        selectedIndex = -1;
+        previousReviewAppointmentId = ReviewAppointmentId;
+        ClearReview();
+        return null;
+    }
+
+    private void ToggleAlternatives()
+    {
+        var original = CurrentAlternativeOriginal();
+        if (original is null) return;
+        alternatives = alternatives is null
+            ? JdcV17ReschedulePreview.Alternatives(ClinicDate, chair, minute, original.AppointmentId, Patients, Appointments)
+            : null;
+    }
+
+    private void SelectAlternative(JdcV16SlotCandidate candidate)
+    {
+        var original = CurrentAlternativeOriginal();
+        if (original is null || alternatives?.Contains(candidate) != true ||
+            JdcV17ReschedulePreview.Review(ClinicDate, candidate.Chair, candidate.Minute, original.AppointmentId, Patients, Appointments) != JdcV17RescheduleOutcome.NoVisibleConflict)
+        {
+            ClearReview();
+            return;
+        }
+        chair = candidate.Chair;
+        minute = candidate.Minute;
+        ClearReview();
+        focusReview = true;
+    }
+
+    private void Review()
+    {
+        var row = Eligible.ElementAtOrDefault(selectedIndex);
+        review = row is null ? JdcV17RescheduleOutcome.IneligibleAppointment :
+            JdcV17ReschedulePreview.Review(ClinicDate, chair, minute, row.AppointmentId, Patients, Appointments);
+    }
+
+    private static string ReviewMessage(JdcV17RescheduleOutcome outcome) => outcome switch
+    {
+        JdcV17RescheduleOutcome.VisibleConflict => "A different chair-blocking appointment overlaps the proposed slot. No change was made.",
+        JdcV17RescheduleOutcome.NoVisibleConflict => "No other overlap in the loaded snapshot. Availability is not confirmed; no change was made.",
+        JdcV17RescheduleOutcome.UnchangedSlot => "The proposed slot matches the original appointment. No change was made.",
+        JdcV17RescheduleOutcome.IneligibleAppointment => "The selected appointment is not eligible. No change was made.",
+        _ => "Invalid demo slot. No change was made."
+    };
+}

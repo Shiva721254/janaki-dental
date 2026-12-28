@@ -1,0 +1,21 @@
+.reschedule-preview { padding: 1rem; border: 1px solid #cedbd3; border-radius: 0.75rem; background: #fff; min-width: 0; overflow-wrap: anywhere; }
+.reschedule-preview h2 { margin: 0; }
+.reschedule-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 0.5rem; }
+.reschedule-controls select, .reschedule-controls button { min-height: 44px; font: inherit; max-width: 100%; padding: 0.5rem; color: #15362f; border: 1px solid #536c64; border-radius: 0.375rem; background: #fff; }
+.reschedule-controls button { grid-column: 1 / -1; color: white; background: #15574e; font-weight: 600; }
+.reschedule-controls button:disabled { background: #d7e3dd; color: #45554e; }
+.reschedule-controls select:focus-visible, .reschedule-controls button:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
+.reschedule-result { padding: 0.75rem; color: #15362f; background: #e3eee8; border-radius: 0.5rem; }
+.reschedule-empty { color: #45554e; }
+.reschedule-comparison { padding: 0.75rem; border: 1px solid #cedbd3; border-radius: 0.5rem; }
+.reschedule-comparison h3 { margin: 0; font-size: 1rem; }
+.reschedule-comparison dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 0.75rem 0; }
+.reschedule-comparison dt { color: #45554e; }
+.reschedule-comparison dd { margin: 0.25rem 0 0; font-weight: 600; }
+.reschedule-comparison p { margin: 0; }
+.reschedule-alternatives { display: grid; gap: 0.5rem; margin-top: 0.75rem; min-width: 0; }
+.reschedule-alternatives button { min-height: 44px; font: inherit; max-width: 100%; padding: 0.5rem; color: #15362f; border: 1px solid #536c64; border-radius: 0.375rem; background: #fff; }
+.reschedule-alternatives button:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
+.reschedule-alternatives ul { display: grid; gap: 0.5rem; list-style: none; padding: 0; }
+.reschedule-alternatives li button { width: 100%; }
+@media (max-width: 480px) { .reschedule-controls, .reschedule-comparison dl { grid-template-columns: minmax(0, 1fr); } }
