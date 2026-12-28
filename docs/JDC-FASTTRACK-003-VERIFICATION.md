@@ -1,0 +1,15 @@
+# JDC-FASTTRACK-003 independent verification
+
+28 December 2026. Exact isolated candidate `767e99d7fec5a3ebb72941904debd8df80c58a28` on `feature/jdc-fasttrack-003-20261228`, one commit from R02 `e9d949ee96865f609726a745032391f5f3bfe016`. Scope and restrictions: [JDC-FASTTRACK-003-SNAPSHOT-CONSISTENCY.md](JDC-FASTTRACK-003-SNAPSHOT-CONSISTENCY.md).
+
+## Evidence
+
+- Local Release integration build: zero errors/warnings; 336/336 targeted checks, zero failures/skips (323 prior plus 13 new local checks). Cached restore only; local WebAssembly package restoration unavailable, so actual WASM proof ran in hosted CI.
+- [CI Quality Gates run 52393353948](https://github.com/Shiva721254/janaki-dental/actions/runs/52393353948): all four jobs passed (build-test-and-gates, isolated root fixtures, secrets scan, isolated rollback fixtures). Full suite 768/768: 14 architecture, 30 analyzer, 154 unit, 570 integration; zero failures/skips. Fourteen added .NET cases including one PostgreSQL-backed accepted HTTP DTO-to-component render case. Formatting, full Release build, coverage gates, dependency audit, immutable Docker verification builds, container smoke and PG18 provisioning/role isolation passed. No develop release artifact upload.
+- Business/application line coverage: Access 96.32%, Patients 95.33%, Catalogue 88.61%, Appointments 97.54%, PublicRequestService 100%; all thresholds met. These are measured components, not whole-project completion percentages.
+- [Actual WASM/browser run 52393354050](https://github.com/Shiva721254/janaki-dental/actions/runs/52393354050): passed; five fixture tests and 194 Chromium browser checks (191 inherited and three new pending-search assertions). Tested 390px/320px layouts, no overflow, 44px active targets, keyboard handoffs. Release and combined synthetic mode rejection verified. Exactly 16 permitted fixture GETs/responses, no external/unrelated/write requests, fixture credentials, local/session storage, script-visible cookies or service-worker activation. No live clinic access.
+- Independent parallel source reviews cross-checked clinic, appointment and mobile changes. Test scoping defect (fixed past date and unsupported direct workspace rendering) corrected before the candidate; no remaining material issue identified. Delayed changing criteria regression is deterministic helper-level proof; full interactive browser proof uses synthetic fixture, not a real clinic. Actual API-to-component verification uses synthetic PG18/TestServer and static component rendering, not live workspace connection.
+
+## Formal gate status
+
+Accepted develop remains `e9f6483fefd9e0b4e95b987b4e522005c0352e54`; formal P03 remains 5/8. All outstanding gates in the scope record remain open, including E06 specialist/recovery authority, WP06-08 acceptance and actual field evidence, P04/P05 specialist decisions and separate implementation authorizations, P06/P07, manual and release evidence. No live integrations, real patient data, merges, deployment or held functionality activation. This evidence branch is documentation only, not phase acceptance.
