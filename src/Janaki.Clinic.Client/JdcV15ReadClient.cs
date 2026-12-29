@@ -29,6 +29,9 @@ public sealed record JdcV15ReadSnapshot(JdcV15ReadRequest Request, IReadOnlyList
 
 public sealed class JdcV15ReadClient(HttpClient http) : IJdcV15ReadClient
 {
+    private static readonly TimeSpan KathmanduOffset = TimeSpan.FromMinutes(345);
+    private static readonly DateTimeOffset LatestKathmanduInstant = DateTimeOffset.MaxValue.Subtract(KathmanduOffset);
+
     public Task<IReadOnlyList<PatientDetailsDto>> SearchPatientsAsync(string search, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(search);
@@ -44,8 +47,14 @@ public sealed class JdcV15ReadClient(HttpClient http) : IJdcV15ReadClient
         return patients;
     }
 
-    public Task<IReadOnlyList<AppointmentDto>> ListAppointmentsAsync(DateOnly clinicDate, CancellationToken ct) =>
-        GetListAsync<AppointmentDto>($"api/v1/appointments?clinicDate={clinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}", row => row.AppointmentId, ct);
+    public async Task<IReadOnlyList<AppointmentDto>> ListAppointmentsAsync(DateOnly clinicDate, CancellationToken ct)
+    {
+        var date = clinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var appointments = await GetListAsync<AppointmentDto>($"api/v1/appointments?clinicDate={date}", row => row.AppointmentId, ct);
+        if (appointments.Any(row => row.EndUtc <= row.StartUtc || row.EndUtc > LatestKathmanduInstant))
+            throw new InvalidDataException("Invalid appointment interval.");
+        return appointments;
+    }
 
     private async Task<IReadOnlyList<T>> GetListAsync<T>(string relativeUri, Func<T, Guid> identity, CancellationToken ct) where T : class
     {

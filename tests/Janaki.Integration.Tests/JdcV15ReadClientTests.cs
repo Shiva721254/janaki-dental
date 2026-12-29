@@ -126,6 +126,37 @@ public sealed class JdcV15ReadClientTests
             new JdcV15ReadClient(http).ListAppointmentsAsync(ClinicDate, CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-30)]
+    public async Task AppointmentListRejectsNonpositiveInterval(int duration)
+    {
+        var row = new AppointmentDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, 2, Start, Start.AddMinutes(30), AppointmentStatus.Scheduled, 4);
+        var invalid = row with { AppointmentId = Guid.NewGuid(), EndUtc = Start.AddMinutes(duration) };
+        using var http = CreateHttp("/api/v1/appointments?clinicDate=2026-12-27", () => JsonResponse(new[] { row, invalid }));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new JdcV15ReadClient(http).ListAppointmentsAsync(ClinicDate, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AppointmentListRejectsUnrepresentableKathmanduEnd()
+    {
+        var row = new AppointmentDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, 2, Start, DateTimeOffset.MaxValue, AppointmentStatus.Scheduled, 4);
+        using var http = CreateHttp("/api/v1/appointments?clinicDate=2026-12-27", () => JsonResponse(new[] { row }));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new JdcV15ReadClient(http).ListAppointmentsAsync(ClinicDate, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AppointmentListPreservesValidCrossMidnightInterval()
+    {
+        var start = new DateTimeOffset(2026, 12, 27, 18, 0, 0, TimeSpan.Zero);
+        var row = new AppointmentDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, 2, start, start.AddMinutes(30), AppointmentStatus.Scheduled, 4);
+        using var http = CreateHttp("/api/v1/appointments?clinicDate=2026-12-27", () => JsonResponse(new[] { row }));
+        var result = await new JdcV15ReadClient(http).ListAppointmentsAsync(ClinicDate, CancellationToken.None);
+        Assert.Equal(row, Assert.Single(result));
+    }
+
     [Fact]
     public async Task DistinctPatientIdentitiesRemainValid()
     {
