@@ -104,6 +104,20 @@ public sealed class JdcV15ReadClientTests
             new JdcV15ReadClient(http).SearchPatientsAsync("Synthetic", CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData("SYN-001")]
+    [InlineData("syn-001")]
+    [InlineData(" SYN-001 ")]
+    [InlineData(" syn-001 ")]
+    public async Task PatientListRejectsDistinctIdsWithDuplicateNormalizedClinicNumber(string clinicNumber)
+    {
+        var patient = new PatientDetailsDto(Guid.NewGuid(), "SYN-001", "Synthetic patient", null, null, string.Empty, true, 1, Start, Start);
+        var duplicate = patient with { PatientId = Guid.NewGuid(), ClinicNumber = clinicNumber, FullName = "Synthetic second patient" };
+        using var http = CreateHttp("/api/v1/patients?search=Synthetic", () => JsonResponse(new[] { patient, duplicate }));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new JdcV15ReadClient(http).SearchPatientsAsync("Synthetic", CancellationToken.None));
+    }
+
     [Fact]
     public async Task BlankSnapshotQueryStartsNoReads()
     {
@@ -125,6 +139,60 @@ public sealed class JdcV15ReadClientTests
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             new JdcV15ReadClient(http).ListAppointmentsAsync(ClinicDate, CancellationToken.None));
     }
+
+    [Theory]
+    [InlineData("patient")]
+    [InlineData("zero-chair")]
+    [InlineData("negative-chair")]
+    [InlineData("zero-duration")]
+    [InlineData("reverse-duration")]
+    [InlineData("null-status")]
+    [InlineData("blank-status")]
+    [InlineData("space-status")]
+    public async Task AppointmentListRejectsInvalidDisplayFields(string invalidField)
+    {
+        var row = new AppointmentDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, 2, Start, Start.AddMinutes(30), AppointmentStatus.Scheduled, 4);
+        var invalid = InvalidAppointment(row with { AppointmentId = Guid.NewGuid() }, invalidField);
+        using var http = CreateHttp("/api/v1/appointments?clinicDate=2026-12-27", () => JsonResponse(new[] { row, invalid }));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new JdcV15ReadClient(http).ListAppointmentsAsync(ClinicDate, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AppointmentListRejectsIdentityOnlyJsonObject()
+    {
+        var incomplete = new Dictionary<string, object> { ["appointmentId"] = Guid.NewGuid() };
+        using var http = CreateHttp("/api/v1/appointments?clinicDate=2026-12-27", () => JsonResponse(new[] { incomplete }));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new JdcV15ReadClient(http).ListAppointmentsAsync(ClinicDate, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(AppointmentStatus.Scheduled)]
+    [InlineData(AppointmentStatus.Completed)]
+    [InlineData(AppointmentStatus.Cancelled)]
+    [InlineData(AppointmentStatus.NoShow)]
+    [InlineData("Synthetic unknown status")]
+    public async Task AppointmentListPreservesKnownAndUnknownNonblankStatus(string status)
+    {
+        var row = new AppointmentDto(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, null, 2, Start, Start.AddMinutes(30), status, 4);
+        using var http = CreateHttp("/api/v1/appointments?clinicDate=2026-12-27", () => JsonResponse(new[] { row }));
+        var result = await new JdcV15ReadClient(http).ListAppointmentsAsync(ClinicDate, CancellationToken.None);
+        Assert.Equal(row, Assert.Single(result));
+    }
+
+    private static AppointmentDto InvalidAppointment(AppointmentDto row, string field) => field switch
+    {
+        "patient" => row with { PatientId = Guid.Empty },
+        "zero-chair" => row with { ChairNumber = 0 },
+        "negative-chair" => row with { ChairNumber = -1 },
+        "zero-duration" => row with { EndUtc = row.StartUtc },
+        "reverse-duration" => row with { EndUtc = row.StartUtc.AddMinutes(-1) },
+        "null-status" => row with { Status = null! },
+        "blank-status" => row with { Status = string.Empty },
+        "space-status" => row with { Status = "  " },
+        _ => throw new ArgumentOutOfRangeException(nameof(field))
+    };
 
     [Fact]
     public async Task DistinctPatientIdentitiesRemainValid()

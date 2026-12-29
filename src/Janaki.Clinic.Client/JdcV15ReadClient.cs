@@ -41,11 +41,20 @@ public sealed class JdcV15ReadClient(HttpClient http) : IJdcV15ReadClient
         var patients = await GetListAsync<PatientDetailsDto>($"api/v1/patients?search={query}", patient => patient.PatientId, ct);
         if (patients.Any(patient => string.IsNullOrWhiteSpace(patient.ClinicNumber) || string.IsNullOrWhiteSpace(patient.FullName)))
             throw new InvalidDataException("Invalid patient identity labels.");
+        if (patients.Select(patient => patient.ClinicNumber.Trim().ToUpperInvariant()).Distinct(StringComparer.Ordinal).Count() != patients.Count)
+            throw new InvalidDataException("Duplicate patient clinic numbers.");
         return patients;
     }
 
-    public Task<IReadOnlyList<AppointmentDto>> ListAppointmentsAsync(DateOnly clinicDate, CancellationToken ct) =>
-        GetListAsync<AppointmentDto>($"api/v1/appointments?clinicDate={clinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}", row => row.AppointmentId, ct);
+    public async Task<IReadOnlyList<AppointmentDto>> ListAppointmentsAsync(DateOnly clinicDate, CancellationToken ct)
+    {
+        var date = clinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var appointments = await GetListAsync<AppointmentDto>($"api/v1/appointments?clinicDate={date}", row => row.AppointmentId, ct);
+        if (appointments.Any(row => row.PatientId == Guid.Empty || row.ChairNumber <= 0 || row.EndUtc <= row.StartUtc
+            || string.IsNullOrWhiteSpace(row.Status)))
+            throw new InvalidDataException("Invalid appointment display fields.");
+        return appointments;
+    }
 
     private async Task<IReadOnlyList<T>> GetListAsync<T>(string relativeUri, Func<T, Guid> identity, CancellationToken ct) where T : class
     {

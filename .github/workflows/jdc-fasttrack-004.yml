@@ -2,7 +2,7 @@ name: JDC-FASTTRACK-004 isolated synthetic required-query verification
 
 on:
   push:
-    branches: [feature/jdc-fasttrack-004-20261228, feature/jdc-fasttrack-005-20261229]
+    branches: [feature/jdc-fasttrack-004-20261228, feature/jdc-fasttrack-005-20261229, feature/jdc-nepal-mvp-001-20261229]
 
 permissions:
   contents: read
