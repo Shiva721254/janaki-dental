@@ -33,7 +33,15 @@ public sealed class JdcV15ReadClient(HttpClient http) : IJdcV15ReadClient
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(search);
         var query = Uri.EscapeDataString(search.Trim());
-        return GetListAsync<PatientDetailsDto>($"api/v1/patients?search={query}", patient => patient.PatientId, ct);
+        return ReadPatientsAsync(query, ct);
+    }
+
+    private async Task<IReadOnlyList<PatientDetailsDto>> ReadPatientsAsync(string query, CancellationToken ct)
+    {
+        var patients = await GetListAsync<PatientDetailsDto>($"api/v1/patients?search={query}", patient => patient.PatientId, ct);
+        if (patients.Any(patient => string.IsNullOrWhiteSpace(patient.ClinicNumber) || string.IsNullOrWhiteSpace(patient.FullName)))
+            throw new InvalidDataException("Invalid patient identity labels.");
+        return patients;
     }
 
     public Task<IReadOnlyList<AppointmentDto>> ListAppointmentsAsync(DateOnly clinicDate, CancellationToken ct) =>

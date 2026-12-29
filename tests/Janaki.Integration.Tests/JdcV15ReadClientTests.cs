@@ -78,6 +78,43 @@ public sealed class JdcV15ReadClientTests
     }
 
     [Theory]
+    [InlineData(null, "Synthetic patient")]
+    [InlineData("", "Synthetic patient")]
+    [InlineData("  ", "Synthetic patient")]
+    [InlineData("SYN-002", null)]
+    [InlineData("SYN-002", "")]
+    [InlineData("SYN-002", "  ")]
+    public async Task PatientListRejectsInvalidIdentityLabels(string? clinicNumber, string? fullName)
+    {
+        var patient = new PatientDetailsDto(Guid.NewGuid(), "SYN-001", "Synthetic patient", null, null, string.Empty, true, 1, Start, Start);
+        var invalid = patient with { PatientId = Guid.NewGuid(), ClinicNumber = clinicNumber!, FullName = fullName! };
+        using var http = CreateHttp("/api/v1/patients?search=Synthetic", () => JsonResponse(new[] { patient, invalid }));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new JdcV15ReadClient(http).SearchPatientsAsync("Synthetic", CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("clinicNumber", "SYN-001")]
+    [InlineData("fullName", "Synthetic patient")]
+    public async Task PatientListRejectsMissingIdentityLabel(string presentField, string value)
+    {
+        var row = new Dictionary<string, object> { ["patientId"] = Guid.NewGuid(), [presentField] = value };
+        using var http = CreateHttp("/api/v1/patients?search=Synthetic", () => JsonResponse(new[] { row }));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new JdcV15ReadClient(http).SearchPatientsAsync("Synthetic", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task BlankSnapshotQueryStartsNoReads()
+    {
+        using var http = new HttpClient(new FakeReadHandler((_, _) => throw new InvalidOperationException("Unexpected read.")));
+        http.BaseAddress = new Uri("https://synthetic.invalid/");
+        var request = new JdcV15ReadRequest("  ", ClinicDate);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            JdcV15ReadSnapshot.RetrieveAsync(new JdcV15ReadClient(http), request, CancellationToken.None));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AppointmentListRejectsEmptyOrDuplicateIdentity(bool duplicate)
