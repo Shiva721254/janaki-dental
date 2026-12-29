@@ -36,6 +36,20 @@ class PatientSearchTests(unittest.TestCase):
         self.assertEqual(503, status)
         self.assertEqual({"error": "Synthetic API data unavailable"}, payload)
 
+    def test_malformed_probe_returns_http_success_with_duplicate_clinic_number(self):
+        query = urlencode({"search": "Synthetic unavailable"})
+        status, patients = patient_result(query, malformed_patient=True)
+        self.assertEqual(200, status)
+        self.assertEqual([PATIENT_A, PATIENT_B], [row["patientId"] for row in patients])
+        self.assertEqual(["DEMO-001", " demo-001 "], [row["clinicNumber"] for row in patients])
+        self.assertEqual({"DEMO-001"}, {row["clinicNumber"].strip().upper() for row in patients})
+
+    def test_malformed_probe_mode_does_not_change_other_queries(self):
+        for search in ("Synthetic Patient A", "synthetic   patient b", "Patient A", "Synthetic Unknown"):
+            with self.subTest(search=search):
+                query = urlencode({"search": search})
+                self.assertEqual(patient_result(query), patient_result(query, malformed_patient=True))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -62,10 +62,18 @@ def query_value(query, expected):
     return pairs[0][1]
 
 
-def patient_result(query):
+def unavailable_patient_result(malformed_patient):
+    if not malformed_patient:
+        return 503, {"error": "Synthetic API data unavailable"}
+    first = patient(PATIENT_A, "DEMO-001", "Synthetic Patient A", True)
+    duplicate = patient(PATIENT_B, " demo-001 ", "Synthetic Patient B", False)
+    return 200, [first, duplicate]
+
+
+def patient_result(query, malformed_patient=False):
     search = query_value(query, "search")
     if search == "Synthetic unavailable":
-        return 503, {"error": "Synthetic API data unavailable"}
+        return unavailable_patient_result(malformed_patient)
     normalized = normalized_patient_name(search)
     match = next((record for name, record in PATIENTS.items() if name.lower() == normalized), None)
     return 200, [match] if match is not None else []
@@ -87,13 +95,14 @@ def appointment_result(query):
     return 200, APPOINTMENTS.get(day, [])
 
 
-ROUTES = {
-    "/api/v1/patients": patient_result,
-    "/api/v1/appointments": appointment_result,
-}
-
-
 class FixtureHandler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, malformed_patient=False, **kwargs):
+        self.routes = {
+            "/api/v1/patients": partial(patient_result, malformed_patient=malformed_patient),
+            "/api/v1/appointments": appointment_result,
+        }
+        super().__init__(*args, **kwargs)
+
     def do_GET(self):
         target = urlsplit(self.path)
         if is_api(target.path):
@@ -108,7 +117,7 @@ class FixtureHandler(SimpleHTTPRequestHandler):
     def read_api(self, target):
         if "Authorization" in self.headers or "Cookie" in self.headers:
             return self.send_json(400, {"error": "Fixture credentials not permitted"})
-        route = ROUTES.get(target.path)
+        route = self.routes.get(target.path)
         if route is None:
             return self.send_json(404, {"error": "Fixture route not found"})
         try:
@@ -148,10 +157,12 @@ class FixtureHandler(SimpleHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", required=True, type=Path)
-    webroot = parser.parse_args().directory.resolve(strict=True)
+    parser.add_argument("--malformed-patient", action="store_true")
+    options = parser.parse_args()
+    webroot = options.directory.resolve(strict=True)
     if not (webroot / "index.html").is_file():
         parser.error("Expected published fixture webroot with index.html")
-    handler = partial(FixtureHandler, directory=str(webroot))
+    handler = partial(FixtureHandler, directory=str(webroot), malformed_patient=options.malformed_patient)
     with ThreadingHTTPServer((HOST, PORT), handler) as server:
         server.serve_forever()
 

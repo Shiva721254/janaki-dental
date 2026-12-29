@@ -12,6 +12,9 @@ const blocked = [];
 const errors = [];
 const apiRequests = new Map();
 const apiResponses = new Map();
+const malformedPatient = process.argv[2] === '--malformed-patient';
+const failureStatus = malformedPatient ? 200 : 503;
+const failureLabel = malformedPatient ? 'Deliberate malformed patient HTTP 200 has expected two responses' : 'Deliberate fixture 503 has expected two responses';
 const allowedSearches = ['Synthetic Patient A', 'synthetic   patient b', 'Synthetic unavailable'];
 const allowedDates = ['2026-12-27', '2026-12-28'];
 const searchKey = value => `patients:${value}`;
@@ -161,7 +164,7 @@ function apiResponse(response) {
   if (target.origin !== origin || !isApi(target)) return;
   const key = apiKey(target);
   if (key === null) return;
-  const status = key === searchKey('Synthetic unavailable') ? 503 : 200;
+  const status = key === searchKey('Synthetic unavailable') ? failureStatus : 200;
   if (response.status !== status || !cachePolicy(response.headers)) errors.push(`Unexpected fixture API status or cache policy for ${key}`);
   apiResponses.set(key, (apiResponses.get(key) || 0) + 1);
 }
@@ -506,7 +509,7 @@ async function prepareFixtureFailure(client) {
 
 async function verifyFixtureFailureClears(client) {
   await submitSearch(client, failedSearch);
-  await requests(scopedCounts(5, 1, 1, 5, 2), 'Deliberate fixture 503 has expected two responses');
+  await requests(scopedCounts(5, 1, 1, 5, 2), failureLabel);
   await expect(client, 'API error is safe and explicit', has(selectors.apiError, 'Synthetic API data unavailable. Try again.'));
   await expect(client, 'API error clears all previous rows and totals', `${agendaCounts(0, 0)} && ${count(selectors.totals, 0)}`);
   await expect(client, 'Failure clears draft, chair totals and patient summary', `${count('.slot-preview', 0)} && ${count('.chair-summary-card', 0)} && ${count('.patient-summary', 0)}`);
