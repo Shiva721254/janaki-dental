@@ -14,7 +14,7 @@ Authority: [JDC-MVP-STRATEGY-001](JDC-MVP-STRATEGY-001.md), [FASTTRACK-004 hando
 
 | Gate | Required outcome before advancing | Disposition |
 |---|---|---|
-| E06 | Independent qualified human exact Rev3 `a31a20224db0229907d82c40a75679c5a16122d6` row-level PASS/HOLD, evidence/rationale, limitations, residual risks and required corrections at [intake @73640a0](https://github.com/Shiva721254/janaki-dental/blob/73640a0b515e0a25c68169393edbe81ac6231782/docs/P03-E06-SPECIALIST-REVIEW-INTAKE.md) | HOLD |
+| E06 | Distinct documentation-review and qualified specialist verdicts (same independent qualified human may cover both if both verdicts, competence and independence are recorded), exact Rev3 `a31a20224db0229907d82c40a75679c5a16122d6` row-level PASS/HOLD, evidence/rationale, limitations, residual risks and required corrections at [intake @73640a0](https://github.com/Shiva721254/janaki-dental/blob/73640a0b515e0a25c68169393edbe81ac6231782/docs/P03-E06-SPECIALIST-REVIEW-INTAKE.md) | HOLD |
 | P03 | Separate owner recovery authority after design disposition; actual WP06-AT-04/full AT-12; independent exact-candidate review; separate formal WP06–08 acceptance | 5/8; held |
 | D01 + V16 | Qualified dentist + clinic operations/owner exact record-level role and assignment scope, permitted/denied activities, minimum reception summary, coverage and assistant boundaries; two-source role evidence | Open |
 | D02 | Dentist-specific minimum history fields and state vocabulary, who can record/correct, required display | Open |
