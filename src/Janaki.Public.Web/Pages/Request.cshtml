@@ -3,6 +3,7 @@
 @using Janaki.Public.Web.Domain
 @{
     ViewData["Title"] = "Request a visit";
+    ViewData["Description"] = "Explore a fictional visit request for Janaki Dental Clinic; no real booking is created.";
     var invalid = Model.Outcome == RequestOutcome.Invalid;
     var treatmentInvalid = invalid && Model.Treatment is null;
     var dateInvalid = invalid && Model.PreferredDate is null;
