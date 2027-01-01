@@ -109,7 +109,8 @@
 
 .mvp-patient-select {
   min-height: 44px;
-  max-width: 15.5rem;
+  min-width: 13rem;
+  max-width: 16.5rem;
   padding: 0.35rem 0.65rem;
   border: 1px solid #dfe7e4;
   border-radius: 0.55rem;
@@ -118,6 +119,9 @@
   font: inherit;
   font-size: 0.85rem;
   font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mvp-session-pill {
