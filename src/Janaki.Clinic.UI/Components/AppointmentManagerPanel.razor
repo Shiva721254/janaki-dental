@@ -3,14 +3,60 @@
 
 @{
     var dayRows = DayAppointments();
+    var scheduledCount = dayRows.Count(a => a.Status == AppointmentStatus.Scheduled);
+    var completedCount = dayRows.Count(a => a.Status == AppointmentStatus.Completed);
     var bookingConflict = FindChairConflict(bookChair, bookDateString, bookStartTimeString, bookDurationMinutes, null);
+    var baseDate = BaseClinicDate ?? ClinicDate;
 }
 
 <section class="appt-manager" aria-labelledby="appt-manager-heading">
-    <header class="am-header">
-        <div>
-            <h2 id="appt-manager-heading">Appointment Booking &amp; Chair Lifecycle</h2>
-            <p class="am-subtitle">Schedule chair slots (Asia/Kathmandu, NPT), manage visit status, or review synthetic public requests.</p>
+    <div class="am-metrics" role="region" aria-label="Schedule metrics">
+        <article class="am-metric-card">
+            <span class="am-metric-label">Scheduled</span>
+            <strong class="am-metric-value is-teal">@scheduledCount</strong>
+        </article>
+        <article class="am-metric-card">
+            <span class="am-metric-label">Completed</span>
+            <strong class="am-metric-value">@completedCount</strong>
+        </article>
+        <article class="am-metric-card">
+            <span class="am-metric-label">Pending Requests</span>
+            <strong class="am-metric-value @(VisitRequests.Count > 0 ? "is-amber" : string.Empty)">@VisitRequests.Count</strong>
+        </article>
+    </div>
+
+    <header class="am-toolbar">
+        <div class="am-date-group">
+            <h2 id="appt-manager-heading">Day Schedule</h2>
+            @if (OnDayChanged.HasDelegate)
+            {
+                <label class="sr-only" for="mvp-clinic-date">Clinic Date (Kathmandu, NPT)</label>
+                <select id="mvp-clinic-date" class="am-date-select" @bind:get="SelectedDayKey" @bind:set="HandleDayChangedAsync">
+                    <option value="day1">@baseDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) · NPT</option>
+                    <option value="day2">@baseDate.AddDays(1).ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) · NPT</option>
+                </select>
+            }
+            else
+            {
+                <span class="am-date-chip">@ClinicDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) · NPT</span>
+            }
+        </div>
+
+        <div class="am-drawer-toggles">
+            <button
+                type="button"
+                class="am-btn @(activeDrawer == "book" ? "am-btn-secondary" : "am-btn-primary")"
+                aria-expanded="@(activeDrawer == "book")"
+                @onclick='() => ToggleDrawer("book")'>
+                @(activeDrawer == "book" ? "Close Booking" : "+ Book Appointment")
+            </button>
+            <button
+                type="button"
+                class="am-btn @(activeDrawer == "requests" ? "am-btn-primary" : "am-btn-secondary")"
+                aria-expanded="@(activeDrawer == "requests")"
+                @onclick='() => ToggleDrawer("requests")'>
+                Visit Requests (@VisitRequests.Count)
+            </button>
         </div>
     </header>
 
@@ -31,17 +77,21 @@
         <div class="am-feedback is-error" role="alert">@localError</div>
     }
 
-    <div class="am-grid">
-        <article class="am-card" aria-labelledby="am-book-title">
-            <h3 id="am-book-title">Book Appointment for Active Patient</h3>
+    @if (activeDrawer == "book")
+    {
+        <article class="am-card am-drawer-card" aria-labelledby="am-book-title">
+            <div class="am-card-head">
+                <h3 id="am-book-title">Book Appointment</h3>
+                <button type="button" class="am-close-btn" aria-label="Close booking form" @onclick="CloseDrawer">✕</button>
+            </div>
             @if (ActivePatient is null)
             {
-                <p class="am-empty">Select an active patient above before booking an appointment.</p>
+                <p class="am-empty">Select an active patient in the header before booking.</p>
             }
             else
             {
                 <p class="am-patient-banner">
-                    Active Patient: <strong>@ActivePatient.FullName</strong> (@ActivePatient.ClinicNumber)
+                    Patient: <strong>@ActivePatient.FullName</strong> (@ActivePatient.ClinicNumber)
                 </p>
 
                 <form class="am-form" @onsubmit="SubmitBookingAsync" @onsubmit:preventDefault>
@@ -58,15 +108,12 @@
                             <label for="am-book-date">Date (NPT)</label>
                             <input id="am-book-date" type="date" value="@bookDateString" @onchange="e => bookDateString = e.Value?.ToString() ?? string.Empty" required />
                         </div>
-                    </div>
-
-                    <div class="am-field-row">
                         <div class="am-field">
                             <label for="am-book-time">Start Time (NPT)</label>
                             <input id="am-book-time" type="time" value="@bookStartTimeString" @onchange="e => bookStartTimeString = e.Value?.ToString() ?? string.Empty" required />
                         </div>
                         <div class="am-field">
-                            <label for="am-book-duration">Duration (15–120 min)</label>
+                            <label for="am-book-duration">Duration (min)</label>
                             <input id="am-book-duration" type="number" min="15" max="120" step="5" @bind="bookDurationMinutes" required />
                         </div>
                     </div>
@@ -84,7 +131,7 @@
                     @if (bookingConflict is not null)
                     {
                         <div class="am-feedback is-warning" role="alert">
-                            <strong>Chair Overlap Conflict:</strong> Chair @bookingConflict.ChairNumber already has an active booking for
+                            <strong>Chair Overlap:</strong> Chair @bookingConflict.ChairNumber already has
                             <strong>@PatientName(bookingConflict.PatientId)</strong>
                             (@FormatTimeNpt(bookingConflict.StartUtc)–@FormatTimeNpt(bookingConflict.EndUtc) NPT).
                         </div>
@@ -98,15 +145,20 @@
                 </form>
             }
         </article>
-
-        <article class="am-card am-inbox-card" aria-labelledby="am-inbox-title">
-            <h3 id="am-inbox-title">Synthetic Public Visit Request Inbox</h3>
+    }
+    else if (activeDrawer == "requests")
+    {
+        <article class="am-card am-drawer-card" aria-labelledby="am-inbox-title">
+            <div class="am-card-head">
+                <h3 id="am-inbox-title">Public Visit Requests</h3>
+                <button type="button" class="am-close-btn" aria-label="Close visit requests" @onclick="CloseDrawer">✕</button>
+            </div>
             <p class="am-boundary-note">
-                <strong>ADR-04 Boundary:</strong> Read-only pulled synthetic website inquiries. Clicking <em>Review as Draft Slot</em> only pre-fills the booking form for staff review — it <strong>never</strong> auto-confirms an appointment.
+                Read-only website inquiries (ADR-04). Reviewing a request only pre-fills the booking draft for staff confirmation.
             </p>
             @if (VisitRequests.Count == 0)
             {
-                <p class="am-empty">No synthetic public visit requests in the inbox.</p>
+                <p class="am-empty">No pending visit requests.</p>
             }
             else
             {
@@ -114,34 +166,35 @@
                     @foreach (var req in VisitRequests)
                     {
                         <li class="am-inbox-item" @key="req.RequestId">
-                            <div class="am-inbox-meta">
-                                <strong>@req.RequesterName</strong>
-                                <span>@req.Phone</span>
+                            <div class="am-inbox-main">
+                                <div class="am-inbox-meta">
+                                    <strong>@req.RequesterName</strong>
+                                    <span class="am-muted">@req.Phone</span>
+                                </div>
+                                <p class="am-inbox-detail">
+                                    @req.RequestedService · @req.SuggestedDate.ToString("ddd, dd MMM", CultureInfo.InvariantCulture) @req.SuggestedStartNpt.ToString("HH:mm", CultureInfo.InvariantCulture) NPT (@req.SuggestedDurationMinutes min)
+                                </p>
+                                <p class="am-inbox-note">@req.Note</p>
                             </div>
-                            <p class="am-inbox-detail">
-                                <span>@req.RequestedService</span> ·
-                                <span>@req.SuggestedDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) @req.SuggestedStartNpt.ToString("HH:mm", CultureInfo.InvariantCulture) NPT (@req.SuggestedDurationMinutes min)</span>
-                            </p>
-                            <p class="am-inbox-note">@req.Note</p>
                             <button type="button" class="am-btn am-btn-secondary" @onclick="() => LoadDraftFromRequest(req)" disabled="@IsBusy">
-                                Review as Draft Slot
+                                Review as Draft
                             </button>
                         </li>
                     }
                 </ul>
             }
         </article>
-    </div>
+    }
 
     <article class="am-card" aria-labelledby="am-list-title">
         <div class="am-list-header">
-            <h3 id="am-list-title">Scheduled &amp; Day Lifecycle (@ClinicDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) · NPT)</h3>
+            <h3 id="am-list-title">Chair Timeline (@ClinicDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) · NPT)</h3>
             <span class="am-count" role="status">@dayRows.Length appointment(s)</span>
         </div>
 
         @if (dayRows.Length == 0)
         {
-            <p class="am-empty">No appointments recorded for @ClinicDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture).</p>
+            <p class="am-empty">No appointments scheduled for @ClinicDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture).</p>
         }
         else
         {
@@ -151,7 +204,7 @@
                     <li class="am-appt-item" @key="appt.AppointmentId">
                         <div class="am-appt-row">
                             <div class="am-appt-info">
-                                <span class="am-time">@FormatTimeNpt(appt.StartUtc)–@FormatTimeNpt(appt.EndUtc) NPT</span>
+                                <span class="am-time">@FormatTimeNpt(appt.StartUtc)–@FormatTimeNpt(appt.EndUtc)</span>
                                 <strong>@PatientName(appt.PatientId)</strong>
                                 <span class="am-chair">Chair @appt.ChairNumber</span>
                                 <span class="am-status status-@appt.Status">@JdcV14ClinicDay.StatusLabel(appt.Status)</span>
@@ -161,11 +214,11 @@
                             {
                                 <div class="am-row-actions">
                                     <button type="button" class="am-btn am-btn-primary" @onclick="() => ChangeStatusAsync(appt, AppointmentStatus.Completed)" disabled="@IsBusy">Complete</button>
-                                    <button type="button" class="am-btn am-btn-secondary" @onclick="() => ChangeStatusAsync(appt, AppointmentStatus.Cancelled)" disabled="@IsBusy">Cancel</button>
-                                    <button type="button" class="am-btn am-btn-secondary" @onclick="() => ChangeStatusAsync(appt, AppointmentStatus.NoShow)" disabled="@IsBusy">No-Show</button>
                                     <button type="button" class="am-btn am-btn-secondary" @onclick="() => BeginReschedule(appt)" disabled="@IsBusy">
-                                        @(reschedulingId == appt.AppointmentId ? "Close Reschedule" : "Reschedule")
+                                        @(reschedulingId == appt.AppointmentId ? "Close" : "Reschedule")
                                     </button>
+                                    <button type="button" class="am-btn am-btn-subtle" @onclick="() => ChangeStatusAsync(appt, AppointmentStatus.Cancelled)" disabled="@IsBusy">Cancel</button>
+                                    <button type="button" class="am-btn am-btn-subtle" @onclick="() => ChangeStatusAsync(appt, AppointmentStatus.NoShow)" disabled="@IsBusy">No-Show</button>
                                 </div>
                             }
                         </div>
@@ -200,7 +253,7 @@
                                 @if (rescheduleConflict is not null)
                                 {
                                     <div class="am-feedback is-warning" role="alert">
-                                        <strong>Chair Overlap Conflict:</strong> Chair @rescheduleConflict.ChairNumber overlaps with
+                                        <strong>Chair Overlap:</strong> Chair @rescheduleConflict.ChairNumber overlaps with
                                         <strong>@PatientName(rescheduleConflict.PatientId)</strong>
                                         (@FormatTimeNpt(rescheduleConflict.StartUtc)–@FormatTimeNpt(rescheduleConflict.EndUtc) NPT).
                                     </div>
@@ -253,6 +306,9 @@
     [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
     [Parameter] public IReadOnlyList<PublicVisitRequestDraft> VisitRequests { get; set; } = [];
     [Parameter] public DateOnly ClinicDate { get; set; }
+    [Parameter] public DateOnly? BaseClinicDate { get; set; }
+    [Parameter] public string SelectedDayKey { get; set; } = "day1";
+    [Parameter] public EventCallback<string> OnDayChanged { get; set; }
     [Parameter] public Guid CurrentActorId { get; set; }
     [Parameter] public bool IsBusy { get; set; }
     [Parameter] public string? StatusMessage { get; set; }
@@ -261,6 +317,7 @@
     [Parameter] public EventCallback<(Guid AppointmentId, RescheduleAppointmentRequest Request)> OnRescheduleAppointment { get; set; }
     [Parameter] public EventCallback<(Guid AppointmentId, ChangeAppointmentStatusRequest Request)> OnChangeAppointmentStatus { get; set; }
 
+    private string? activeDrawer;
     private DateOnly syncedClinicDate;
     private int bookChair = 1;
     private string bookDateString = string.Empty;
@@ -283,6 +340,12 @@
         bookDateString = ClinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
+    private void ToggleDrawer(string drawer) => activeDrawer = activeDrawer == drawer ? null : drawer;
+
+    private void CloseDrawer() => activeDrawer = null;
+
+    private Task HandleDayChangedAsync(string dayKey) => OnDayChanged.InvokeAsync(dayKey);
+
     private AppointmentDto[] DayAppointments() => JdcV14ClinicDay.Rows(Appointments, ClinicDate);
 
     private string PatientName(Guid patientId) => JdcV14ClinicDay.PatientLabel(patientId, Patients);
@@ -302,7 +365,8 @@
         bookDurationMinutes = Math.Clamp(req.SuggestedDurationMinutes, 15, 120);
         selectedTreatmentCode = MatchTreatmentCode(req.RequestedService);
         localError = null;
-        draftNotice = $"Draft loaded from synthetic inquiry ({req.RequesterName} — {req.RequestedService}). Review chair availability and confirm manually; nothing has been booked yet.";
+        activeDrawer = "book";
+        draftNotice = $"Draft loaded from inquiry ({req.RequesterName} — {req.RequestedService}). Confirm chair availability before booking.";
     }
 
     private static string MatchTreatmentCode(string service)
@@ -319,6 +383,7 @@
         var slot = new AppointmentSlot(CurrentActorId, null, bookChair, startUtc, endUtc);
         await OnCreateAppointment.InvokeAsync(new CreateAppointmentRequest(Guid.NewGuid(), ActivePatient.PatientId, slot));
         draftNotice = null;
+        activeDrawer = null;
     }
 
     private string? ValidateBooking(out DateTimeOffset startUtc, out DateTimeOffset endUtc)

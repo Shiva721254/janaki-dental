@@ -29,7 +29,7 @@ public sealed class ClinicMvpApiClient(HttpClient http)
     {
         using var req = CreateRequest(HttpMethod.Get, "api/v1/auth/csrf");
         using var res = await http.SendAsync(req, ct);
-        if (!res.IsSuccessStatusCode) return null;
+        if (!IsJsonResponse(res)) return null;
         var payload = await res.Content.ReadFromJsonAsync<CsrfTokenPayload>(cancellationToken: ct);
         return string.IsNullOrWhiteSpace(payload?.Token) ? null : payload.Token;
     }
@@ -40,7 +40,7 @@ public sealed class ClinicMvpApiClient(HttpClient http)
         {
             using var req = CreateRequest(HttpMethod.Get, "api/v1/auth/me");
             using var res = await http.SendAsync(req, ct);
-            if (!res.IsSuccessStatusCode) return null;
+            if (!IsJsonResponse(res)) return null;
             return await res.Content.ReadFromJsonAsync<StaffSessionView>(cancellationToken: ct);
         }
         catch (HttpRequestException) { return null; }
@@ -214,9 +214,13 @@ public sealed class ClinicMvpApiClient(HttpClient http)
         return req;
     }
 
+    private static bool IsJsonResponse(HttpResponseMessage res) =>
+        res.IsSuccessStatusCode
+        && string.Equals(res.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase);
+
     private static async Task EnsureSuccessAsync(HttpResponseMessage res, CancellationToken ct)
     {
-        if (res.IsSuccessStatusCode) return;
+        if (IsJsonResponse(res)) return;
         throw new HttpRequestException(await ReadErrorMessageAsync(res, ct), null, res.StatusCode);
     }
 

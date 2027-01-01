@@ -1,24 +1,20 @@
 @using Janaki.Contracts
 
 <section class="clinical-workspace" aria-labelledby="clinical-workspace-heading">
-    <header class="clinical-header">
-        <div>
-            <h2 id="clinical-workspace-heading">Clinical &amp; FDI Odontogram</h2>
+    <header class="clinical-toolbar">
+        <div class="clinical-title-group">
+            <h2 id="clinical-workspace-heading">Clinical</h2>
             @if (Patient is not null)
             {
-                <p class="clinical-patient-meta">Active patient: <strong>@Patient.FullName</strong> (@Patient.ClinicNumber)</p>
-            }
-            else
-            {
-                <p class="clinical-patient-meta">Select a patient to view and record clinical data.</p>
+                <span class="clinical-patient-chip">@Patient.FullName · @Patient.ClinicNumber</span>
             }
         </div>
-        <div class="clinical-tabs" role="tablist" aria-label="Clinical record sections">
-            <button type="button" role="tab" aria-selected="@IsTab("history")" @onclick='() => activeTab = "history"'>Medical History</button>
-            <button type="button" role="tab" aria-selected="@IsTab("chart")" @onclick='() => activeTab = "chart"'>FDI Chart &amp; Ledger</button>
-            <button type="button" role="tab" aria-selected="@IsTab("visits")" @onclick='() => activeTab = "visits"'>Clinical Visits</button>
-            <button type="button" role="tab" aria-selected="@IsTab("plans")" @onclick='() => activeTab = "plans"'>Treatment Plans</button>
-            <button type="button" role="tab" aria-selected="@IsTab("images")" @onclick='() => activeTab = "images"'>Private Images</button>
+        <div class="clinical-pills" role="tablist" aria-label="Clinical record sections">
+            <button type="button" role="tab" aria-selected="@IsTab("chart")" @onclick='() => activeTab = "chart"'>FDI Chart</button>
+            <button type="button" role="tab" aria-selected="@IsTab("history")" @onclick='() => activeTab = "history"'>History</button>
+            <button type="button" role="tab" aria-selected="@IsTab("visits")" @onclick='() => activeTab = "visits"'>Visits</button>
+            <button type="button" role="tab" aria-selected="@IsTab("plans")" @onclick='() => activeTab = "plans"'>Plans</button>
+            <button type="button" role="tab" aria-selected="@IsTab("images")" @onclick='() => activeTab = "images"'>Images</button>
         </div>
     </header>
 
@@ -41,12 +37,48 @@
 
     @if (Patient is null)
     {
-        <p class="clinical-empty">No patient selected. Choose a synthetic patient above to begin.</p>
+        <p class="clinical-empty">Select a patient in the header to view and record clinical data.</p>
+    }
+    else if (activeTab == "chart")
+    {
+        <div class="clinical-panel" role="tabpanel" aria-label="FDI dental chart and ledger">
+            <FdiOdontogram PatientId="Patient.PatientId" Entries="DentalChart" OnRecordEntry="OnRecordDentalChartEntry" IsBusy="IsLoading" />
+            <section class="ledger-section" aria-labelledby="chart-ledger-heading">
+                <div class="card-top">
+                    <h3 id="chart-ledger-heading">Tooth Finding &amp; Correction Ledger</h3>
+                    <span class="muted">@DentalChart.Count entry(s)</span>
+                </div>
+                @if (DentalChart.Count == 0)
+                {
+                    <p class="clinical-empty-inline">No dental chart findings recorded yet.</p>
+                }
+                else
+                {
+                    <ul class="record-list">
+                        @foreach (var item in DentalChart.OrderByDescending(e => e.RecordedUtc))
+                        {
+                            <li @key="item.EntryId">
+                                <div class="row-top">
+                                    <strong>Tooth @item.FdiToothNumber (@(item.IsPrimaryTooth ? "Primary" : "Adult")) · Surface @item.Surface</strong>
+                                    <span class="badge @FdiToothCatalog.FindingCssClass(item.FindingKind)">@FdiToothCatalog.FindingLabel(item.FindingKind)</span>
+                                </div>
+                                <p class="item-body">@item.FindingLabel @(string.IsNullOrWhiteSpace(item.Notes) ? string.Empty : $"— {item.Notes}")</p>
+                                @if (item.CorrectsEntryId.HasValue)
+                                {
+                                    <p class="amend-note">Append-only correction of @item.CorrectsEntryId.Value.ToString("N")[..8]: @item.CorrectionReason</p>
+                                }
+                                <p class="meta-line">@ClinicalDisplayHelper.FormatUtc(item.RecordedUtc)</p>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
     }
     else if (activeTab == "history")
     {
         <div class="clinical-panel" role="tabpanel" aria-label="Medical history">
-            <p class="safety-note">Safety rule: Empty categories are explicitly shown as <strong>Not Asked</strong> and are never conflated with <strong>None Reported</strong>.</p>
+            <p class="safety-note">Empty categories are explicitly shown as <strong>Not Asked</strong> and never conflated with <strong>None Reported</strong>.</p>
             <div class="history-cards">
                 @foreach (var cat in ClinicalDisplayHelper.HistoryCategories)
                 {
@@ -63,7 +95,7 @@
                         }
                         else
                         {
-                            <p>@latest.Summary</p>
+                            <p class="item-body">@latest.Summary</p>
                             @if (!string.IsNullOrWhiteSpace(latest.ReasonIfUnknown))
                             {
                                 <p class="muted">Reason unknown: @latest.ReasonIfUnknown</p>
@@ -106,46 +138,13 @@
                     @if (mhStatus == ClinicalHistoryStatus.Unknown)
                     {
                         <div class="field field-wide">
-                            <label for="mh-unknown-reason">Reason if Unknown (required for Unknown)</label>
+                            <label for="mh-unknown-reason">Reason if Unknown (required)</label>
                             <input id="mh-unknown-reason" type="text" maxlength="200" placeholder="e.g., Patient unsure of medication name" @bind="mhReasonIfUnknown" />
                         </div>
                     }
                 </div>
                 <button type="button" class="primary-btn" @onclick="SubmitMedicalHistoryAsync">Save Medical History Entry</button>
             </fieldset>
-        </div>
-    }
-    else if (activeTab == "chart")
-    {
-        <div class="clinical-panel" role="tabpanel" aria-label="FDI dental chart and ledger">
-            <FdiOdontogram PatientId="Patient.PatientId" Entries="DentalChart" OnRecordEntry="OnRecordDentalChartEntry" IsBusy="IsLoading" />
-            <section class="ledger-section" aria-labelledby="chart-ledger-heading">
-                <h3 id="chart-ledger-heading">Chronological Tooth Finding &amp; Correction Ledger</h3>
-                @if (DentalChart.Count == 0)
-                {
-                    <p class="clinical-empty">No dental chart findings recorded yet.</p>
-                }
-                else
-                {
-                    <ul class="record-list">
-                        @foreach (var item in DentalChart.OrderByDescending(e => e.RecordedUtc))
-                        {
-                            <li @key="item.EntryId">
-                                <div class="row-top">
-                                    <strong>Tooth @item.FdiToothNumber (@(item.IsPrimaryTooth ? "Primary" : "Adult")) · Surface @item.Surface</strong>
-                                    <span class="badge @FdiToothCatalog.FindingCssClass(item.FindingKind)">@FdiToothCatalog.FindingLabel(item.FindingKind)</span>
-                                </div>
-                                <p>@item.FindingLabel @(string.IsNullOrWhiteSpace(item.Notes) ? string.Empty : $"— {item.Notes}")</p>
-                                @if (item.CorrectsEntryId.HasValue)
-                                {
-                                    <p class="amend-note">Append-only correction of @item.CorrectsEntryId.Value.ToString("N")[..8]: @item.CorrectionReason</p>
-                                }
-                                <p class="meta-line">@ClinicalDisplayHelper.FormatUtc(item.RecordedUtc)</p>
-                            </li>
-                        }
-                    </ul>
-                }
-            </section>
         </div>
     }
     else if (activeTab == "visits")
@@ -190,8 +189,8 @@
                                     @(visit.Status == ClinicalVisitStatus.Finalized ? "Finalized" : "Draft") (v@(visit.RowVersion))
                                 </span>
                             </div>
-                            <p><strong>Treatment:</strong> @visit.TreatmentSummary</p>
-                            <p>@visit.ClinicalNotes</p>
+                            <p class="item-body"><strong>Treatment:</strong> @visit.TreatmentSummary</p>
+                            <p class="item-body">@visit.ClinicalNotes</p>
                             @if (!string.IsNullOrWhiteSpace(visit.PaperProvenance))
                             {
                                 <p class="meta-line">Paper provenance: @visit.PaperProvenance @(visit.PaperRecordedDate.HasValue ? $"({visit.PaperRecordedDate:yyyy-MM-dd})" : string.Empty)</p>
@@ -207,7 +206,7 @@
                                 }
                                 else
                                 {
-                                    <button type="button" class="secondary-btn" @onclick="() => BeginAmendment(visit)">Append Immutable Amendment</button>
+                                    <button type="button" class="secondary-btn" @onclick="() => BeginAmendment(visit)">Append Amendment</button>
                                 }
                             </div>
                             @if (amendingVisitId == visit.VisitId)
@@ -248,7 +247,7 @@
     {
         <div class="clinical-panel" role="tabpanel" aria-label="Multi-visit treatment plans">
             <fieldset class="clinical-form" disabled="@IsLoading">
-                <legend>Create Treatment Plan (Single or Multi-Visit)</legend>
+                <legend>Create Treatment Plan</legend>
                 <div class="form-grid">
                     <div class="field">
                         <label for="plan-title">Plan Title</label>
@@ -319,7 +318,7 @@
             <p class="safety-note">Private synthetic image metadata only (no public URLs, SHA-256 integrity tracked, audited visit link corrections).</p>
             @if (Images.Count == 0)
             {
-                <p class="clinical-empty">No synthetic private clinical images registered for this patient.</p>
+                <p class="clinical-empty">No private clinical images registered for this patient.</p>
             }
             else
             {
@@ -345,7 +344,9 @@
                                     <span> · Last correction: @img.LinkCorrectionReason</span>
                                 }
                             </p>
-                            <button type="button" class="secondary-btn" @onclick="() => BeginImageLinkCorrection(img)">Correct Visit Link</button>
+                            <div class="row-actions">
+                                <button type="button" class="secondary-btn" @onclick="() => BeginImageLinkCorrection(img)">Correct Visit Link</button>
+                            </div>
                             @if (correctingImageId == img.ImageId)
                             {
                                 <fieldset class="inline-form">
@@ -400,7 +401,7 @@
     [Parameter] public EventCallback<(Guid PlanId, Guid StepId, UpdateTreatmentPlanStepRequest Request)> OnUpdatePlanStep { get; set; }
     [Parameter] public EventCallback<(Guid ImageId, CorrectClinicalImageLinkRequest Request)> OnCorrectImageLink { get; set; }
 
-    private string activeTab = "history";
+    private string activeTab = "chart";
     private string? localValidation;
 
     private string mhCategory = ClinicalHistoryCategory.Allergies;

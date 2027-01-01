@@ -1,15 +1,32 @@
 @using Janaki.Contracts
 
 <section class="billing-workspace" aria-labelledby="billing-workspace-heading">
-    <header class="billing-header">
-        <h2 id="billing-workspace-heading">NPR Billing, Manual Reconciliation &amp; Maker-Checker</h2>
-        @if (Patient is not null)
+    <header class="billing-toolbar">
+        <div class="billing-title-group">
+            <h2 id="billing-workspace-heading">Billing (NPR)</h2>
+            @if (Patient is not null)
+            {
+                <span class="billing-patient-chip">@Patient.FullName · @Patient.ClinicNumber</span>
+            }
+        </div>
+
+        @if (Patient is not null && Invoices.Count > 0)
         {
-            <p class="billing-sub">Active patient: <strong>@Patient.FullName</strong> (@Patient.ClinicNumber) · Exact decimal NPR ledger</p>
-        }
-        else
-        {
-            <p class="billing-sub">Select a patient to compose invoices, record manual payments, and review receipts.</p>
+            <div class="billing-invoice-bar">
+                <label class="sr-only" for="billing-invoice-select">Active Invoice</label>
+                <select id="billing-invoice-select" class="billing-invoice-select" @bind:get="SelectedInvoiceIdString" @bind:set="OnInvoiceDropdownChangedAsync">
+                    @foreach (var inv in Invoices.OrderByDescending(i => i.CreatedUtc))
+                    {
+                        <option value="@inv.InvoiceId">@(inv.SerialNumber ?? "DRAFT") · @inv.Status.ToUpperInvariant() · @BillingDisplayHelper.FormatNpr(inv.NetTotalNpr)</option>
+                    }
+                </select>
+                @if (SelectedInvoice is { Status: InvoiceStatus.Draft } draftInv)
+                {
+                    <button type="button" class="primary-btn" @onclick="() => IssueInvoiceAsync(draftInv)" disabled="@IsLoading">
+                        Issue Invoice
+                    </button>
+                }
+            </div>
         }
     </header>
 
@@ -32,188 +49,259 @@
 
     @if (Patient is null)
     {
-        <p class="billing-notice">No patient selected.</p>
+        <p class="billing-notice">Select a patient in the header to manage NPR invoices and receipts.</p>
     }
     else
     {
-        <fieldset class="billing-card" disabled="@IsLoading">
-            <legend>Compose New NPR Draft Invoice</legend>
-            <div class="form-grid">
-                <div class="field">
-                    <label for="inv-line-desc">Treatment / Service Description</label>
-                    <input id="inv-line-desc" type="text" maxlength="160" placeholder="e.g., Scaling & Polishing" @bind="draftDesc" />
-                </div>
-                <div class="field">
-                    <label for="inv-line-qty">Qty</label>
-                    <input id="inv-line-qty" type="number" min="1" max="20" @bind="draftQty" />
-                </div>
-                <div class="field">
-                    <label for="inv-line-price">Unit Price (NPR)</label>
-                    <input id="inv-line-price" type="number" step="0.01" min="0.01" @bind="draftUnitPrice" />
-                </div>
-                <div class="field field-btn">
-                    <button type="button" class="secondary-btn" @onclick="AddDraftLine">Add Line</button>
-                </div>
-            </div>
-
-            @if (draftLines.Count > 0)
-            {
-                <ul class="draft-lines">
-                    @foreach (var line in draftLines)
-                    {
-                        <li @key="line.LineId">
-                            <span>@line.Description × @line.Quantity @("@") @BillingDisplayHelper.FormatNpr(line.UnitPriceNpr) = <strong>@BillingDisplayHelper.FormatNpr(line.Quantity * line.UnitPriceNpr)</strong></span>
-                            <button type="button" class="mini-btn" @onclick="() => RemoveDraftLine(line.LineId)">Remove</button>
-                        </li>
-                    }
-                </ul>
-                <p class="draft-total">Draft Subtotal: <strong>@BillingDisplayHelper.FormatNpr(DraftSubtotal)</strong></p>
-            }
-
-            <div class="form-grid">
-                <div class="field field-wide">
-                    <label for="inv-notes">Invoice Notes (optional)</label>
-                    <input id="inv-notes" type="text" maxlength="200" @bind="draftNotes" />
-                </div>
-            </div>
-            <button type="button" class="primary-btn" @onclick="SubmitInvoiceAsync" disabled="@(draftLines.Count == 0)">Create Draft Invoice</button>
-        </fieldset>
-
-        <section class="billing-card" aria-labelledby="patient-invoices-heading">
-            <h3 id="patient-invoices-heading">Patient Invoices</h3>
-            @if (Invoices.Count == 0)
-            {
-                <p>No invoices for this patient yet.</p>
-            }
-            else
-            {
-                <ul class="invoice-list">
-                    @foreach (var inv in Invoices.OrderByDescending(i => i.CreatedUtc))
-                    {
-                        var isSelected = SelectedInvoice?.InvoiceId == inv.InvoiceId;
-                        <li class="@(isSelected ? "is-selected" : string.Empty)" @key="inv.InvoiceId">
-                            <div>
-                                <strong>@(inv.SerialNumber ?? "DRAFT — Unissued")</strong>
-                                <span class="badge status-@inv.Status">@inv.Status.ToUpperInvariant()</span>
-                                <span> · Net @BillingDisplayHelper.FormatNpr(inv.NetTotalNpr)</span>
-                            </div>
-                            <div class="row-actions">
-                                <button type="button" class="secondary-btn" aria-pressed="@(isSelected ? "true" : "false")" @onclick="() => SelectInvoiceAsync(inv.InvoiceId)">
-                                    @(isSelected ? "Selected" : "Inspect")
-                                </button>
-                                @if (inv.Status == InvoiceStatus.Draft)
-                                {
-                                    <button type="button" class="primary-btn" @onclick="() => IssueInvoiceAsync(inv)">Issue (Assign Serial)</button>
-                                }
-                            </div>
-                        </li>
-                    }
-                </ul>
-            }
-        </section>
-
-        @if (SelectedInvoice is { } active)
+        @if (SelectedInvoice is { } activeKpi)
         {
-            @if (active.HasOverpaymentHold)
+            @if (activeKpi.HasOverpaymentHold)
             {
                 <div class="overpayment-banner" role="alert">
-                    <strong>Overpayment Hold Triggered:</strong> Accepted + pending payments exceed net invoice total (@BillingDisplayHelper.FormatNpr(active.NetTotalNpr)). Reconcile or request a maker-checker reversal before finalizing receipt.
+                    <strong>Overpayment Hold:</strong> Accepted + pending payments exceed net total (@BillingDisplayHelper.FormatNpr(activeKpi.NetTotalNpr)). Reconcile or request a reversal before finalizing receipt.
                 </div>
             }
 
             <div class="kpi-strip" role="region" aria-label="Invoice NPR balance summary">
                 <article class="kpi-box">
                     <span>Net Total</span>
-                    <strong>@BillingDisplayHelper.FormatNpr(active.NetTotalNpr)</strong>
+                    <strong>@BillingDisplayHelper.FormatNpr(activeKpi.NetTotalNpr)</strong>
                 </article>
                 <article class="kpi-box kpi-accepted">
                     <span>Accepted Paid</span>
-                    <strong>@BillingDisplayHelper.FormatNpr(active.AcceptedPaidNpr)</strong>
+                    <strong>@BillingDisplayHelper.FormatNpr(activeKpi.AcceptedPaidNpr)</strong>
                 </article>
                 <article class="kpi-box kpi-pending">
-                    <span>Pending Claimed (Unreconciled)</span>
-                    <strong>@BillingDisplayHelper.FormatNpr(active.PendingClaimedNpr)</strong>
+                    <span>Pending QR/Bank</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(activeKpi.PendingClaimedNpr)</strong>
                 </article>
                 <article class="kpi-box kpi-due">
                     <span>Confirmed Due</span>
-                    <strong>@BillingDisplayHelper.FormatNpr(active.ConfirmedDueNpr)</strong>
+                    <strong>@BillingDisplayHelper.FormatNpr(activeKpi.ConfirmedDueNpr)</strong>
                 </article>
             </div>
+        }
 
-            <div class="two-col">
-                <fieldset class="billing-card" disabled="@(IsLoading || active.Status != InvoiceStatus.Issued)">
-                    <legend>Record Manual Payment (@(active.SerialNumber ?? "Issue invoice first"))</legend>
+        <div class="billing-pills" role="tablist" aria-label="Billing sections">
+            <button type="button" role="tab" aria-selected="@IsSubTab("payments")" @onclick='() => activeSubTab = "payments"'>Payments &amp; Receipt</button>
+            <button type="button" role="tab" aria-selected="@IsSubTab("new")" @onclick='() => activeSubTab = "new"'>New Invoice</button>
+            <button type="button" role="tab" aria-selected="@IsSubTab("adjustments")" @onclick='() => activeSubTab = "adjustments"'>Adjustments</button>
+        </div>
+
+        @if (activeSubTab == "payments")
+        {
+            @if (SelectedInvoice is not { } active)
+            {
+                <div class="billing-card">
+                    <p class="meta-line">No invoices yet for @Patient.FullName.</p>
+                    <button type="button" class="primary-btn" @onclick='() => activeSubTab = "new"'>Create First Invoice</button>
+                </div>
+            }
+            else
+            {
+                <div class="two-col" role="tabpanel" aria-label="Payments and receipt">
+                    <div class="col-stack">
+                        <fieldset class="billing-card" disabled="@(IsLoading || active.Status != InvoiceStatus.Issued)">
+                            <legend>Record Payment (@(active.SerialNumber ?? "Issue invoice first"))</legend>
+                            <div class="form-grid">
+                                <div class="field">
+                                    <label for="pay-method">Method</label>
+                                    <select id="pay-method" @bind="payMethod">
+                                        @foreach (var m in BillingDisplayHelper.PaymentMethods)
+                                        {
+                                            <option value="@m">@BillingDisplayHelper.MethodLabel(m)</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="field">
+                                    <label for="pay-amount">Amount (NPR)</label>
+                                    <input id="pay-amount" type="number" step="0.01" min="0.01" @bind="payAmount" />
+                                </div>
+                                <div class="field">
+                                    <label for="pay-ref">Reference / Slip No.</label>
+                                    <input id="pay-ref" type="text" maxlength="100" placeholder="e.g., Fonepay-98412" @bind="payReference" />
+                                </div>
+                                <div class="field">
+                                    <label for="pay-dest">Destination</label>
+                                    <input id="pay-dest" type="text" maxlength="100" placeholder="Clinic Counter QR" @bind="payDestination" />
+                                </div>
+                                <div class="field field-wide">
+                                    <label for="pay-note">Evidence Note</label>
+                                    <input id="pay-note" type="text" maxlength="200" placeholder="Manual confirmation note" @bind="payEvidenceNote" />
+                                </div>
+                            </div>
+                            <button type="button" class="primary-btn" @onclick="() => SubmitPaymentAsync(active)">Record Payment</button>
+                        </fieldset>
+
+                        <section class="billing-card" aria-labelledby="payment-ledger-heading">
+                            <h3 id="payment-ledger-heading">Payment Ledger &amp; QR/Bank Reconciliation</h3>
+                            @{
+                                var invoicePayments = Payments.Where(p => p.InvoiceId == active.InvoiceId).OrderByDescending(p => p.RecordedUtc).ToArray();
+                            }
+                            @if (invoicePayments.Length == 0)
+                            {
+                                <p class="meta-line">No payments recorded for this invoice.</p>
+                            }
+                            else
+                            {
+                                <ul class="ledger-list">
+                                    @foreach (var pay in invoicePayments)
+                                    {
+                                        <li @key="pay.PaymentId">
+                                            <div class="row-top">
+                                                <strong>@BillingDisplayHelper.MethodLabel(pay.Method) · @BillingDisplayHelper.FormatNpr(pay.AmountNpr)</strong>
+                                                <span class="badge status-@pay.Status">@BillingDisplayHelper.PaymentStatusLabel(pay.Status)</span>
+                                            </div>
+                                            <p class="meta-line">Ref: @(pay.Reference ?? "None") · Dest: @(pay.DestinationLabel ?? "Counter") @(pay.IsOverpaymentHold ? "· OVERPAYMENT HOLD" : string.Empty)</p>
+                                            @if (pay.Status == PaymentStatus.Pending)
+                                            {
+                                                <div class="reconcile-box">
+                                                    <label for="rec-@pay.PaymentId">Reconciliation Note</label>
+                                                    <input id="rec-@pay.PaymentId" type="text" maxlength="160" placeholder="Verified in bank/QR statement" @bind="reconcileNote" />
+                                                    <div class="row-actions">
+                                                        <button type="button" class="primary-btn" @onclick="() => ReconcileAsync(pay.PaymentId, true)">Accept</button>
+                                                        <button type="button" class="danger-btn" @onclick="() => ReconcileAsync(pay.PaymentId, false)">Reject</button>
+                                                    </div>
+                                                </div>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </section>
+                    </div>
+
+                    <section class="billing-card receipt-preview" aria-labelledby="receipt-preview-heading">
+                        <h3 id="receipt-preview-heading">Receipt Preview</h3>
+                        @{
+                            var isProvisional = SelectedReceipt?.IsProvisionalOnly
+                                ?? (active.Status != InvoiceStatus.Issued || active.PendingClaimedNpr > 0m || active.HasOverpaymentHold);
+                            var notice = SelectedReceipt?.Notice
+                                ?? (isProvisional ? "PROVISIONAL ONLY — Contains unissued or unreconciled pending payments." : "Issued receipt reflecting accepted NPR payments only.");
+                        }
+                        <p class="receipt-banner @(isProvisional ? "is-provisional" : "is-issued")">
+                            @(isProvisional ? "PROVISIONAL RECEIPT ONLY" : $"ISSUED RECEIPT · {active.SerialNumber}")
+                        </p>
+                        <p class="meta-line">@notice</p>
+                        <table class="receipt-table">
+                            <thead>
+                                <tr><th>Item</th><th>Qty</th><th>Total (NPR)</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in active.Lines)
+                                {
+                                    <tr>
+                                        <td>@line.Description</td>
+                                        <td>@line.Quantity</td>
+                                        <td>@BillingDisplayHelper.FormatNpr(line.LineTotalNpr)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                        <dl class="receipt-totals">
+                            <dt>Subtotal</dt><dd>@BillingDisplayHelper.FormatNpr(active.SubtotalNpr)</dd>
+                            <dt>Approved Discounts</dt><dd>-@BillingDisplayHelper.FormatNpr(active.DiscountTotalNpr)</dd>
+                            <dt>Net Total</dt><dd><strong>@BillingDisplayHelper.FormatNpr(active.NetTotalNpr)</strong></dd>
+                            <dt>Accepted Paid</dt><dd>@BillingDisplayHelper.FormatNpr(active.AcceptedPaidNpr)</dd>
+                            <dt>Pending Claimed</dt><dd>@BillingDisplayHelper.FormatNpr(active.PendingClaimedNpr)</dd>
+                            <dt>Confirmed Due</dt><dd><strong>@BillingDisplayHelper.FormatNpr(active.ConfirmedDueNpr)</strong></dd>
+                        </dl>
+                    </section>
+                </div>
+            }
+        }
+        else if (activeSubTab == "new")
+        {
+            <div class="two-col" role="tabpanel" aria-label="Compose new invoice">
+                <fieldset class="billing-card" disabled="@IsLoading">
+                    <legend>Compose New NPR Draft Invoice</legend>
                     <div class="form-grid">
                         <div class="field">
-                            <label for="pay-method">Payment Method</label>
-                            <select id="pay-method" @bind="payMethod">
-                                @foreach (var m in BillingDisplayHelper.PaymentMethods)
-                                {
-                                    <option value="@m">@BillingDisplayHelper.MethodLabel(m)</option>
-                                }
-                            </select>
+                            <label for="inv-line-desc">Treatment / Service</label>
+                            <input id="inv-line-desc" type="text" maxlength="160" placeholder="e.g., Scaling & Polishing" @bind="draftDesc" />
                         </div>
                         <div class="field">
-                            <label for="pay-amount">Amount (NPR)</label>
-                            <input id="pay-amount" type="number" step="0.01" min="0.01" @bind="payAmount" />
+                            <label for="inv-line-qty">Qty</label>
+                            <input id="inv-line-qty" type="number" min="1" max="20" @bind="draftQty" />
                         </div>
                         <div class="field">
-                            <label for="pay-ref">Reference / Slip No.</label>
-                            <input id="pay-ref" type="text" maxlength="100" placeholder="e.g., Fonepay-98412" @bind="payReference" />
+                            <label for="inv-line-price">Unit Price (NPR)</label>
+                            <input id="inv-line-price" type="number" step="0.01" min="0.01" @bind="draftUnitPrice" />
                         </div>
-                        <div class="field">
-                            <label for="pay-dest">Destination Label</label>
-                            <input id="pay-dest" type="text" maxlength="100" placeholder="e.g., Clinic Counter QR" @bind="payDestination" />
-                        </div>
-                        <div class="field field-wide">
-                            <label for="pay-note">Evidence Note</label>
-                            <input id="pay-note" type="text" maxlength="200" placeholder="Manual confirmation note" @bind="payEvidenceNote" />
+                        <div class="field field-btn">
+                            <button type="button" class="secondary-btn" @onclick="AddDraftLine">Add Line</button>
                         </div>
                     </div>
-                    <button type="button" class="primary-btn" @onclick="() => SubmitPaymentAsync(active)">Record Payment</button>
+
+                    @if (draftLines.Count > 0)
+                    {
+                        <ul class="draft-lines">
+                            @foreach (var line in draftLines)
+                            {
+                                <li @key="line.LineId">
+                                    <span>@line.Description × @line.Quantity @("@") @BillingDisplayHelper.FormatNpr(line.UnitPriceNpr) = <strong>@BillingDisplayHelper.FormatNpr(line.Quantity * line.UnitPriceNpr)</strong></span>
+                                    <button type="button" class="mini-btn" @onclick="() => RemoveDraftLine(line.LineId)">Remove</button>
+                                </li>
+                            }
+                        </ul>
+                        <p class="draft-total">Draft Subtotal: <strong>@BillingDisplayHelper.FormatNpr(DraftSubtotal)</strong></p>
+                    }
+
+                    <div class="form-grid">
+                        <div class="field field-wide">
+                            <label for="inv-notes">Invoice Notes (optional)</label>
+                            <input id="inv-notes" type="text" maxlength="200" @bind="draftNotes" />
+                        </div>
+                    </div>
+                    <button type="button" class="primary-btn" @onclick="SubmitInvoiceAsync" disabled="@(draftLines.Count == 0)">Create Draft Invoice</button>
                 </fieldset>
 
-                <section class="billing-card" aria-labelledby="payment-ledger-heading">
-                    <h3 id="payment-ledger-heading">Payments &amp; QR/Bank Reconciliation</h3>
-                    @{
-                        var invoicePayments = Payments.Where(p => p.InvoiceId == active.InvoiceId).OrderByDescending(p => p.RecordedUtc).ToArray();
-                    }
-                    @if (invoicePayments.Length == 0)
+                <section class="billing-card" aria-labelledby="patient-invoices-heading">
+                    <h3 id="patient-invoices-heading">Patient Invoices</h3>
+                    @if (Invoices.Count == 0)
                     {
-                        <p>No payments recorded for this invoice.</p>
+                        <p class="meta-line">No invoices for this patient yet.</p>
                     }
                     else
                     {
-                        <ul class="ledger-list">
-                            @foreach (var pay in invoicePayments)
+                        <ul class="invoice-list">
+                            @foreach (var inv in Invoices.OrderByDescending(i => i.CreatedUtc))
                             {
-                                <li @key="pay.PaymentId">
+                                var isSelected = SelectedInvoice?.InvoiceId == inv.InvoiceId;
+                                <li class="@(isSelected ? "is-selected" : string.Empty)" @key="inv.InvoiceId">
                                     <div class="row-top">
-                                        <strong>@BillingDisplayHelper.MethodLabel(pay.Method) · @BillingDisplayHelper.FormatNpr(pay.AmountNpr)</strong>
-                                        <span class="badge status-@pay.Status">@BillingDisplayHelper.PaymentStatusLabel(pay.Status)</span>
+                                        <strong>@(inv.SerialNumber ?? "DRAFT — Unissued")</strong>
+                                        <span class="badge status-@inv.Status">@inv.Status.ToUpperInvariant()</span>
                                     </div>
-                                    <p class="meta-line">Ref: @(pay.Reference ?? "None") · Dest: @(pay.DestinationLabel ?? "Counter") @(pay.IsOverpaymentHold ? "· OVERPAYMENT HOLD" : string.Empty)</p>
-                                    @if (pay.Status == PaymentStatus.Pending)
-                                    {
-                                        <div class="reconcile-box">
-                                            <label for="rec-@pay.PaymentId">Reconciliation Note</label>
-                                            <input id="rec-@pay.PaymentId" type="text" maxlength="160" placeholder="Verified in bank/QR statement" @bind="reconcileNote" />
-                                            <div class="row-actions">
-                                                <button type="button" class="primary-btn" @onclick="() => ReconcileAsync(pay.PaymentId, true)">Accept</button>
-                                                <button type="button" class="danger-btn" @onclick="() => ReconcileAsync(pay.PaymentId, false)">Reject</button>
-                                            </div>
-                                        </div>
-                                    }
+                                    <p class="meta-line">Net @BillingDisplayHelper.FormatNpr(inv.NetTotalNpr) · Due @BillingDisplayHelper.FormatNpr(inv.ConfirmedDueNpr)</p>
+                                    <div class="row-actions">
+                                        <button type="button" class="secondary-btn" aria-pressed="@(isSelected ? "true" : "false")" @onclick="() => InspectInvoiceAsync(inv.InvoiceId)">
+                                            @(isSelected ? "Selected" : "Inspect")
+                                        </button>
+                                        @if (inv.Status == InvoiceStatus.Draft)
+                                        {
+                                            <button type="button" class="primary-btn" @onclick="() => IssueInvoiceAsync(inv)">Issue Serial</button>
+                                        }
+                                    </div>
                                 </li>
                             }
                         </ul>
                     }
                 </section>
             </div>
-
-            <div class="two-col">
-                <section class="billing-card" aria-labelledby="maker-checker-heading">
-                    <h3 id="maker-checker-heading">Maker-Checker Adjustments (Discount / Reversal / Void)</h3>
+        }
+        else if (activeSubTab == "adjustments")
+        {
+            @if (SelectedInvoice is not { } activeAdj)
+            {
+                <div class="billing-card">
+                    <p class="meta-line">Select or create an invoice first to request maker-checker adjustments.</p>
+                </div>
+            }
+            else
+            {
+                <section class="billing-card" role="tabpanel" aria-labelledby="maker-checker-heading">
+                    <h3 id="maker-checker-heading">Maker-Checker Adjustments (@(activeAdj.SerialNumber ?? "DRAFT"))</h3>
                     <fieldset class="inline-fieldset" disabled="@IsLoading">
                         <legend>Request Adjustment (Maker)</legend>
                         <div class="form-grid">
@@ -235,13 +323,17 @@
                                 <input id="adj-reason" type="text" maxlength="200" placeholder="e.g., Senior citizen courtesy discount" @bind="adjReason" />
                             </div>
                         </div>
-                        <button type="button" class="secondary-btn" @onclick="() => SubmitAdjustmentAsync(active)">Submit for Checker Approval</button>
+                        <button type="button" class="secondary-btn" @onclick="() => SubmitAdjustmentAsync(activeAdj)">Submit for Checker Approval</button>
                     </fieldset>
 
                     @{
-                        var invoiceAdjs = Adjustments.Where(a => a.InvoiceId == active.InvoiceId).OrderByDescending(a => a.RequestedUtc).ToArray();
+                        var invoiceAdjs = Adjustments.Where(a => a.InvoiceId == activeAdj.InvoiceId).OrderByDescending(a => a.RequestedUtc).ToArray();
                     }
-                    @if (invoiceAdjs.Length > 0)
+                    @if (invoiceAdjs.Length == 0)
+                    {
+                        <p class="meta-line">No adjustments requested for this invoice.</p>
+                    }
+                    else
                     {
                         <ul class="ledger-list">
                             @foreach (var adj in invoiceAdjs)
@@ -252,7 +344,7 @@
                                         <strong>@BillingDisplayHelper.AdjustmentTypeLabel(adj.AdjustmentType) · @BillingDisplayHelper.FormatNpr(adj.AmountNpr)</strong>
                                         <span class="badge status-@adj.Status">@BillingDisplayHelper.AdjustmentStatusLabel(adj.Status)</span>
                                     </div>
-                                    <p>@adj.Reason</p>
+                                    <p class="item-body">@adj.Reason</p>
                                     <p class="meta-line">
                                         Maker: <code>@BillingDisplayHelper.ShortId(adj.RequestedByAccountId)</code>
                                         @if (adj.DecidedByAccountId.HasValue)
@@ -264,7 +356,7 @@
                                     {
                                         @if (sameActor)
                                         {
-                                            <p class="maker-block" role="status">Maker-Checker Separation: You created this request. Switch to a different checker account to approve or reject.</p>
+                                            <p class="maker-block" role="status">Maker-Checker Separation: Switch to a Checker role in the Session Drawer to approve or reject.</p>
                                         }
                                         else
                                         {
@@ -283,44 +375,7 @@
                         </ul>
                     }
                 </section>
-
-                <section class="billing-card receipt-preview" aria-labelledby="receipt-preview-heading">
-                    <h3 id="receipt-preview-heading">Receipt Preview</h3>
-                    @{
-                        var isProvisional = SelectedReceipt?.IsProvisionalOnly
-                            ?? (active.Status != InvoiceStatus.Issued || active.PendingClaimedNpr > 0m || active.HasOverpaymentHold);
-                        var notice = SelectedReceipt?.Notice
-                            ?? (isProvisional ? "PROVISIONAL ONLY — Contains unissued or unreconciled pending payments." : "Issued receipt reflecting accepted NPR payments only.");
-                    }
-                    <p class="receipt-banner @(isProvisional ? "is-provisional" : "is-issued")">
-                        @(isProvisional ? "PROVISIONAL RECEIPT ONLY" : $"ISSUED RECEIPT · {active.SerialNumber}")
-                    </p>
-                    <p class="meta-line">@notice</p>
-                    <table class="receipt-table">
-                        <thead>
-                            <tr><th>Item</th><th>Qty</th><th>Total (NPR)</th></tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var line in active.Lines)
-                            {
-                                <tr>
-                                    <td>@line.Description</td>
-                                    <td>@line.Quantity</td>
-                                    <td>@BillingDisplayHelper.FormatNpr(line.LineTotalNpr)</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                    <dl class="receipt-totals">
-                        <dt>Subtotal</dt><dd>@BillingDisplayHelper.FormatNpr(active.SubtotalNpr)</dd>
-                        <dt>Approved Discounts</dt><dd>-@BillingDisplayHelper.FormatNpr(active.DiscountTotalNpr)</dd>
-                        <dt>Net Total</dt><dd><strong>@BillingDisplayHelper.FormatNpr(active.NetTotalNpr)</strong></dd>
-                        <dt>Accepted Paid</dt><dd>@BillingDisplayHelper.FormatNpr(active.AcceptedPaidNpr)</dd>
-                        <dt>Pending Claimed</dt><dd>@BillingDisplayHelper.FormatNpr(active.PendingClaimedNpr)</dd>
-                        <dt>Confirmed Due</dt><dd><strong>@BillingDisplayHelper.FormatNpr(active.ConfirmedDueNpr)</strong></dd>
-                    </dl>
-                </section>
-            </div>
+            }
         }
     }
 </section>
@@ -344,6 +399,7 @@
     [Parameter] public EventCallback<(Guid AdjustmentId, DecideBillingAdjustmentRequest Request)> OnDecideAdjustment { get; set; }
     [Parameter] public EventCallback<Guid> OnSelectInvoice { get; set; }
 
+    private string activeSubTab = "payments";
     private readonly List<InvoiceLineItemInput> draftLines = [];
     private string draftDesc = string.Empty;
     private int draftQty = 1;
@@ -366,6 +422,12 @@
 
     private decimal DraftSubtotal => draftLines.Sum(l => l.Quantity * l.UnitPriceNpr);
     private InvoiceDto? SelectedInvoice => Invoices.FirstOrDefault(i => i.InvoiceId == selectedInvoiceId) ?? Invoices.FirstOrDefault();
+    private string SelectedInvoiceIdString => SelectedInvoice?.InvoiceId.ToString() ?? string.Empty;
+
+    private string IsSubTab(string tab) => activeSubTab == tab ? "true" : "false";
+
+    private Task OnInvoiceDropdownChangedAsync(string value) =>
+        Guid.TryParse(value, out var parsed) ? SelectInvoiceAsync(parsed) : Task.CompletedTask;
 
     private void AddDraftLine()
     {
@@ -396,6 +458,12 @@
     {
         selectedInvoiceId = invoiceId;
         return OnSelectInvoice.InvokeAsync(invoiceId);
+    }
+
+    private async Task InspectInvoiceAsync(Guid invoiceId)
+    {
+        await SelectInvoiceAsync(invoiceId);
+        activeSubTab = "payments";
     }
 
     private Task IssueInvoiceAsync(InvoiceDto invoice) =>

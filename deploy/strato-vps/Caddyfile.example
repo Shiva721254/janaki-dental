@@ -1,0 +1,32 @@
+# STRATO Linux VPS Caddy reverse proxy template (automatic Let's Encrypt HTTPS)
+# Copy to Caddyfile alongside docker-compose.strato.yml.
+# Environment variables {$PUBLIC_DOMAIN}, {$CLINIC_DOMAIN}, and {$ACME_EMAIL}
+# are injected by docker-compose.strato.yml from .env.
+
+{
+	email {$ACME_EMAIL}
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+}
+
+{$PUBLIC_DOMAIN} {
+	import security_headers
+	encode zstd gzip
+	reverse_proxy public-web:8081
+}
+
+# Clinic PWA + /api/v1/* endpoints.
+# Note: Janaki.Clinic.Api enforces Cache-Control: no-store, no-cache, must-revalidate
+# and Pragma: no-cache on every /api/* response per SS-STD-001.
+{$CLINIC_DOMAIN} {
+	import security_headers
+	encode zstd gzip
+	reverse_proxy clinic-api:8080
+}

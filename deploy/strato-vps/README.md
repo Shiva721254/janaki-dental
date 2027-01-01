@@ -1,0 +1,62 @@
+# Janaki Dental — STRATO VPS Deployment & Readiness Guide
+
+Status: **Blueprint / Pre-Launch Readiness Only** (no live STRATO provisioning, DNS changes, or production deployment authorized here).
+
+## Why STRATO PowerWeb + STRATO Linux VPS
+
+| Layer | STRATO Product | Role |
+|---|---|---|
+| **Domain & DNS** | **STRATO PowerWeb** | Shared PHP/static hosting cannot run `.NET 10`, Docker, or PostgreSQL 18. PowerWeb is used strictly to manage **DNS records** (`A` / `AAAA` for `<domain>` and `clinic.<domain>` pointing to the VPS IP). Leave unrelated apex, `www`, and mail (`MX`/`TXT`) records untouched unless explicitly approved. |
+| **Application & Data Runtime** | **STRATO Linux VPS** | Runs Docker Compose with Caddy (automatic Let's Encrypt HTTPS on `80`/`443`), `.NET 10` containers (`public-web` Razor Pages and `clinic-api` Blazor WASM PWA + `/api/v1/*`), and two physically separate PostgreSQL 18 instances (`public-db` and `clinic-db`, preserving **ADR-04**). |
+
+> **Shared-host note (`JDC-P06-STG-001`):** If the target STRATO VPS already runs a host-level containerized Caddy binding ports `80`/`443`, do **not** start a second Caddy container from this compose file. Instead, attach `public-web` (and, when approved, `clinic-api`) to an explicitly approved dedicated internal Docker network and add the routes to the existing Caddy configuration through a controlled change window.
+
+## Stack Isolation (`docker-compose.strato.yml`)
+
+| Service | Port(s) | Networks | Persistent Volumes | Notes |
+|---|---|---|---|---|
+| `caddy` | `80/tcp`, `443/tcp`, `443/udp` | `proxy-net` | `caddy-data`, `caddy-config` | Only host-published service; terminates TLS and adds `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. |
+| `public-web` | internal `8081` (no host port) | `public-net`, `proxy-net` | none | Razor Pages public website; cannot reach `clinic-db` or `clinic-api`. |
+| `clinic-api` | internal `8080` (no host port) | `clinic-net`, `proxy-net` | `clinic-dpkeys` | Serves Blazor WASM PWA + `/api/v1/*`; emits `Cache-Control: no-store, no-cache, must-revalidate` and `Pragma: no-cache` on `/api/*`. |
+| `public-db` | internal `5432` (no host port) | `public-net` (`internal: true`) | `public-db-data` | Separate PostgreSQL 18 instance for public website (`ADR-04`). |
+| `clinic-db` | internal `5432` (no host port) | `clinic-net` (`internal: true`) | `clinic-db-data` | Separate PostgreSQL 18 instance initialized with all 6 module schemas (`patients`, `appointments`, `clinical`, `billing`, `catalogue`, `access`) and `btree_gist`. |
+
+## Step-by-Step Pre-Launch Checklist
+
+### 1. Environment & Secret Setup (VPS only — never commit to Git)
+1. Copy templates on the VPS:
+   ```bash
+   cp .env.example .env && chmod 600 .env
+   cp Caddyfile.example Caddyfile
+   ```
+2. Populate `.env` with approved domain names (`PUBLIC_DOMAIN`, `CLINIC_DOMAIN`), `ACME_EMAIL`, pinned image digests, and freshly generated high-entropy passwords for all four database roles (`CLINIC_DB_MIGRATOR_PASSWORD`, `CLINIC_DB_APP_PASSWORD`, `PUBLIC_DB_MIGRATOR_PASSWORD`, `PUBLIC_DB_APP_PASSWORD`).
+3. Because `deploy/postgres/init-clinic-db.sql` and `deploy/postgres/init-public-db.sql` are synthetic dev/CI foundation scripts (referencing `janaki_clinic_dev` / `janaki_public_dev` and placeholder app-role passwords), rotate the application role passwords via `ALTER ROLE janaki_clinic_app WITH PASSWORD '...'` and `ALTER ROLE janaki_public_app WITH PASSWORD '...'` (or substitute dedicated production init SQL) before any non-synthetic activation.
+
+### 2. Immutable Image Build & Compose Validation
+1. Build and tag images from the approved commit (or pull signed/digest-pinned artifacts from the approved registry):
+   ```bash
+   docker compose -f docker-compose.strato.yml config --quiet
+   docker compose -f docker-compose.strato.yml build
+   ```
+2. Record exact image SHA-256 digests and verify `public-web` and `clinic-api` publish **zero** host ports.
+
+### 3. PostgreSQL 18 Backup & Restore Drill
+1. Take logical backups of both databases separately using their respective migrator credentials:
+   ```bash
+   docker compose -f docker-compose.strato.yml exec -T clinic-db \
+     pg_dump -U "$CLINIC_DB_MIGRATOR_USER" -d "$CLINIC_DB_NAME" -Fc > clinic-backup.dump
+   docker compose -f docker-compose.strato.yml exec -T public-db \
+     pg_dump -U "$PUBLIC_DB_MIGRATOR_USER" -d "$PUBLIC_DB_NAME" -Fc > public-backup.dump
+   ```
+2. Restore into a disposable PostgreSQL 18 container (`pg_restore`) and verify:
+   - All 6 clinic schemas (`patients`, `appointments`, `clinical`, `billing`, `catalogue`, `access`) and tables exist.
+   - `btree_gist` active chair overlap exclusion constraint (`excl_appointment_active_chair_overlap`) rejects overlapping active bookings.
+   - `janaki_clinic_app` retains least-privilege grants (no `DELETE`/`TRUNCATE` on append-only or audited tables).
+   - `clinic-dpkeys` volume backup/restore is documented and tested alongside DB backups.
+
+### 4. Pre-Production Gates (Mandatory Before Go-Live)
+- [ ] Explicit owner written authorization for DNS (`A`/`AAAA`) changes in STRATO PowerWeb, VPS provisioning, and TLS activation.
+- [ ] Synthetic-only staging rehearsal completed and evidenced (see `docs/JDC-P06-STG-001-STRATO-STAGING-PREPARATION.md`).
+- [ ] Verified TLS certificate issuance, HTTP->HTTPS redirect, strict security headers, and `Cache-Control: no-store` on `/api/*`.
+- [ ] Confirmed direct access to `8080`, `8081`, and `5432` is blocked from the public internet (firewall + Docker internal networks).
+- [ ] All outstanding project gates in `PROJECT_STATE.md` cleared before any real patient data or production credentials are introduced.
