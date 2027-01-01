@@ -41,6 +41,10 @@ public static class BillingModuleExtensions
         services.AddScoped<IBillingStatusRepository, BillingStatusRepository>();
         services.AddScoped<IBillingStatusService, BillingStatusService>();
         services.AddScoped<IModuleDescriptor>(sp => sp.GetRequiredService<IBillingStatusService>());
+        services.AddScoped<BillingAuthorizationGuard>();
+        services.AddScoped<BillingAdjustmentProcessor>();
+        services.AddScoped<BillingExportService>();
+        services.AddScoped<IBillingManagementPort, BillingManagementService>();
         return services;
     }
 }

@@ -1,0 +1,134 @@
+@using Janaki.Contracts
+
+@{
+    var rows = JdcV14ClinicDay.Rows(Appointments, ClinicDate);
+    var scheduledRows = ScheduledRows(rows);
+}
+
+<section class="daily-summary" aria-label="Daily appointment totals">
+    <h2>Daily appointment totals</h2>
+    <dl class="summary-grid" aria-live="polite">
+        <div><dt>Scheduled</dt><dd>@Count(rows, AppointmentStatus.Scheduled)</dd></div>
+        <div><dt>Completed</dt><dd>@Count(rows, AppointmentStatus.Completed)</dd></div>
+        <div><dt>Cancelled</dt><dd>@Count(rows, AppointmentStatus.Cancelled)</dd></div>
+        <div><dt>No-show</dt><dd>@Count(rows, AppointmentStatus.NoShow)</dd></div>
+    </dl>
+    <div class="summary-blocking-duration">
+        <p class="summary-blocking-scheduled">Scheduled chair-blocking minutes: @JdcV17ChairDayDuration.MinutesText(rows, ClinicDate, AppointmentStatus.Scheduled)</p>
+        <p class="summary-blocking-completed">Completed chair-blocking minutes: @JdcV17ChairDayDuration.MinutesText(rows, ClinicDate, AppointmentStatus.Completed)</p>
+        <p class="summary-blocking-note">Summed appointment minutes within the selected Kathmandu day, rounded to two decimals. Loaded synthetic records only; not availability or actual utilisation.</p>
+    </div>
+    <section class="scheduled-worklist" aria-label="Scheduled slots in loaded snapshot">
+        <h3>Scheduled slots in loaded snapshot</h3>
+        @if (rows.Length > 0)
+        {
+            <div class="scheduled-worklist-filters">
+                <label for="jdc-v19-worklist-chair">Worklist chair</label>
+                <select id="jdc-v19-worklist-chair" @bind="selectedChair">
+                    <option value="">All chairs</option>
+                    @foreach (var chair in ChairNumbers(rows))
+                    {
+                        <option value="@chair">@chair</option>
+                    }
+                </select>
+                <label for="jdc-v20-worklist-time">Start time (Kathmandu)</label>
+                <select id="jdc-v20-worklist-time" @bind="selectedStartBand">
+                    <option value="">All times</option>
+                    <option value="am">Starts before noon</option>
+                    <option value="pm">Starts at or after noon</option>
+                </select>
+                <button type="button" class="scheduled-worklist-reset" @onclick="ClearWorklistFilters">Show all scheduled slots</button>
+            </div>
+            <p class="scheduled-worklist-time-note">Time filters include only starts on the selected Kathmandu date. All times also shows overlapping appointments starting on an earlier date.</p>
+        }
+        <p class="scheduled-worklist-count" role="status">@scheduledRows.Length scheduled slot(s)</p>
+        @if (scheduledRows.Length == 0)
+        {
+            <p class="scheduled-worklist-empty">@(selectedStartBand.Length > 0 ? "No scheduled slots match the selected start time and chair." : selectedChair.HasValue ? "No scheduled slots for this chair on the selected clinic date." : "No scheduled slots for this clinic date.")</p>
+        }
+        else
+        {
+            <ol class="scheduled-worklist-list" role="list">
+                @foreach (var row in scheduledRows)
+                {
+                    <li class="scheduled-worklist-slot" @key="row.AppointmentId">
+                        <strong>@JdcV14ClinicDay.DisplayTime(row.StartUtc, ClinicDate) - @JdcV14ClinicDay.DisplayTime(row.EndUtc, ClinicDate)</strong>
+                        <span>Chair @row.ChairNumber</span>
+                        <span>Scheduled</span>
+                    </li>
+                }
+            </ol>
+        }
+        <p class="scheduled-worklist-note">Loaded synthetic records only; not a live queue or availability.</p>
+    </section>
+    <h3>Appointments by chair</h3>
+    @if (rows.Length == 0)
+    {
+        <p class="chair-summary-empty">No chair appointments for this clinic date.</p>
+    }
+    else
+    {
+        <ul class="chair-summary-list" role="list">
+            @foreach (var chair in rows.GroupBy(row => row.ChairNumber).OrderBy(group => group.Key))
+            {
+                var chairRows = chair.ToArray();
+                <li class="chair-summary-card" @key="chair.Key">
+                    <h4>Chair @chair.Key</h4>
+                    <p class="chair-summary-total">@chairRows.Length appointment(s)</p>
+                    <ul class="chair-status-list" role="list">
+                        <li>Scheduled: @Count(chairRows, AppointmentStatus.Scheduled)</li>
+                        <li>Completed: @Count(chairRows, AppointmentStatus.Completed)</li>
+                        <li>Cancelled: @Count(chairRows, AppointmentStatus.Cancelled)</li>
+                        <li>No-show: @Count(chairRows, AppointmentStatus.NoShow)</li>
+                        <li class="chair-blocking-scheduled">Scheduled chair-blocking minutes: @JdcV17ChairDayDuration.MinutesText(chairRows, ClinicDate, AppointmentStatus.Scheduled)</li>
+                        <li class="chair-blocking-completed">Completed chair-blocking minutes: @JdcV17ChairDayDuration.MinutesText(chairRows, ClinicDate, AppointmentStatus.Completed)</li>
+                    </ul>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
+    [Parameter] public DateOnly ClinicDate { get; set; }
+
+    private DateOnly? filterDate;
+    private IReadOnlyList<AppointmentDto>? filterSnapshot;
+    private int? selectedChair;
+    private string selectedStartBand = string.Empty;
+
+    protected override void OnParametersSet()
+    {
+        if (filterDate == ClinicDate && ReferenceEquals(filterSnapshot, Appointments)) return;
+        ClearWorklistFilters();
+        filterDate = ClinicDate;
+        filterSnapshot = Appointments;
+    }
+
+    private void ClearChairFilter() => selectedChair = null;
+
+    private void ClearWorklistFilters()
+    {
+        ClearChairFilter();
+        selectedStartBand = string.Empty;
+    }
+
+    private static IEnumerable<int> ChairNumbers(AppointmentDto[] rows) => rows.Select(row => row.ChairNumber).Distinct().Order();
+
+    private AppointmentDto[] ScheduledRows(AppointmentDto[] rows) => rows
+        .Where(row => row.Status == AppointmentStatus.Scheduled && (!selectedChair.HasValue || row.ChairNumber == selectedChair))
+        .Where(MatchesStartBand)
+        .ToArray();
+
+    private bool MatchesStartBand(AppointmentDto row)
+    {
+        if (selectedStartBand.Length == 0) return true;
+        if (JdcV14ClinicDay.Date(row.StartUtc) != ClinicDate) return false;
+        var beforeNoon = string.CompareOrdinal(JdcV14ClinicDay.Time(row.StartUtc), "12:00") < 0;
+        return selectedStartBand == "am" && beforeNoon || selectedStartBand == "pm" && !beforeNoon;
+    }
+
+    private static int Count(AppointmentDto[] rows, string status) => rows
+        .Count(row => string.Equals(row.Status, status, StringComparison.Ordinal));
+}

@@ -1,0 +1,145 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+<section class="patient-registry" aria-labelledby="jdc-v14-patients-heading">
+    <header class="registry-header">
+        <h2 id="jdc-v14-patients-heading">Patient registry</h2>
+        <p>Read-only synthetic patient records</p>
+    </header>
+    <label for="jdc-v14-patient-query">Search by name or clinic number</label>
+    <input id="jdc-v14-patient-query" type="search" autocomplete="off" @bind="query" @bind:event="oninput" @bind:after="ClearHiddenSelection" />
+    @{
+        var visible = Patients.Where(MatchesQuery).ToArray();
+        var selected = visible.FirstOrDefault(patient => patient.PatientId == selectedPatientId);
+    }
+    <p class="registry-status" role="status">@visible.Length patient(s) shown</p>
+    @if (Patients.Count == 0)
+    {
+        <p class="registry-empty">No patient records available.</p>
+    }
+    else if (visible.Length == 0)
+    {
+        <p class="registry-empty">No patients match your search.</p>
+    }
+    else
+    {
+        <ul class="patient-list" aria-label="Patient records" role="list">
+            @foreach (var patient in visible)
+            {
+                <li @key="patient.PatientId">
+                    <div class="patient-identity">
+                        <strong>@patient.FullName</strong>
+                        <span>Clinic number: @patient.ClinicNumber</span>
+                    </div>
+                    <span class="patient-status">@(patient.IsActive ? "Active" : "Inactive")</span>
+                    <button class="patient-summary-toggle" type="button"
+                            aria-label="@($"Patient summary for {patient.FullName}")"
+                            aria-pressed="@(patient.PatientId == selectedPatientId ? "true" : "false")"
+                            aria-controls="jdc-v16-patient-summary" @onclick="() => ToggleSummary(patient.PatientId)">Summary</button>
+                </li>
+            }
+        </ul>
+    }
+    <div id="jdc-v16-patient-summary" class="patient-summary-region" aria-live="polite">
+        @if (selected is not null)
+        {
+            <section class="patient-summary" aria-labelledby="jdc-v16-patient-summary-heading">
+                <h3 id="jdc-v16-patient-summary-heading">Selected patient</h3>
+                <dl>
+                    <dt>Name</dt><dd>@selected.FullName</dd>
+                    <dt>Clinic number</dt><dd>@selected.ClinicNumber</dd>
+                    <dt>Status</dt><dd>@(selected.IsActive ? "Active" : "Inactive")</dd>
+                </dl>
+                @if (ClinicDate is DateOnly day)
+                {
+                    var patientRows = SelectedAppointments(selected.PatientId, day);
+                    <div class="patient-day-appointments" aria-labelledby="jdc-v17-patient-appointments-heading">
+                        <h4 id="jdc-v17-patient-appointments-heading">Appointments on @day.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</h4>
+                        @if (patientRows.Length == 0)
+                        {
+                            <p class="patient-day-empty">No appointments for this patient in the loaded day.</p>
+                        }
+                        else
+                        {
+                            <ul class="patient-day-list" role="list" aria-label="Selected patient's appointments">
+                                @foreach (var row in patientRows)
+                                {
+                                    <li class="patient-day-appointment" @key="row.AppointmentId">
+                                        <strong>@JdcV14ClinicDay.DisplayTime(row.StartUtc, day) - @JdcV14ClinicDay.DisplayTime(row.EndUtc, day)</strong>
+                                        <span>Chair @row.ChairNumber / @JdcV14ClinicDay.StatusLabel(row.Status)</span>
+                                        @if (CanLinkReview(row.AppointmentId))
+                                        {
+                                            <button type="button" class="registry-review-toggle"
+                                                    aria-pressed="@(ReviewAppointmentId == row.AppointmentId ? "true" : "false")"
+                                                    aria-label="@ReviewLabel(row, day)" @onclick="() => ToggleReviewLink(row.AppointmentId)">
+                                                @ReviewAction(row.AppointmentId)
+                                            </button>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                }
+            </section>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = Array.Empty<PatientDetailsDto>();
+
+    [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
+    [Parameter] public DateOnly? ClinicDate { get; set; }
+    [Parameter] public EventCallback<Guid?> OnPatientSelectionChanged { get; set; }
+    [Parameter] public Guid? ReviewAppointmentId { get; set; }
+    [Parameter] public EventCallback<Guid?> OnReviewSelectionChanged { get; set; }
+
+    private string query = string.Empty;
+    private Guid? selectedPatientId;
+
+    protected override Task OnParametersSetAsync() => ClearHiddenSelection();
+
+    private Task ToggleSummary(Guid patientId)
+    {
+        if (!Patients.Any(patient => patient.PatientId == patientId && MatchesQuery(patient))) return Task.CompletedTask;
+        return SetSelection(selectedPatientId == patientId ? null : patientId);
+    }
+
+    private Task ClearHiddenSelection()
+    {
+        if (selectedPatientId is Guid patientId && !Patients.Any(patient => patient.PatientId == patientId && MatchesQuery(patient)))
+            return SetSelection(null);
+        return Task.CompletedTask;
+    }
+
+    private Task SetSelection(Guid? patientId)
+    {
+        if (selectedPatientId == patientId) return Task.CompletedTask;
+        selectedPatientId = patientId;
+        return OnPatientSelectionChanged.InvokeAsync(patientId);
+    }
+
+    private AppointmentDto[] SelectedAppointments(Guid patientId, DateOnly day) => JdcV14ClinicDay.Rows(Appointments, day)
+        .Where(row => row.PatientId == patientId).ToArray();
+
+    private bool CanLinkReview(Guid id) => OnReviewSelectionChanged.HasDelegate && ClinicDate is DateOnly day
+        && selectedPatientId is Guid patientId && Patients.Any(patient => patient.PatientId == patientId && MatchesQuery(patient))
+        && JdcV17ReschedulePreview.Eligible(day, Patients, Appointments).Any(row => row.AppointmentId == id && row.PatientId == patientId);
+
+    private Task ToggleReviewLink(Guid id) => CanLinkReview(id)
+        ? OnReviewSelectionChanged.InvokeAsync(ReviewAppointmentId == id ? null : id) : Task.CompletedTask;
+
+    private string ReviewAction(Guid id) => ReviewAppointmentId == id ? "Clear registry slot link" : "Use registry slot in both reviews";
+
+    private string ReviewLabel(AppointmentDto row, DateOnly day) =>
+        $"{ReviewAction(row.AppointmentId)}: {JdcV14ClinicDay.DisplayTime(row.StartUtc, day)} - {JdcV14ClinicDay.DisplayTime(row.EndUtc, day)}, Chair {row.ChairNumber}";
+
+    private bool MatchesQuery(PatientDetailsDto patient)
+    {
+        var search = query.Trim();
+        return search.Length == 0 || patient.FullName.Contains(search, StringComparison.OrdinalIgnoreCase)
+            || patient.ClinicNumber.Contains(search, StringComparison.OrdinalIgnoreCase);
+    }
+}

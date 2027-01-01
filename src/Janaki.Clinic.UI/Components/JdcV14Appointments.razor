@@ -1,0 +1,135 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+@{
+    var rows = VisibleAppointments();
+    var reviewableIds = ReviewableIds();
+}
+
+<section class="appointment-panel" aria-label="Appointments">
+    <header class="appointment-header">
+        <div>
+            <h2>Appointments</h2>
+            <p>@ClinicDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) · Kathmandu time</p>
+        </div>
+        <label class="status-filter">
+            Status
+            <select @bind="_status" @bind:after="ClearHiddenHandoff">
+                <option value="">All statuses</option>
+                <option value="@AppointmentStatus.Scheduled">Scheduled</option>
+                <option value="@AppointmentStatus.Completed">Completed</option>
+                <option value="@AppointmentStatus.Cancelled">Cancelled</option>
+                <option value="@AppointmentStatus.NoShow">No-show</option>
+            </select>
+        </label>
+    </header>
+    @if (FocusedPatientIsScoped)
+    {
+        <label class="patient-only-filter" for="jdc-v18-patient-only">
+            <input id="jdc-v18-patient-only" type="checkbox" @bind="showFocusedOnly" @bind:after="ClearHiddenHandoff" />
+            Show selected patient only
+        </label>
+    }
+    <p class="appointment-count" role="status">@rows.Length appointment(s) shown</p>
+    @if (rows.Length == 0)
+    {
+        <p class="appointment-empty">@(showFocusedOnly && FocusedPatientIsScoped
+            ? "No appointments for the selected patient match this date and status."
+            : "No appointments match this date and status.")</p>
+    }
+    else
+    {
+        <ul class="appointment-list" role="list">
+            @foreach (var row in rows)
+            {
+                <li class="appointment-card" @key="row.AppointmentId">
+                    <div class="appointment-time">
+                        <time datetime="@(row.StartUtc.ToString("O", CultureInfo.InvariantCulture))">@DisplayTime(row.StartUtc)</time>
+                        <span>–</span>
+                        <time datetime="@(row.EndUtc.ToString("O", CultureInfo.InvariantCulture))">@DisplayTime(row.EndUtc)</time>
+                    </div>
+                    <div class="appointment-patient">
+                        <strong>@JdcV14ClinicDay.PatientLabel(row.PatientId, Patients)</strong>
+                        <span>Chair @row.ChairNumber</span>
+                    </div>
+                    <span class="appointment-status">@JdcV14ClinicDay.StatusLabel(row.Status)</span>
+                    @if (OnReviewSelectionChanged.HasDelegate && reviewableIds.Contains(row.AppointmentId))
+                    {
+                        <button type="button" class="appointment-review-link"
+                                aria-pressed="@(ReviewAppointmentId == row.AppointmentId ? "true" : "false")"
+                                @onclick="() => ToggleReviewSource(row.AppointmentId)">
+                            @(ReviewAppointmentId == row.AppointmentId ? "Clear linked selection" : "Use in both reviews")
+                        </button>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = [];
+
+    [Parameter]
+    public DateOnly ClinicDate { get; set; }
+
+    [Parameter] public Guid? FocusedPatientId { get; set; }
+    [Parameter] public Guid? ReviewAppointmentId { get; set; }
+    [Parameter] public EventCallback<Guid?> OnReviewSelectionChanged { get; set; }
+
+    private string _status = string.Empty;
+    private bool showFocusedOnly;
+    private Guid? previousReviewAppointmentId;
+    private (Guid? PatientId, DateOnly Day, IReadOnlyList<PatientDetailsDto>? Patients, IReadOnlyList<AppointmentDto>? Appointments) previous;
+
+    private bool FocusedPatientIsScoped => FocusedPatientId is Guid patientId && Patients.Any(patient => patient.PatientId == patientId);
+
+    protected override void OnParametersSet()
+    {
+        if (!FocusedPatientIsScoped || previous.PatientId != FocusedPatientId || previous.Day != ClinicDate
+            || !ReferenceEquals(previous.Patients, Patients) || !ReferenceEquals(previous.Appointments, Appointments))
+            showFocusedOnly = false;
+        previous = (FocusedPatientId, ClinicDate, Patients, Appointments);
+        RevealIncomingReview();
+    }
+
+    private void RevealIncomingReview()
+    {
+        if (ReviewAppointmentId is Guid id && id != previousReviewAppointmentId &&
+            ReviewableIds().Contains(id) && !VisibleAppointments().Any(row => row.AppointmentId == id))
+        {
+            _status = string.Empty;
+            showFocusedOnly = false;
+        }
+        previousReviewAppointmentId = ReviewAppointmentId;
+    }
+
+    private AppointmentDto[] VisibleAppointments()
+    {
+        var filterPatient = showFocusedOnly && FocusedPatientIsScoped;
+        return JdcV14ClinicDay.Rows(Appointments, ClinicDate)
+            .Where(row => _status.Length == 0 || string.Equals(row.Status, _status, StringComparison.Ordinal))
+            .Where(row => !filterPatient || row.PatientId == FocusedPatientId)
+            .ToArray();
+    }
+
+    private HashSet<Guid> ReviewableIds() => JdcV17ReschedulePreview.Eligible(ClinicDate, Patients, Appointments)
+        .Select(row => row.AppointmentId).ToHashSet();
+
+    private Task ToggleReviewSource(Guid id)
+    {
+        if (!ReviewableIds().Contains(id) || !VisibleAppointments().Any(row => row.AppointmentId == id))
+            return Task.CompletedTask;
+        return OnReviewSelectionChanged.InvokeAsync(ReviewAppointmentId == id ? null : id);
+    }
+
+    private Task ClearHiddenHandoff() => ReviewAppointmentId is Guid id &&
+        !VisibleAppointments().Any(row => row.AppointmentId == id)
+        ? OnReviewSelectionChanged.InvokeAsync(null) : Task.CompletedTask;
+
+    private string DisplayTime(DateTimeOffset instant) => JdcV14ClinicDay.DisplayTime(instant, ClinicDate);
+}

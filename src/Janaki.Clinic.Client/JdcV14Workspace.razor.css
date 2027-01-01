@@ -1,0 +1,9 @@
+.v14-workspace { max-width: 76rem; margin: auto; padding: clamp(0.75rem, 3vw, 2rem); display: grid; gap: 1.25rem; }
+.workspace-header { padding: clamp(1rem, 4vw, 2rem); background: #e3eee8; border: 1px solid #bfd4c9; border-radius: 1rem; }
+.workspace-brand { color: #15574e; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; }
+.workspace-header h1 { margin: 0.25rem 0; font-family: Georgia, serif; color: #143b34; }
+.workspace-header label { display: block; font-weight: 600; }
+.workspace-header select { max-width: 100%; min-height: 44px; margin-top: 0.25rem; padding: 0.5rem; border-radius: 0.4rem; border: 1px solid #536c64; background: white; color: #15362f; }
+.workspace-header select:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
+.workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 1.25rem; align-items: start; }
+@media (max-width: 760px) { .workspace-grid { grid-template-columns: minmax(0, 1fr); } }

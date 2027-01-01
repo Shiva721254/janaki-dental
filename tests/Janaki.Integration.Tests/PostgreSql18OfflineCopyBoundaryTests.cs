@@ -77,6 +77,43 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
         Assert.DoesNotContain(copy.Patients, row => row.PatientId == unscheduled);
     }
 
+    [Theory]
+    [InlineData(AppointmentStatus.Cancelled)]
+    [InlineData(AppointmentStatus.NoShow)]
+    public async Task OfflineCopyOmitsDemographicsForCancelledOrNoShowOnlyPatient(string terminalStatus)
+    {
+        using var key = new SyntheticSyncKey();
+        using var provider = BuildProvider(keyProvider: key);
+        using var scope = provider.CreateScope();
+        var identity = await SeedSyncIdentityAsync(scope.ServiceProvider, ClinicRole.Receptionist);
+        var setup = await SeedBookingAsync(scope.ServiceProvider);
+        var scheduled = await SeedOfflineBookingAsync(scope, setup, setup.Dentist, 1);
+        var terminal = await SeedTerminalBookingAsync(scope, setup, terminalStatus);
+        var copy = await scope.ServiceProvider.GetRequiredService<IOfflineCopyService>().GetAsync(identity.Token, CancellationToken.None);
+        AssertTerminalPatientMinimized(copy, scheduled, terminal);
+    }
+
+    private static async Task<AppointmentDto> SeedTerminalBookingAsync(IServiceScope scope, BookingSetup setup, string status)
+    {
+        var otherPatient = await CreateUnscheduledPatientAsync(scope, setup.Reception);
+        var clock = scope.ServiceProvider.GetRequiredService<IClinicClock>();
+        var local = clock.ToClinicTime(clock.UtcNow);
+        var start = new DateTimeOffset(local.Date, local.Offset).ToUniversalTime();
+        var id = await BookAtAsync(scope, setup with { Patient = otherPatient }, start);
+        var changed = await AppointmentService(scope).ChangeStatusAsync(setup.Reception, id, new(1, status), CancellationToken.None);
+        Assert.Equal("accepted", changed.Outcome);
+        Assert.Equal(status, changed.Appointment?.Status);
+        return Assert.IsType<AppointmentDto>(changed.Appointment);
+    }
+
+    private static void AssertTerminalPatientMinimized(OfflineCopyDto copy, CreateAppointmentRequest scheduled, AppointmentDto terminal)
+    {
+        Assert.Contains(copy.Appointments, row => row.AppointmentId == scheduled.AppointmentId);
+        Assert.Contains(copy.Appointments, row => row.AppointmentId == terminal.AppointmentId && row.Status == terminal.Status);
+        Assert.Contains(copy.Patients, row => row.PatientId == scheduled.PatientId);
+        Assert.DoesNotContain(copy.Patients, row => row.PatientId == terminal.PatientId);
+    }
+
     private static async Task<Guid[]> SeedBoundaryBookingsAsync(IServiceScope scope, BookingSetup setup)
     {
         var clock = scope.ServiceProvider.GetRequiredService<IClinicClock>();

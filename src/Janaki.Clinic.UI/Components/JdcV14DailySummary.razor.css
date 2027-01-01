@@ -1,0 +1,29 @@
+.daily-summary { padding: 1rem; border: 1px solid #cad6ce; border-radius: 0.8rem; background: #fff; }
+.daily-summary h2 { margin: 0 0 0.8rem; font-size: 1.15rem; color: #143b34; }
+.summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 0.75rem; margin: 0; }
+.summary-grid div { padding: 0.65rem; background: #eff5f0; border-radius: 0.5rem; }
+.summary-grid dt { font-size: 0.88rem; color: #31574e; }
+.summary-grid dd { font-size: 1.65rem; font-weight: 700; margin: 0; color: #143b34; }
+.summary-blocking-duration { padding: .75rem; margin-top: .75rem; background: #eff5f0; border-radius: .5rem; overflow-wrap: anywhere; }
+.summary-blocking-duration p { margin: 0 0 .25rem; }
+.summary-blocking-scheduled, .summary-blocking-completed { font-weight: 600; }
+.summary-blocking-duration .summary-blocking-note { margin: .5rem 0 0; color: #31574e; font-size: .85rem; }
+
+.daily-summary h3 { margin: 1.25rem 0 .65rem; font-size: 1rem; color: #143b34; }
+.chair-summary-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin: 0; padding: 0; list-style: none; }
+.chair-summary-card { min-width: 0; padding: .75rem; border: 1px solid #cad6ce; border-radius: .5rem; overflow-wrap: anywhere; }
+.chair-summary-card h4 { margin: 0; font-size: 1rem; color: #143b34; }
+.chair-summary-total { margin: .25rem 0 .5rem; font-weight: 600; }
+.chair-status-list { margin: 0; padding: 0; display: grid; gap: .25rem; list-style: none; font-size: .9rem; }
+.chair-summary-empty { margin: 0; color: #31574e; }
+
+.scheduled-worklist { margin-top: .75rem; border: 1px solid #cad6ce; border-radius: .5rem; padding: .75rem; overflow-wrap: anywhere; }
+.scheduled-worklist h3 { margin: 0 0 .4rem; }
+.scheduled-worklist-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .75rem; }
+.scheduled-worklist-filters select, .scheduled-worklist-filters button { max-width: 100%; min-height: 2.75rem; padding: .5rem; border: 1px solid #718c80; border-radius: .4rem; background: #fff; color: #143b34; }
+.scheduled-worklist-filters select:focus-visible, .scheduled-worklist-filters button:focus-visible { outline: 2px solid #143b34; outline-offset: 2px; }
+.scheduled-worklist-count { margin: 0 0 .5rem; font-weight: 600; }
+.scheduled-worklist-list { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; }
+.scheduled-worklist-slot { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; padding: .5rem; background: #eff5f0; border-radius: .4rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.scheduled-worklist-empty, .scheduled-worklist-note, .scheduled-worklist-time-note { margin: .5rem 0 0; color: #31574e; font-size: .85rem; }
+.scheduled-worklist-time-note { margin: 0 0 .75rem; }

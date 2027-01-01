@@ -17,8 +17,10 @@ internal sealed class MutableTestClock(DateTimeOffset startUtc) : IClinicClock
     public DateTimeOffset ToClinicTime(DateTimeOffset utcInstant) => utcInstant.ToOffset(TimeSpan.FromMinutes(345));
 }
 
-internal sealed class AccessTestContext
+internal sealed class AccessTestContext : IDisposable
 {
+    private readonly DirectoryInfo _keyDirectory = Directory.CreateTempSubdirectory("jdc-access-tests-");
+    private readonly ServiceProvider _provider;
     public const string BootstrapToken = "bootstrap-secret-token-2026";
     public MutableTestClock Clock { get; } = new(new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero));
     public IAccessAuthenticationPort Auth { get; }
@@ -32,13 +34,13 @@ internal sealed class AccessTestContext
 
     public AccessTestContext()
     {
-        var provider = BuildProvider(Clock);
-        Auth = provider.GetRequiredService<IAccessAuthenticationPort>();
-        Accounts = provider.GetRequiredService<IStaffAccountManagementPort>();
-        Devices = provider.GetRequiredService<IDeviceRegistryPort>();
-        Audit = provider.GetRequiredService<IActivityAuditPort>();
-        Authorization = provider.GetRequiredService<IAuthorizationPort>();
-        Totp = provider.GetRequiredService<ITotpCodeProvider>();
+        _provider = BuildProvider(Clock, _keyDirectory.FullName);
+        Auth = _provider.GetRequiredService<IAccessAuthenticationPort>();
+        Accounts = _provider.GetRequiredService<IStaffAccountManagementPort>();
+        Devices = _provider.GetRequiredService<IDeviceRegistryPort>();
+        Audit = _provider.GetRequiredService<IActivityAuditPort>();
+        Authorization = _provider.GetRequiredService<IAuthorizationPort>();
+        Totp = _provider.GetRequiredService<ITotpCodeProvider>();
     }
 
     public async Task<CreatedStaffAccountDto> BootstrapOwnerAndDeviceAsync(string username = "owner.root")
@@ -72,10 +74,17 @@ internal sealed class AccessTestContext
         return Totp.GenerateCode(staff.TotpSecretBase32, Clock.UtcNow);
     }
 
-    private static ServiceProvider BuildProvider(IClinicClock clock)
+    public void Dispose()
+    {
+        _provider.Dispose();
+        _keyDirectory.Delete(recursive: true);
+        GC.SuppressFinalize(this);
+    }
+
+    private static ServiceProvider BuildProvider(IClinicClock clock, string keysDirectory)
     {
         var services = new ServiceCollection();
-        services.AddJanakiInfrastructure(allowInMemoryFallback: true);
+        services.AddJanakiInfrastructure(allowInMemoryFallback: true, dataProtectionKeysDirectory: keysDirectory);
         services.AddAccessModule();
         services.AddSingleton(clock);
         return services.BuildServiceProvider();
@@ -87,7 +96,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public void ProvisionalPermissionMatrixEnforcesLeastPrivilegeAcrossAllFiveRoles()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         Assert.False(ctx.Authorization.HasPermission([ClinicRole.Receptionist], ClinicPermissions.ClinicalRead));
         Assert.False(ctx.Authorization.HasPermission([ClinicRole.DentalAssistant], ClinicPermissions.ClinicalWrite));
         Assert.False(ctx.Authorization.HasPermission([ClinicRole.Dentist], ClinicPermissions.AccessAccountsManage));
@@ -99,7 +108,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public void MultiRoleStaffAccountReceivesUnionOfProvisionalPermissions()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var perms = ctx.Authorization.ResolvePermissions([ClinicRole.Owner, ClinicRole.Dentist]);
         Assert.Contains(ClinicPermissions.ClinicalWrite, perms);
         Assert.Contains(ClinicPermissions.ExportFull, perms);
@@ -109,7 +118,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task BootstrapRequiresConfiguredTokenEnrollsInitialDeviceAndRunsOnlyOnce()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var badReq = new BootstrapOwnerRequest("wrong", "owner.1", "Owner", "StrongPass#2026");
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             ctx.Accounts.BootstrapInitialOwnerAsync(badReq, AccessTestContext.BootstrapToken, CancellationToken.None));
@@ -123,7 +132,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task AdministratorCannotSelfPromoteCreateOwnerOrResetOwnerMfa()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         var admin = await ctx.CreateStaffByOwnerAsync(owner, "admin.1", ClinicRole.Administrator);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
@@ -137,7 +146,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task PasswordPolicyRejectsShortWeakAndBreachedPasswords()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         await Assert.ThrowsAsync<ArgumentException>(() =>
             ctx.Accounts.CreateAccountAsync(owner.AccountId, new CreateStaffAccountRequest("u1", "U1", "Short1!", [ClinicRole.Dentist], ctx.NextTotp(owner)), CancellationToken.None));
@@ -150,7 +159,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task FailedPasswordAttemptsLockOutAccountAfterFiveFailures()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         LoginResultDto? last = null;
         for (var i = 0; i < 5; i++)
@@ -162,7 +171,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task StepUpMfaEnforcesRateLimitLockoutAfterFiveInvalidAttempts()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         for (var i = 0; i < 5; i++)
             Assert.False(await ctx.Auth.VerifyStepUpMfaAsync(owner.AccountId, "000000", CancellationToken.None));
@@ -172,7 +181,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task TotpRejectsReplayAndLocksOutAfterFiveInvalidMfaAttempts()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         var code = ctx.NextTotp(owner);
         var first = await ctx.Auth.LoginAsync(new LoginRequest(owner.Username, "StrongPass#2026", code, ctx.DeviceId, ctx.DeviceCredential), null, CancellationToken.None);
@@ -187,7 +196,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task SharedWorkstationRejectsRememberedMfaAndImpersonatedDevices()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         var badDev = await ctx.Auth.LoginAsync(new LoginRequest(owner.Username, "StrongPass#2026", ctx.NextTotp(owner), ctx.DeviceId, "fake-cred"), null, CancellationToken.None);
         Assert.Equal("device_untrusted", badDev.ErrorCode);
@@ -198,7 +207,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task RecoveryCodeIsSingleUseAndInvalidatedAfterMfaReset()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         var staff = await ctx.CreateStaffByOwnerAsync(owner, "dr.rec", ClinicRole.Dentist);
         var oldCode = staff.RecoveryCodes.First();
@@ -213,7 +222,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task AccountDeactivationAndRoleChangeImmediatelyRevokeActiveSessions()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         var staff = await ctx.CreateStaffByOwnerAsync(owner, "dr.target", ClinicRole.Dentist);
         var session = await ctx.LoginWithFreshTotpAsync(staff);
@@ -226,7 +235,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task SessionExpiresAfterIdleTimeoutAndAbsoluteTwelveHourLimit()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         var login = await ctx.LoginWithFreshTotpAsync(owner);
         ctx.Clock.Advance(TimeSpan.FromMinutes(10));
@@ -239,7 +248,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task PasswordChangeAndAdminResetRevokeSessionsAndRequireStepUpMfa()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         var staff = await ctx.CreateStaffByOwnerAsync(owner, "dr.pw", ClinicRole.Dentist);
         var session = await ctx.LoginWithFreshTotpAsync(staff);
@@ -253,7 +262,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task DeviceEnrollmentRequiresStepUpMfaAndReactivationInvalidatesStaleSessions()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         var session = await ctx.LoginWithFreshTotpAsync(owner);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
@@ -267,7 +276,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task FailedAccountSwitchRevokesPriorAuthenticatedSession()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         var login = await ctx.LoginWithFreshTotpAsync(owner);
         var badReq = new LoginRequest("unknown.user", "WrongPass#123", "123456", ctx.DeviceId, ctx.DeviceCredential);
@@ -278,7 +287,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task SecretBearingAccessRecordsRedactSensitiveFieldsInToString()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         var loginReq = new LoginRequest(owner.Username, "TopSecretPass#1", "654321", ctx.DeviceId, "DevSecret#99");
         var loginRes = await ctx.LoginWithFreshTotpAsync(owner);
@@ -291,7 +300,7 @@ public sealed class AccessModuleSecurityTests
     [Fact]
     public async Task InMemoryStoresEnforceUsernameUniquenessAndAtomicSessionRevocation()
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var owner = await ctx.BootstrapOwnerAndDeviceAsync();
         await ctx.CreateStaffByOwnerAsync(owner, "dup.user", ClinicRole.Dentist);
         await Assert.ThrowsAsync<InvalidOperationException>(() => ctx.CreateStaffByOwnerAsync(owner, "DUP.USER", ClinicRole.Receptionist));

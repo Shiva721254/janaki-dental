@@ -1,0 +1,336 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+@{
+    var filtered = FilteredPatients();
+}
+
+<section class="patient-editor-panel" aria-labelledby="patient-editor-heading">
+    <header class="pe-toolbar">
+        <div class="pe-title-group">
+            <h2 id="patient-editor-heading">Patients</h2>
+            <span class="pe-count-pill">@Patients.Count</span>
+        </div>
+
+        <div class="pe-toolbar-controls">
+            <div class="pe-search-wrap">
+                <label class="sr-only" for="pe-search-input">Search patients</label>
+                <input
+                    id="pe-search-input"
+                    type="search"
+                    class="pe-search-input"
+                    placeholder="Search name, clinic no., phone…"
+                    @bind="searchQuery"
+                    @bind:event="oninput" />
+            </div>
+            <button
+                type="button"
+                class="pe-btn @(activeDrawer == "create" ? "pe-btn-secondary" : "pe-btn-primary")"
+                aria-expanded="@(activeDrawer == "create")"
+                @onclick="ToggleCreateDrawer">
+                @(activeDrawer == "create" ? "Close Form" : "+ Register Patient")
+            </button>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="pe-feedback is-status" role="status" aria-live="polite">@StatusMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <div class="pe-feedback is-error" role="alert">@ErrorMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(localFeedback))
+    {
+        <div class="pe-feedback is-error" role="alert">@localFeedback</div>
+    }
+
+    <div class="pe-layout @(activeDrawer is not null ? "has-drawer" : string.Empty)">
+        <article class="pe-card pe-directory-card" aria-labelledby="pe-directory-title">
+            <div class="pe-card-head">
+                <h3 id="pe-directory-title">Patient Directory</h3>
+                <span class="pe-meta">@filtered.Length shown</span>
+            </div>
+
+            @if (filtered.Length == 0)
+            {
+                <p class="pe-empty">No patients match your search.</p>
+            }
+            else
+            {
+                <ul class="pe-directory-list" role="list">
+                    @foreach (var p in filtered)
+                    {
+                        var isActive = ActivePatient?.PatientId == p.PatientId;
+                        <li class="pe-directory-row @(isActive ? "is-active" : string.Empty)" @key="p.PatientId">
+                            <div class="pe-row-main">
+                                <div class="pe-row-title">
+                                    <strong>@p.FullName</strong>
+                                    <span class="pe-clinic-no">@p.ClinicNumber</span>
+                                    @if (isActive)
+                                    {
+                                        <span class="pe-active-tag">Active</span>
+                                    }
+                                </div>
+                                <p class="pe-row-meta">
+                                    <span>@(string.IsNullOrWhiteSpace(p.Phone) ? "No phone" : p.Phone)</span>
+                                    @if (p.DateOfBirth.HasValue)
+                                    {
+                                        <span>· DOB @p.DateOfBirth.Value.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(p.NotesNonClinical))
+                                    {
+                                        <span>· @p.NotesNonClinical</span>
+                                    }
+                                </p>
+                            </div>
+                            <div class="pe-row-actions">
+                                <button type="button" class="pe-btn pe-btn-ghost @(isActive ? "is-current" : string.Empty)" @onclick="() => SelectPatientAsync(p.PatientId)">
+                                    @(isActive ? "Selected" : "Select")
+                                </button>
+                                <button type="button" class="pe-btn pe-btn-ghost" @onclick="() => OpenClinicalAsync(p.PatientId)">Chart</button>
+                                <button type="button" class="pe-btn pe-btn-ghost" @onclick="() => OpenBillingAsync(p.PatientId)">Bill</button>
+                                <button type="button" class="pe-btn pe-btn-subtle" @onclick="() => OpenEditForPatientAsync(p.PatientId)">Edit</button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </article>
+
+        @if (activeDrawer == "create")
+        {
+            <article class="pe-card pe-drawer-card" aria-labelledby="pe-create-title">
+                <div class="pe-card-head">
+                    <h3 id="pe-create-title">Register New Patient</h3>
+                    <button type="button" class="pe-close-btn" aria-label="Close register form" @onclick="CloseDrawer">✕</button>
+                </div>
+                <form class="pe-form" @onsubmit="SubmitCreateAsync" @onsubmit:preventDefault>
+                    <div class="pe-field">
+                        <label for="pe-new-clinic-no">Clinic Number <span aria-hidden="true">*</span></label>
+                        <input id="pe-new-clinic-no" type="text" @bind="newClinicNumber" @bind:event="oninput" placeholder="e.g. JDC-SYN-004" required />
+                    </div>
+
+                    @if (HasDuplicateClinicNumber)
+                    {
+                        <div class="pe-feedback is-warning" role="alert">
+                            Duplicate clinic number: <strong>@newClinicNumber.Trim()</strong> is already assigned.
+                        </div>
+                    }
+
+                    <div class="pe-field">
+                        <label for="pe-new-fullname">Full Name <span aria-hidden="true">*</span></label>
+                        <input id="pe-new-fullname" type="text" @bind="newFullName" placeholder="e.g. Pratiksha Adhikari (Synthetic)" required />
+                    </div>
+
+                    <div class="pe-field-row">
+                        <div class="pe-field">
+                            <label for="pe-new-phone">Phone (Nepal)</label>
+                            <input id="pe-new-phone" type="tel" @bind="newPhone" placeholder="+977-9800000199" />
+                        </div>
+                        <div class="pe-field">
+                            <label for="pe-new-dob">Date of Birth</label>
+                            <input id="pe-new-dob" type="date" value="@newDobString" @onchange="e => newDobString = e.Value?.ToString() ?? string.Empty" />
+                        </div>
+                    </div>
+
+                    <div class="pe-field">
+                        <label for="pe-new-notes">Non-Clinical Notes</label>
+                        <textarea id="pe-new-notes" rows="2" @bind="newNotes" placeholder="Preferred language, contact notes"></textarea>
+                    </div>
+
+                    <div class="pe-actions">
+                        <button type="submit" class="pe-btn pe-btn-primary" disabled="@(IsBusy || HasDuplicateClinicNumber)">
+                            @(IsBusy ? "Saving…" : "Register Patient")
+                        </button>
+                        <button type="button" class="pe-btn pe-btn-secondary" @onclick="ResetCreateForm" disabled="@IsBusy">
+                            Clear
+                        </button>
+                    </div>
+                </form>
+            </article>
+        }
+        else if (activeDrawer == "edit")
+        {
+            <article class="pe-card pe-drawer-card" aria-labelledby="pe-edit-title">
+                <div class="pe-card-head">
+                    <h3 id="pe-edit-title">Edit Demographics</h3>
+                    <button type="button" class="pe-close-btn" aria-label="Close edit form" @onclick="CloseDrawer">✕</button>
+                </div>
+                @if (ActivePatient is null)
+                {
+                    <p class="pe-empty">Select a patient from the directory to edit demographics.</p>
+                }
+                else
+                {
+                    <p class="pe-active-badge">
+                        <strong>@ActivePatient.ClinicNumber</strong>
+                        <span class="pe-version">v@(ActivePatient.RowVersion)</span>
+                    </p>
+                    <form class="pe-form" @onsubmit="SubmitUpdateAsync" @onsubmit:preventDefault>
+                        <div class="pe-field">
+                            <label for="pe-edit-fullname">Full Name <span aria-hidden="true">*</span></label>
+                            <input id="pe-edit-fullname" type="text" @bind="editFullName" required />
+                        </div>
+
+                        <div class="pe-field-row">
+                            <div class="pe-field">
+                                <label for="pe-edit-phone">Phone (Nepal)</label>
+                                <input id="pe-edit-phone" type="tel" @bind="editPhone" placeholder="+977-9800000101" />
+                            </div>
+                            <div class="pe-field">
+                                <label for="pe-edit-dob">Date of Birth</label>
+                                <input id="pe-edit-dob" type="date" value="@editDobString" @onchange="e => editDobString = e.Value?.ToString() ?? string.Empty" />
+                            </div>
+                        </div>
+
+                        <div class="pe-field">
+                            <label for="pe-edit-notes">Non-Clinical Notes</label>
+                            <textarea id="pe-edit-notes" rows="2" @bind="editNotes"></textarea>
+                        </div>
+
+                        <div class="pe-actions">
+                            <button type="submit" class="pe-btn pe-btn-primary" disabled="@IsBusy">
+                                @(IsBusy ? "Updating…" : "Save Changes")
+                            </button>
+                            <button type="button" class="pe-btn pe-btn-secondary" @onclick="SyncEditFields" disabled="@IsBusy">
+                                Revert
+                            </button>
+                        </div>
+                    </form>
+                }
+            </article>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter] public PatientDetailsDto? ActivePatient { get; set; }
+    [Parameter] public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = [];
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public string? StatusMessage { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public EventCallback<CreatePatientRequest> OnCreatePatient { get; set; }
+    [Parameter] public EventCallback<(Guid PatientId, UpdatePatientRequest Request)> OnUpdatePatient { get; set; }
+    [Parameter] public EventCallback<Guid> OnSelectPatient { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpenClinical { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpenBilling { get; set; }
+
+    private string searchQuery = string.Empty;
+    private string? activeDrawer;
+
+    private string newClinicNumber = string.Empty;
+    private string newFullName = string.Empty;
+    private string newPhone = string.Empty;
+    private string newDobString = string.Empty;
+    private string newNotes = string.Empty;
+
+    private Guid? syncedPatientId;
+    private long syncedRowVersion;
+    private string editFullName = string.Empty;
+    private string editPhone = string.Empty;
+    private string editDobString = string.Empty;
+    private string editNotes = string.Empty;
+    private string? localFeedback;
+
+    private bool HasDuplicateClinicNumber =>
+        !string.IsNullOrWhiteSpace(newClinicNumber) &&
+        Patients.Any(p => string.Equals(p.ClinicNumber.Trim(), newClinicNumber.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    protected override void OnParametersSet()
+    {
+        if (ActivePatient is null) return;
+        if (syncedPatientId == ActivePatient.PatientId && syncedRowVersion == ActivePatient.RowVersion) return;
+        SyncEditFields();
+    }
+
+    private PatientDetailsDto[] FilteredPatients()
+    {
+        var q = searchQuery.Trim();
+        if (string.IsNullOrEmpty(q)) return [.. Patients];
+        return Patients.Where(p => MatchesQuery(p, q)).ToArray();
+    }
+
+    private static bool MatchesQuery(PatientDetailsDto p, string q) =>
+        p.FullName.Contains(q, StringComparison.OrdinalIgnoreCase)
+        || p.ClinicNumber.Contains(q, StringComparison.OrdinalIgnoreCase)
+        || (!string.IsNullOrWhiteSpace(p.Phone) && p.Phone.Contains(q, StringComparison.OrdinalIgnoreCase));
+
+    private void ToggleCreateDrawer() => activeDrawer = activeDrawer == "create" ? null : "create";
+
+    private void CloseDrawer() => activeDrawer = null;
+
+    private Task SelectPatientAsync(Guid patientId) => OnSelectPatient.InvokeAsync(patientId);
+
+    private Task OpenClinicalAsync(Guid patientId) => OnOpenClinical.InvokeAsync(patientId);
+
+    private Task OpenBillingAsync(Guid patientId) => OnOpenBilling.InvokeAsync(patientId);
+
+    private async Task OpenEditForPatientAsync(Guid patientId)
+    {
+        if (ActivePatient?.PatientId != patientId) await OnSelectPatient.InvokeAsync(patientId);
+        activeDrawer = "edit";
+        localFeedback = null;
+    }
+
+    private void SyncEditFields()
+    {
+        if (ActivePatient is null) return;
+        syncedPatientId = ActivePatient.PatientId;
+        syncedRowVersion = ActivePatient.RowVersion;
+        editFullName = ActivePatient.FullName;
+        editPhone = ActivePatient.Phone ?? string.Empty;
+        editDobString = ActivePatient.DateOfBirth?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+        editNotes = ActivePatient.NotesNonClinical;
+    }
+
+    private async Task SubmitCreateAsync()
+    {
+        localFeedback = ValidateCreate();
+        if (localFeedback is not null) return;
+        var demographics = BuildDemographics(newFullName, newPhone, newDobString, newNotes);
+        var req = new CreatePatientRequest(Guid.NewGuid(), newClinicNumber.Trim(), demographics);
+        await OnCreatePatient.InvokeAsync(req);
+        ResetCreateForm();
+        activeDrawer = null;
+    }
+
+    private string? ValidateCreate()
+    {
+        if (string.IsNullOrWhiteSpace(newClinicNumber)) return "Clinic number is required.";
+        if (HasDuplicateClinicNumber) return $"Clinic number '{newClinicNumber.Trim()}' is already in use.";
+        if (string.IsNullOrWhiteSpace(newFullName)) return "Full name is required.";
+        return null;
+    }
+
+    private async Task SubmitUpdateAsync()
+    {
+        if (ActivePatient is null) return;
+        localFeedback = string.IsNullOrWhiteSpace(editFullName) ? "Full name is required." : null;
+        if (localFeedback is not null) return;
+        var demographics = BuildDemographics(editFullName, editPhone, editDobString, editNotes);
+        var req = new UpdatePatientRequest(ActivePatient.RowVersion, demographics);
+        await OnUpdatePatient.InvokeAsync((ActivePatient.PatientId, req));
+    }
+
+    private void ResetCreateForm()
+    {
+        newClinicNumber = string.Empty;
+        newFullName = string.Empty;
+        newPhone = string.Empty;
+        newDobString = string.Empty;
+        newNotes = string.Empty;
+        localFeedback = null;
+    }
+
+    private static PatientDemographicsInput BuildDemographics(string fullName, string phone, string dobText, string notes)
+    {
+        var dob = DateOnly.TryParseExact(dobText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed
+            : (DateOnly?)null;
+        var cleanPhone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
+        var cleanNotes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+        return new PatientDemographicsInput(fullName.Trim(), cleanPhone, dob, cleanNotes);
+    }
+}

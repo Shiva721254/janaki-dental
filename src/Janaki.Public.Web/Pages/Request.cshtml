@@ -3,6 +3,12 @@
 @using Janaki.Public.Web.Domain
 @{
     ViewData["Title"] = "Request a visit";
+    ViewData["Description"] = "Explore a synthetic visit request for Janaki Dental Clinic; no real booking is created.";
+    var invalid = Model.Outcome == RequestOutcome.Invalid;
+    var treatmentInvalid = invalid && Model.Treatment is null;
+    var dateInvalid = invalid && Model.PreferredDate is null;
+    var contactInvalid = invalid && Model.Contact is null;
+    var behalfInvalid = invalid && Model.OnBehalf is null;
 }
 <h1>Request a visit</h1>
 <p>This synthetic test does not book an appointment. Select only the provided fictional values.</p>
@@ -12,13 +18,61 @@
 }
 @if (Model.Outcome is RequestOutcome.Received or RequestOutcome.Replayed)
 {
-    <section class="status" role="status"><h2>Example request received</h2><p>No appointment is confirmed, and no contact will be made.</p><a asp-page="/Request">Start another example</a></section>
+    <section class="status" role="status" aria-labelledby="request-receipt-heading">
+        <h2 id="request-receipt-heading">Example request received</h2>
+        @if (Model.Outcome == RequestOutcome.Replayed)
+        {
+            <p>This identical example was already received. No additional example was created.</p>
+        }
+        <p>No appointment is confirmed, and no contact will be made. This receipt does not check appointment availability.</p>
+        @if (Model.Treatment is ("exam-demo" or "cleaning-demo") && Model.PreferredDate is not null
+            && Model.Contact is ("0000000000" or "0000000001") && Model.OnBehalf is ("self" or "other"))
+        {
+            <h3 id="request-receipt-summary-heading">Fictional request summary</h3>
+            <dl id="request-receipt-details" aria-labelledby="request-receipt-summary-heading">
+                <dt>Example treatment</dt>
+                <dd>@(Model.Treatment == "exam-demo" ? "Consultation (demo)" : "Cleaning (demo)")</dd>
+                <dt>Preferred date (not confirmed)</dt>
+                <dd>@Model.PreferredDate</dd>
+                <dt>Fictional contact number</dt>
+                <dd>@(Model.Contact == "0000000000" ? "0000000000 (demo)" : "0000000001 (demo)")</dd>
+                <dt>Request for</dt>
+                <dd>@(Model.OnBehalf == "self" ? "Myself (demo)" : "Another person (demo)")</dd>
+            </dl>
+        }
+        <p>To explore different fictional choices, start a new example.</p>
+        <a class="button" asp-page="/Request">Start another example</a>
+    </section>
 }
 else
 {
     @if (Model.Outcome == RequestOutcome.Invalid)
     {
-        <p class="error" role="alert">Please select a valid demo treatment, date, contact and request type.</p>
+        <section class="error" role="alert" aria-labelledby="request-errors-heading">
+            <h2 id="request-errors-heading">Please select a valid demo treatment, date, contact and request type.</h2>
+            <ul>
+                @if (Model.RequestId == Guid.Empty)
+                {
+                    <li><a asp-page="/Request">Start a new example to recover the request ID.</a></li>
+                }
+                @if (treatmentInvalid)
+                {
+                    <li id="request-treatment-error"><a href="#Treatment">Select an example treatment.</a></li>
+                }
+                @if (dateInvalid)
+                {
+                    <li id="request-date-error"><a href="#PreferredDate">Choose a date between 2026 and 2099.</a></li>
+                }
+                @if (contactInvalid)
+                {
+                    <li id="request-contact-error"><a href="#Contact">Select a fictional contact number.</a></li>
+                }
+                @if (behalfInvalid)
+                {
+                    <li id="request-behalf-error"><a href="#OnBehalf">Select who the example request is for.</a></li>
+                }
+            </ul>
+        </section>
     }
     else if (Model.Outcome == RequestOutcome.Conflict)
     {
@@ -28,29 +82,56 @@ else
     {
         <p class="error" role="alert">Receipt could not be confirmed. Retry with unchanged answers; no appointment has been booked.</p>
     }
-    <form method="post" class="request-form">
+    @if (Model.IsReview)
+    {
+        <section class="status" role="status" aria-labelledby="request-review-heading">
+            <h2 id="request-review-heading">Review fictional request</h2>
+            <p>This review has not saved or sent a request. No appointment is booked, no availability has been checked and no contact will be made.</p>
+            <dl id="request-review-details" aria-labelledby="request-review-heading">
+                <dt>Example treatment</dt>
+                <dd>@(Model.Treatment == "exam-demo" ? "Consultation (demo)" : "Cleaning (demo)")</dd>
+                <dt>Preferred date (not confirmed)</dt>
+                <dd>@Model.PreferredDate</dd>
+                <dt>Fictional contact number</dt>
+                <dd>@(Model.Contact == "0000000000" ? "0000000000 (demo)" : "0000000001 (demo)")</dd>
+                <dt>Request for</dt>
+                <dd>@(Model.OnBehalf == "self" ? "Myself (demo)" : "Another person (demo)")</dd>
+            </dl>
+            <p>These are the last reviewed choices. If you edit the form, review again to refresh this summary.</p>
+            <p><a id="request-review-edit" href="#Treatment">Edit fictional choices</a> · <a id="request-review-clear" asp-page="/Request" asp-page-handler="">Clear review and start another example</a></p>
+        </section>
+    }
+    <form method="post" asp-page="/Request" asp-page-handler="" class="request-form" aria-labelledby="request-choices-heading">
+        <h2 id="request-choices-heading">Choose fictional request details</h2>
+        @if (Model.IsReview)
+        {
+            <p class="form-note"><a id="request-choices-last-review" href="#request-review-heading">Return to last reviewed choices</a>. Any edits here need a new review.</p>
+        }
         <input asp-for="RequestId" type="hidden" />
         <label asp-for="Treatment">Example treatment</label>
-        <select asp-for="Treatment" required>
+        <select asp-for="Treatment" required aria-invalid="@(treatmentInvalid ? "true" : null)" aria-describedby="@(treatmentInvalid ? "request-treatment-error" : null)">
             <option value="">Select a category</option>
             <option value="exam-demo">Consultation (demo)</option>
             <option value="cleaning-demo">Cleaning (demo)</option>
         </select>
         <label asp-for="PreferredDate">Preferred date</label>
-        <input asp-for="PreferredDate" type="date" min="2026-01-01" max="2099-12-31" required />
+        <p id="request-date-note" class="form-note">Choose a fictional preference from 2026 through 2099. This does not check appointment availability.</p>
+        <input asp-for="PreferredDate" type="date" min="2026-01-01" max="2099-12-31" required aria-invalid="@(dateInvalid ? "true" : null)" aria-describedby="@(dateInvalid ? "request-date-note request-date-error" : "request-date-note")" />
         <label asp-for="Contact">Fictional contact number</label>
-        <select asp-for="Contact" required>
+        <select asp-for="Contact" required aria-invalid="@(contactInvalid ? "true" : null)" aria-describedby="@(contactInvalid ? "request-contact-error" : null)">
             <option value="">Select a test number</option>
             <option value="0000000000">0000000000 (demo)</option>
             <option value="0000000001">0000000001 (demo)</option>
         </select>
         <label asp-for="OnBehalf">Request for</label>
-        <select asp-for="OnBehalf" required>
+        <select asp-for="OnBehalf" required aria-invalid="@(behalfInvalid ? "true" : null)" aria-describedby="@(behalfInvalid ? "request-behalf-error" : null)">
             <option value="">Select request type</option>
             <option value="self">Myself (demo)</option>
             <option value="other">Another person (demo)</option>
         </select>
-        <p class="form-note">@(Model.IsAvailable ? "Only fictional information is stored." : "You can explore the fields using fictional values. Example requests are not saved while submission is disabled.") Read our <a asp-page="/Privacy">preview privacy notice</a>.</p>
-        <button type="submit" disabled="@(!Model.IsAvailable)">Submit example request</button>
+        <p id="request-submission-note" class="form-note">@(Model.IsAvailable ? "Only fictional information is stored." : "You can explore the fields using fictional values. Example requests are not saved while submission is disabled.") Read our <a asp-page="/Privacy">preview privacy notice</a>.</p>
+        <button type="submit" aria-describedby="request-submission-note" disabled="@(!Model.IsAvailable)">Submit example request</button>
+        <p id="request-review-note" class="form-note">Review is optional and does not save or send a request.</p>
+        <button type="submit" asp-page="/Request" asp-page-handler="Review" aria-describedby="request-review-note">Review fictional choices</button>
     </form>
 }

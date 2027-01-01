@@ -13,6 +13,8 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="..\..\src\Janaki.Clinic.Api\Janaki.Clinic.Api.csproj" />
+    <Compile Include="..\..\src\Janaki.Clinic.Client\JdcV15ReadClient.cs" Link="SyntheticClient\JdcV15ReadClient.cs" />
+    <ProjectReference Include="..\..\src\Janaki.Clinic.UI\Janaki.Clinic.UI.csproj" />
     <ProjectReference Include="..\..\src\Janaki.Public.Web\Janaki.Public.Web.csproj" />
     <ProjectReference Include="..\Janaki.Fixtures\Janaki.Fixtures.csproj" />
   </ItemGroup>

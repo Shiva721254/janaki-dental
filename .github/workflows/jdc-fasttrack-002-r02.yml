@@ -1,0 +1,63 @@
+name: JDC-FASTTRACK-002-R02 isolated synthetic review-state verification
+
+on:
+  push:
+    branches: [feature/jdc-fasttrack-002-r02-20261228]
+
+permissions:
+  contents: read
+
+jobs:
+  actual-wasm-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout exact candidate without persisted credentials
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - name: Verify synthetic opt-in is forbidden for Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          project=src/Janaki.Clinic.Client/Janaki.Clinic.Client.csproj
+          dotnet restore "$project"
+          if dotnet build "$project" -c Release --no-restore -p:JdcV15SyntheticApi=true > "$RUNNER_TEMP/v15-release-rejection.log" 2>&1; then
+            echo 'Synthetic workspace unexpectedly built in Release'; exit 1
+          fi
+          grep -F 'JDC-V15 synthetic API workspace may only be built in Debug for isolated verification.' "$RUNNER_TEMP/v15-release-rejection.log"
+      - name: Verify combined synthetic modes are forbidden
+        shell: bash
+        run: |
+          set -euo pipefail
+          project=src/Janaki.Clinic.Client/Janaki.Clinic.Client.csproj
+          if dotnet build "$project" -c Debug --no-restore -p:JdcV15SyntheticApi=true -p:JdcV14SyntheticUi=true > "$RUNNER_TEMP/v15-combined-rejection.log" 2>&1; then
+            echo 'Combined synthetic modes unexpectedly built'; exit 1
+          fi
+          grep -F 'Select only one synthetic workspace mode.' "$RUNNER_TEMP/v15-combined-rejection.log"
+      - name: Build actual Blazor client (Debug synthetic verification only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet publish src/Janaki.Clinic.Client/Janaki.Clinic.Client.csproj -c Debug --no-restore -p:JdcV15SyntheticApi=true -o "$RUNNER_TEMP/v15-publish"
+          webroot="$RUNNER_TEMP/v15-publish/wwwroot"
+          test -f "$webroot/_framework/blazor.webassembly.js"
+          test -f "$webroot/Janaki.Clinic.Client.styles.css"
+          cp proofs/JdcV15/index.html "$webroot/index.html"
+      - name: Verify fictional fixture name lookup parity
+        run: python3 -m unittest discover -s proofs/JdcV15 -p test_fixture_server.py -v
+      - name: Exercise actual compiled client in isolated loopback browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          python3 proofs/JdcV15/fixture_server.py --directory "$RUNNER_TEMP/v15-publish/wwwroot" > "$RUNNER_TEMP/v15-loopback.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..30}; do curl --fail --silent http://127.0.0.1:18746/ > /dev/null && break; sleep 1; done
+          curl --fail --silent http://127.0.0.1:18746/ > /dev/null
+          node proofs/JdcFasttrackP03/verify-browser.mjs

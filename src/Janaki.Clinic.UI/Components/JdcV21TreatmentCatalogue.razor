@@ -1,0 +1,51 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+<section id="jdc-v21-treatment-catalogue" class="treatment-catalogue" aria-labelledby="jdc-v21-catalogue-heading">
+    <h2 id="jdc-v21-catalogue-heading">Treatment catalogue</h2>
+    <p>Fictional local fixture only. Demo durations and default fees are not a clinic price list, booking or payment.</p>
+    <label class="catalogue-filter" for="jdc-v21-catalogue-active-only">
+        <input id="jdc-v21-catalogue-active-only" type="checkbox" @bind="activeOnly" />
+        Show active treatments only
+    </label>
+    @{
+        var visible = VisibleTreatments();
+    }
+    <p class="catalogue-count" role="status">@visible.Length of @Treatments.Length treatments shown.</p>
+    @if (visible.Length == 0)
+    {
+        <p>No treatments match the selected filter.</p>
+    }
+    else
+    {
+        <ul class="catalogue-list" role="list" aria-label="Fictional treatments">
+            @foreach (var treatment in visible)
+            {
+                <li class="catalogue-treatment" @key="treatment.TreatmentId">
+                    <h3>@treatment.Name</h3>
+                    <p class="catalogue-state">@(treatment.IsActive ? "Active" : "Inactive")</p>
+                    <dl>
+                        <dt>Demo duration</dt>
+                        <dd class="catalogue-duration">@treatment.DefaultDurationMinutes minutes</dd>
+                        <dt>Demo default fee</dt>
+                        <dd class="catalogue-fee">@DisplayFee(treatment.DefaultFeeNpr)</dd>
+                    </dl>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private static readonly TreatmentDetailDto[] Treatments =
+    [
+        new(Guid.Parse("00000000-0000-0000-0000-000000000221"), "DEMO-EXAM", "Demo examination", 30, 650.25m, true, 1),
+        new(Guid.Parse("00000000-0000-0000-0000-000000000222"), "DEMO-CLEAN", "Demo cleaning", 45, 1250.50m, true, 1),
+        new(Guid.Parse("00000000-0000-0000-0000-000000000223"), "DEMO-ARCHIVE", "Demo archived treatment", 20, 900.00m, false, 1)
+    ];
+    private bool activeOnly;
+
+    private TreatmentDetailDto[] VisibleTreatments() => Treatments.Where(treatment => !activeOnly || treatment.IsActive).ToArray();
+
+    private static string DisplayFee(decimal amount) => $"NPR {amount.ToString("N2", CultureInfo.InvariantCulture)}";
+}

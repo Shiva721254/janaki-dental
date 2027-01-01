@@ -32,6 +32,17 @@ public sealed class ApiSecurityHeadersTests(TestingClinicApiFactory factory)
         AssertNoStoreHeaders(response);
     }
 
+    [Theory]
+    [InlineData("/api/v1/offline-copy")]
+    [InlineData("/api/v1/sync/receipt-keys")]
+    public async Task UnauthenticatedOfflineEndpointsRejectAccessWithMandatoryNoStoreHeaders(string path)
+    {
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        AssertNoStoreHeaders(response);
+    }
+
     [Fact]
     public void ProductionEnvironmentWithoutClinicDbConnectionStringFailsClosed()
     {

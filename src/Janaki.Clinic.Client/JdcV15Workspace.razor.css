@@ -1,0 +1,18 @@
+.v15-workspace { max-width: 76rem; margin: auto; padding: clamp(0.75rem, 3vw, 2rem); display: grid; gap: 1.25rem; }
+.workspace-header { padding: clamp(1rem, 4vw, 2rem); background: #e3eee8; border: 1px solid #bfd4c9; border-radius: 1rem; }
+.workspace-brand { color: #15574e; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; }
+.workspace-header h1 { margin: 0.25rem 0; font-family: Georgia, serif; color: #143b34; }
+.workspace-header label { display: block; font-weight: 600; }
+.workspace-header select { max-width: 100%; min-height: 44px; margin-top: 0.25rem; padding: 0.5rem; border-radius: 0.4rem; border: 1px solid #536c64; background: white; color: #15362f; }
+.workspace-header select:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
+.workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 1.25rem; align-items: start; }
+@media (max-width: 760px) { .workspace-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.api-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+.api-controls > div { min-width: 0; max-width: 100%; }
+.api-controls input, .api-controls button { box-sizing: border-box; max-width: 100%; min-height: 44px; margin-top: 0.25rem; padding: 0.5rem; border: 1px solid #536c64; border-radius: 0.4rem; background: white; color: #15362f; font: inherit; }
+.api-controls input:focus-visible, .api-controls button:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
+.api-controls button { background: #15574e; color: white; font-weight: 600; }
+.api-controls button:disabled { opacity: 0.7; }
+.v15-api-error { color: #722817; font-weight: 600; }
+@media (max-width: 540px) { .api-controls { align-items: stretch; flex-direction: column; } .api-controls input, .api-controls select, .api-controls button { width: 100%; } }

@@ -38,6 +38,8 @@ public static class ClinicalModuleExtensions
 {
     public static IServiceCollection AddClinicalModule(this IServiceCollection services)
     {
+        services.AddScoped<ClinicalManagementService>();
+        services.AddScoped<IClinicalManagementPort>(sp => sp.GetRequiredService<ClinicalManagementService>());
         services.AddScoped<IClinicalStatusRepository, ClinicalStatusRepository>();
         services.AddScoped<IClinicalStatusService, ClinicalStatusService>();
         services.AddScoped<IModuleDescriptor>(sp => sp.GetRequiredService<IClinicalStatusService>());

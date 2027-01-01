@@ -1,0 +1,300 @@
+@using Janaki.Contracts
+
+<section class="fdi-odontogram" aria-labelledby="fdi-odontogram-heading">
+    <div class="fdi-header">
+        <div>
+            <h3 id="fdi-odontogram-heading">FDI Two-Digit Odontogram</h3>
+            <p class="fdi-subtitle">Select any tooth with mouse or keyboard to record a finding or append-only correction.</p>
+        </div>
+        <div class="dentition-toggle" role="group" aria-label="Dentition view mode">
+            <button type="button" class="mode-btn" aria-pressed="@IsMode("adult")" @onclick='() => SetMode("adult")'>Adult (11–48)</button>
+            <button type="button" class="mode-btn" aria-pressed="@IsMode("primary")" @onclick='() => SetMode("primary")'>Primary (51–85)</button>
+            <button type="button" class="mode-btn" aria-pressed="@IsMode("mixed")" @onclick='() => SetMode("mixed")'>Mixed</button>
+        </div>
+    </div>
+
+    <ul class="fdi-legend" aria-label="Finding state legend">
+        <li><span class="legend-chip finding-observed">OBS</span> Observed</li>
+        <li><span class="legend-chip finding-completed">CMP</span> Completed</li>
+        <li><span class="legend-chip finding-absent">ABS</span> Absent</li>
+        <li><span class="legend-chip finding-unknown">UNK</span> Unknown</li>
+    </ul>
+
+    @if (ShowAdult)
+    {
+        <div class="arch-group" role="region" aria-label="Adult dentition">
+            <p class="arch-label">Adult Upper Arch (Q1 Right 18–11 | Q2 Left 21–28)</p>
+            <div class="arch-row">
+                <div class="quadrant">
+                    @foreach (var tooth in FdiToothCatalog.AdultUpperRight)
+                    {
+                        @RenderToothButton(tooth)
+                    }
+                </div>
+                <div class="quadrant">
+                    @foreach (var tooth in FdiToothCatalog.AdultUpperLeft)
+                    {
+                        @RenderToothButton(tooth)
+                    }
+                </div>
+            </div>
+            <p class="arch-label">Adult Lower Arch (Q4 Right 48–41 | Q3 Left 31–38)</p>
+            <div class="arch-row">
+                <div class="quadrant">
+                    @foreach (var tooth in FdiToothCatalog.AdultLowerRight)
+                    {
+                        @RenderToothButton(tooth)
+                    }
+                </div>
+                <div class="quadrant">
+                    @foreach (var tooth in FdiToothCatalog.AdultLowerLeft)
+                    {
+                        @RenderToothButton(tooth)
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (ShowPrimary)
+    {
+        <div class="arch-group primary-group" role="region" aria-label="Primary dentition">
+            <p class="arch-label">Primary Upper Arch (Q5 Right 55–51 | Q6 Left 61–65)</p>
+            <div class="arch-row">
+                <div class="quadrant primary-quad">
+                    @foreach (var tooth in FdiToothCatalog.PrimaryUpperRight)
+                    {
+                        @RenderToothButton(tooth)
+                    }
+                </div>
+                <div class="quadrant primary-quad">
+                    @foreach (var tooth in FdiToothCatalog.PrimaryUpperLeft)
+                    {
+                        @RenderToothButton(tooth)
+                    }
+                </div>
+            </div>
+            <p class="arch-label">Primary Lower Arch (Q8 Right 85–81 | Q7 Left 71–75)</p>
+            <div class="arch-row">
+                <div class="quadrant primary-quad">
+                    @foreach (var tooth in FdiToothCatalog.PrimaryLowerRight)
+                    {
+                        @RenderToothButton(tooth)
+                    }
+                </div>
+                <div class="quadrant primary-quad">
+                    @foreach (var tooth in FdiToothCatalog.PrimaryLowerLeft)
+                    {
+                        @RenderToothButton(tooth)
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    <fieldset class="tooth-editor" disabled="@IsBusy">
+        <legend>
+            Tooth @selectedTooth (@(FdiToothCatalog.IsPrimary(selectedTooth) ? "Primary" : "Adult"))
+            @(correctsEntryId.HasValue ? " — Append-Only Correction" : " — New Finding")
+        </legend>
+
+        @if (correctsEntryId.HasValue)
+        {
+            <div class="correction-banner" role="status">
+                <span>Correcting entry <code>@ShortId(correctsEntryId.Value)</code> (original remains immutable).</span>
+                <button type="button" class="link-btn" @onclick="CancelCorrection">Cancel correction</button>
+            </div>
+        }
+
+        <div class="editor-grid">
+            <div class="field">
+                <label for="fdi-surface">Surface</label>
+                <select id="fdi-surface" @bind="surface">
+                    @foreach (var item in FdiToothCatalog.Surfaces)
+                    {
+                        <option value="@item">@item</option>
+                    }
+                </select>
+            </div>
+            <div class="field">
+                <label for="fdi-kind">Finding State</label>
+                <select id="fdi-kind" @bind="findingKind">
+                    @foreach (var kind in FdiToothCatalog.FindingKinds)
+                    {
+                        <option value="@kind">@FdiToothCatalog.FindingLabel(kind)</option>
+                    }
+                </select>
+            </div>
+            <div class="field field-wide">
+                <label for="fdi-label">Finding Label</label>
+                <input id="fdi-label" type="text" maxlength="120" placeholder="e.g., Occlusal caries, Composite restoration" @bind="findingLabel" />
+            </div>
+            <div class="field field-wide">
+                <label for="fdi-notes">Clinical Notes</label>
+                <input id="fdi-notes" type="text" maxlength="300" placeholder="Optional clinical observation" @bind="notes" />
+            </div>
+            @if (correctsEntryId.HasValue)
+            {
+                <div class="field field-wide">
+                    <label for="fdi-correction-reason">Correction Reason (required)</label>
+                    <input id="fdi-correction-reason" type="text" maxlength="200" placeholder="Explain why the prior entry is being corrected" @bind="correctionReason" />
+                </div>
+            }
+        </div>
+
+        <div class="editor-actions">
+            <button type="button" class="primary-btn" @onclick="SubmitEntryAsync" disabled="@IsBusy">
+                @(correctsEntryId.HasValue ? "Record Append-Only Correction" : "Record Tooth Finding")
+            </button>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(feedback))
+        {
+            <p class="editor-feedback @(feedbackError ? "is-error" : "is-ok")" aria-live="polite">@feedback</p>
+        }
+
+        @{
+            var toothEntries = FdiToothCatalog.EntriesForTooth(Entries, selectedTooth);
+        }
+        @if (toothEntries.Length > 0)
+        {
+            <div class="tooth-history">
+                <h4>Recorded entries for Tooth @selectedTooth</h4>
+                <ul class="tooth-history-list">
+                    @foreach (var entry in toothEntries)
+                    {
+                        <li @key="entry.EntryId">
+                            <span class="mini-badge @FdiToothCatalog.FindingCssClass(entry.FindingKind)">@FdiToothCatalog.FindingLabel(entry.FindingKind)</span>
+                            <strong>@entry.Surface</strong> — @entry.FindingLabel
+                            @if (!string.IsNullOrWhiteSpace(entry.Notes))
+                            {
+                                <span class="entry-note">(@entry.Notes)</span>
+                            }
+                            @if (entry.CorrectsEntryId.HasValue)
+                            {
+                                <span class="correction-tag">Corrects @ShortId(entry.CorrectsEntryId.Value): @entry.CorrectionReason</span>
+                            }
+                            <button type="button" class="correct-btn" @onclick="() => StartCorrection(entry)">Correct</button>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    </fieldset>
+</section>
+
+@code {
+    [Parameter] public Guid PatientId { get; set; }
+    [Parameter] public IReadOnlyList<DentalChartEntryDto> Entries { get; set; } = [];
+    [Parameter] public EventCallback<RecordDentalChartEntryRequest> OnRecordEntry { get; set; }
+    [Parameter] public bool IsBusy { get; set; }
+
+    private string dentitionMode = "adult";
+    private int selectedTooth = 16;
+    private string surface = "O";
+    private string findingKind = ChartFindingKind.Observed;
+    private string findingLabel = string.Empty;
+    private string notes = string.Empty;
+    private Guid? correctsEntryId;
+    private string correctionReason = string.Empty;
+    private string? feedback;
+    private bool feedbackError;
+
+    private bool ShowAdult => dentitionMode is "adult" or "mixed";
+    private bool ShowPrimary => dentitionMode is "primary" or "mixed";
+
+    private string IsMode(string mode) => dentitionMode == mode ? "true" : "false";
+
+    private void SetMode(string mode)
+    {
+        dentitionMode = mode;
+        selectedTooth = mode == "primary" && !FdiToothCatalog.IsPrimary(selectedTooth) ? 55 : selectedTooth;
+        selectedTooth = mode == "adult" && FdiToothCatalog.IsPrimary(selectedTooth) ? 16 : selectedTooth;
+        CancelCorrection();
+    }
+
+    private void SelectTooth(int tooth)
+    {
+        selectedTooth = tooth;
+        CancelCorrection();
+        feedback = null;
+    }
+
+    private void StartCorrection(DentalChartEntryDto entry)
+    {
+        selectedTooth = entry.FdiToothNumber;
+        surface = entry.Surface;
+        findingKind = entry.FindingKind;
+        findingLabel = entry.FindingLabel;
+        notes = entry.Notes;
+        correctsEntryId = entry.EntryId;
+        correctionReason = string.Empty;
+        feedback = null;
+    }
+
+    private void CancelCorrection()
+    {
+        correctsEntryId = null;
+        correctionReason = string.Empty;
+    }
+
+    private async Task SubmitEntryAsync()
+    {
+        if (!ValidateInput()) return;
+        var req = new RecordDentalChartEntryRequest(
+            Guid.NewGuid(), PatientId, selectedTooth, surface, findingKind,
+            findingLabel.Trim(), notes.Trim(), correctsEntryId,
+            correctsEntryId.HasValue ? correctionReason.Trim() : null);
+        await OnRecordEntry.InvokeAsync(req);
+        ResetAfterSubmit();
+    }
+
+    private bool ValidateInput()
+    {
+        if (string.IsNullOrWhiteSpace(findingLabel))
+            return Fail("Enter a finding label before recording.");
+        if (correctsEntryId.HasValue && string.IsNullOrWhiteSpace(correctionReason))
+            return Fail("Provide a correction reason for append-only corrections.");
+        return true;
+    }
+
+    private bool Fail(string message)
+    {
+        feedback = message;
+        feedbackError = true;
+        return false;
+    }
+
+    private void ResetAfterSubmit()
+    {
+        feedback = correctsEntryId.HasValue
+            ? $"Recorded correction for Tooth {selectedTooth}."
+            : $"Recorded finding for Tooth {selectedTooth}.";
+        feedbackError = false;
+        findingLabel = string.Empty;
+        notes = string.Empty;
+        CancelCorrection();
+    }
+
+    private RenderFragment RenderToothButton(int tooth) => builder =>
+    {
+        var latest = FdiToothCatalog.LatestActiveEntry(Entries, tooth);
+        builder.OpenElement(0, "button");
+        builder.AddAttribute(1, "type", "button");
+        builder.AddAttribute(2, "class", ToothClass(tooth, latest));
+        builder.AddAttribute(3, "aria-pressed", selectedTooth == tooth ? "true" : "false");
+        builder.AddAttribute(4, "aria-label", ToothAriaLabel(tooth, latest));
+        builder.AddAttribute(5, "onclick", EventCallback.Factory.Create(this, () => SelectTooth(tooth)));
+        builder.AddMarkupContent(6, $"<span class=\"tooth-num\">{tooth}</span><span class=\"tooth-code\">{FdiToothCatalog.FindingShortCode(latest?.FindingKind)}</span>");
+        builder.CloseElement();
+    };
+
+    private string ToothClass(int tooth, DentalChartEntryDto? latest) =>
+        $"tooth-btn {FdiToothCatalog.FindingCssClass(latest?.FindingKind)} {(selectedTooth == tooth ? "is-selected" : string.Empty)}";
+
+    private static string ToothAriaLabel(int tooth, DentalChartEntryDto? latest) => latest is null
+        ? $"Tooth {tooth}, no recorded findings"
+        : $"Tooth {tooth}, {FdiToothCatalog.FindingLabel(latest.FindingKind)}, {latest.Surface}, {latest.FindingLabel}";
+
+    private static string ShortId(Guid id) => id.ToString("N")[..8];
+}

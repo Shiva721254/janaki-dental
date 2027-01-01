@@ -1,0 +1,136 @@
+# STRATO Linux VPS Docker Compose deployment blueprint (ADR-04 compliant)
+# Copy .env.example -> .env and Caddyfile.example -> Caddyfile on the target VPS.
+# Never commit real credentials or secrets to Git.
+
+name: janaki-strato-vps
+
+services:
+  clinic-db:
+    image: ${POSTGRES_IMAGE:?required}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${CLINIC_DB_NAME:?required}
+      POSTGRES_USER: ${CLINIC_DB_MIGRATOR_USER:?required}
+      POSTGRES_PASSWORD: ${CLINIC_DB_MIGRATOR_PASSWORD:?required}
+    volumes:
+      - clinic-db-data:/var/lib/postgresql/data
+      - ../postgres/init-clinic-db.sql:/docker-entrypoint-initdb.d/01-init-clinic-db.sql:ro
+      - ../../src/Janaki.Modules.Patients/Migrations/0003_patients.sql:/docker-entrypoint-initdb.d/02-p03-patients.sql:ro
+      - ../../src/Janaki.Modules.Catalogue/Migrations/0003_catalogue.sql:/docker-entrypoint-initdb.d/03-p03-catalogue.sql:ro
+      - ../../src/Janaki.Modules.Appointments/Migrations/0003_appointments.sql:/docker-entrypoint-initdb.d/04-p03-appointments.sql:ro
+      - ../../src/Janaki.Modules.Access/Migrations/0003_sync_operation_log.sql:/docker-entrypoint-initdb.d/05-p03-sync.sql:ro
+      - ../postgres/04-clinical-and-billing.sql:/docker-entrypoint-initdb.d/06-p04-p05-clinical-and-billing.sql:ro
+    networks:
+      - clinic-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CLINIC_DB_MIGRATOR_USER:?required} -d ${CLINIC_DB_NAME:?required}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+
+  public-db:
+    image: ${POSTGRES_IMAGE:?required}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PUBLIC_DB_NAME:?required}
+      POSTGRES_USER: ${PUBLIC_DB_MIGRATOR_USER:?required}
+      POSTGRES_PASSWORD: ${PUBLIC_DB_MIGRATOR_PASSWORD:?required}
+    volumes:
+      - public-db-data:/var/lib/postgresql/data
+      - ../postgres/init-public-db.sql:/docker-entrypoint-initdb.d/01-init-public-db.sql:ro
+    networks:
+      - public-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PUBLIC_DB_MIGRATOR_USER:?required} -d ${PUBLIC_DB_NAME:?required}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+
+  clinic-api:
+    image: ${JANAKI_CLINIC_IMAGE:?required}
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile.clinic
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:?required}
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__ClinicDb: "Host=clinic-db;Database=${CLINIC_DB_NAME:?required};Username=${CLINIC_DB_APP_USER:?required};Password=${CLINIC_DB_APP_PASSWORD:?required}"
+      JANAKI_DATA_PROTECTION_KEYS_DIR: /var/lib/janaki/dpkeys
+    volumes:
+      - clinic-dpkeys:/var/lib/janaki/dpkeys
+    depends_on:
+      clinic-db:
+        condition: service_healthy
+    networks:
+      - clinic-net
+      - proxy-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  public-web:
+    image: ${JANAKI_PUBLIC_IMAGE:?required}
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile.public
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:?required}
+      ASPNETCORE_URLS: http://+:8081
+      ConnectionStrings__PublicDb: "Host=public-db;Database=${PUBLIC_DB_NAME:?required};Username=${PUBLIC_DB_APP_USER:?required};Password=${PUBLIC_DB_APP_PASSWORD:?required}"
+    depends_on:
+      public-db:
+        condition: service_healthy
+    networks:
+      - public-net
+      - proxy-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  caddy:
+    image: ${CADDY_IMAGE:?required}
+    restart: unless-stopped
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?required}
+      CLINIC_DOMAIN: ${CLINIC_DOMAIN:?required}
+      ACME_EMAIL: ${ACME_EMAIL:?required}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - clinic-api
+      - public-web
+    networks:
+      - proxy-net
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  clinic-db-data:
+  public-db-data:
+  clinic-dpkeys:
+  caddy-data:
+  caddy-config:
+
+networks:
+  clinic-net:
+    driver: bridge
+    internal: true
+  public-net:
+    driver: bridge
+    internal: true
+  proxy-net:
+    driver: bridge

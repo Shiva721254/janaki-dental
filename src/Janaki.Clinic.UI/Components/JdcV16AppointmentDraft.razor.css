@@ -1,0 +1,19 @@
+.slot-preview { padding: 1rem; border: 1px solid #cedbd3; border-radius: 0.75rem; background: #fff; min-width: 0; overflow-wrap: anywhere; }
+.slot-preview h2 { margin: 0; }
+.slot-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 0.5rem; }
+.slot-controls select, .slot-controls button { min-height: 44px; font: inherit; max-width: 100%; padding: 0.5rem; color: #15362f; border: 1px solid #536c64; border-radius: 0.375rem; background: #fff; }
+.slot-controls button { grid-column: 1 / -1; color: white; background: #15574e; font-weight: 600; }
+.slot-controls select:focus-visible, .slot-controls button:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
+.slot-review-result { padding: 0.75rem; color: #15362f; background: #e3eee8; border-radius: 0.5rem; }
+.slot-patient-warning { color: #722817; font-weight: 600; }
+.slot-patient-link { min-height: 44px; max-width: 100%; padding: 0.5rem 0.75rem; font: inherit; color: #15574e; background: #fff; border: 1px solid #536c64; border-radius: 0.375rem; }
+.slot-patient-link[aria-pressed="true"] { color: #fff; background: #15574e; }
+.slot-patient-link:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
+.slot-patient-linked { padding: 0.5rem; color: #15362f; background: #e3eee8; border-radius: 0.5rem; }
+.slot-alternatives-toggle, .slot-alternative-choice { min-height: 44px; max-width: 100%; padding: 0.5rem 0.75rem; font: inherit; color: #15574e; background: #fff; border: 1px solid #536c64; border-radius: 0.375rem; }
+.slot-alternatives-toggle:focus-visible, .slot-alternative-choice:focus-visible { outline: 3px solid #15574e; outline-offset: 3px; }
+.slot-alternatives-region { margin-top: 0.75rem; }
+.slot-alternative-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0.5rem; list-style: none; padding: 0; }
+.slot-alternative-list li { min-width: 0; }
+.slot-alternative-choice { width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .slot-controls { grid-template-columns: minmax(0, 1fr); } }

@@ -1,0 +1,526 @@
+@using Janaki.Contracts
+
+<section class="clinical-workspace" aria-labelledby="clinical-workspace-heading">
+    <header class="clinical-toolbar">
+        <div class="clinical-title-group">
+            <h2 id="clinical-workspace-heading">Clinical</h2>
+            @if (Patient is not null)
+            {
+                <span class="clinical-patient-chip">@Patient.FullName · @Patient.ClinicNumber</span>
+            }
+        </div>
+        <div class="clinical-pills" role="tablist" aria-label="Clinical record sections">
+            <button type="button" role="tab" aria-selected="@IsTab("chart")" @onclick='() => activeTab = "chart"'>FDI Chart</button>
+            <button type="button" role="tab" aria-selected="@IsTab("history")" @onclick='() => activeTab = "history"'>History</button>
+            <button type="button" role="tab" aria-selected="@IsTab("visits")" @onclick='() => activeTab = "visits"'>Visits</button>
+            <button type="button" role="tab" aria-selected="@IsTab("plans")" @onclick='() => activeTab = "plans"'>Plans</button>
+            <button type="button" role="tab" aria-selected="@IsTab("images")" @onclick='() => activeTab = "images"'>Images</button>
+        </div>
+    </header>
+
+    @if (IsLoading)
+    {
+        <p class="clinical-notice" role="status">Loading clinical records…</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <p class="clinical-error" role="alert">@ErrorMessage</p>
+    }
+    else if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <p class="clinical-success" aria-live="polite">@StatusMessage</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(localValidation))
+    {
+        <p class="clinical-error" aria-live="polite">@localValidation</p>
+    }
+
+    @if (Patient is null)
+    {
+        <p class="clinical-empty">Select a patient in the header to view and record clinical data.</p>
+    }
+    else if (activeTab == "chart")
+    {
+        <div class="clinical-panel" role="tabpanel" aria-label="FDI dental chart and ledger">
+            <FdiOdontogram PatientId="Patient.PatientId" Entries="DentalChart" OnRecordEntry="OnRecordDentalChartEntry" IsBusy="IsLoading" />
+            <section class="ledger-section" aria-labelledby="chart-ledger-heading">
+                <div class="card-top">
+                    <h3 id="chart-ledger-heading">Tooth Finding &amp; Correction Ledger</h3>
+                    <span class="muted">@DentalChart.Count entry(s)</span>
+                </div>
+                @if (DentalChart.Count == 0)
+                {
+                    <p class="clinical-empty-inline">No dental chart findings recorded yet.</p>
+                }
+                else
+                {
+                    <ul class="record-list">
+                        @foreach (var item in DentalChart.OrderByDescending(e => e.RecordedUtc))
+                        {
+                            <li @key="item.EntryId">
+                                <div class="row-top">
+                                    <strong>Tooth @item.FdiToothNumber (@(item.IsPrimaryTooth ? "Primary" : "Adult")) · Surface @item.Surface</strong>
+                                    <span class="badge @FdiToothCatalog.FindingCssClass(item.FindingKind)">@FdiToothCatalog.FindingLabel(item.FindingKind)</span>
+                                </div>
+                                <p class="item-body">@item.FindingLabel @(string.IsNullOrWhiteSpace(item.Notes) ? string.Empty : $"— {item.Notes}")</p>
+                                @if (item.CorrectsEntryId.HasValue)
+                                {
+                                    <p class="amend-note">Append-only correction of @item.CorrectsEntryId.Value.ToString("N")[..8]: @item.CorrectionReason</p>
+                                }
+                                <p class="meta-line">@ClinicalDisplayHelper.FormatUtc(item.RecordedUtc)</p>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+    }
+    else if (activeTab == "history")
+    {
+        <div class="clinical-panel" role="tabpanel" aria-label="Medical history">
+            <p class="safety-note">Empty categories are explicitly shown as <strong>Not Asked</strong> and never conflated with <strong>None Reported</strong>.</p>
+            <div class="history-cards">
+                @foreach (var cat in ClinicalDisplayHelper.HistoryCategories)
+                {
+                    var latest = ClinicalDisplayHelper.LatestForCategory(MedicalHistory, cat);
+                    var status = latest?.Status ?? ClinicalHistoryStatus.NotAsked;
+                    <article class="history-card" @key="cat">
+                        <div class="card-top">
+                            <h3>@ClinicalDisplayHelper.CategoryLabel(cat)</h3>
+                            <span class="badge @ClinicalDisplayHelper.HistoryStatusCss(status)">@ClinicalDisplayHelper.HistoryStatusLabel(status)</span>
+                        </div>
+                        @if (latest is null)
+                        {
+                            <p class="muted">Not yet asked in this clinical record.</p>
+                        }
+                        else
+                        {
+                            <p class="item-body">@latest.Summary</p>
+                            @if (!string.IsNullOrWhiteSpace(latest.ReasonIfUnknown))
+                            {
+                                <p class="muted">Reason unknown: @latest.ReasonIfUnknown</p>
+                            }
+                            <p class="meta-line">Source: @latest.Source · @ClinicalDisplayHelper.FormatUtc(latest.RecordedUtc)</p>
+                        }
+                    </article>
+                }
+            </div>
+
+            <fieldset class="clinical-form" disabled="@IsLoading">
+                <legend>Record or Reconcile Medical History</legend>
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="mh-category">Category</label>
+                        <select id="mh-category" @bind="mhCategory">
+                            @foreach (var cat in ClinicalDisplayHelper.HistoryCategories)
+                            {
+                                <option value="@cat">@ClinicalDisplayHelper.CategoryLabel(cat)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="mh-status">Explicit Status</label>
+                        <select id="mh-status" @bind="mhStatus">
+                            @foreach (var st in ClinicalDisplayHelper.HistoryStatuses)
+                            {
+                                <option value="@st">@ClinicalDisplayHelper.HistoryStatusLabel(st)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="mh-source">Source</label>
+                        <input id="mh-source" type="text" maxlength="100" @bind="mhSource" />
+                    </div>
+                    <div class="field field-wide">
+                        <label for="mh-summary">Clinical Summary</label>
+                        <input id="mh-summary" type="text" maxlength="250" placeholder="e.g., Penicillin rash reported by patient" @bind="mhSummary" />
+                    </div>
+                    @if (mhStatus == ClinicalHistoryStatus.Unknown)
+                    {
+                        <div class="field field-wide">
+                            <label for="mh-unknown-reason">Reason if Unknown (required)</label>
+                            <input id="mh-unknown-reason" type="text" maxlength="200" placeholder="e.g., Patient unsure of medication name" @bind="mhReasonIfUnknown" />
+                        </div>
+                    }
+                </div>
+                <button type="button" class="primary-btn" @onclick="SubmitMedicalHistoryAsync">Save Medical History Entry</button>
+            </fieldset>
+        </div>
+    }
+    else if (activeTab == "visits")
+    {
+        <div class="clinical-panel" role="tabpanel" aria-label="Clinical visits">
+            <fieldset class="clinical-form" disabled="@IsLoading">
+                <legend>New Clinical Visit (Draft)</legend>
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="visit-diag">Diagnosis</label>
+                        <input id="visit-diag" type="text" maxlength="200" placeholder="e.g., Reversible pulpitis tooth 16" @bind="visitDiagnosis" />
+                    </div>
+                    <div class="field">
+                        <label for="visit-tx">Treatment Summary</label>
+                        <input id="visit-tx" type="text" maxlength="200" placeholder="e.g., Composite restoration tooth 16 O" @bind="visitTreatment" />
+                    </div>
+                    <div class="field field-wide">
+                        <label for="visit-notes">Clinical Notes</label>
+                        <textarea id="visit-notes" rows="2" maxlength="600" @bind="visitNotes"></textarea>
+                    </div>
+                    <div class="field">
+                        <label for="visit-paper">Optional Paper Provenance</label>
+                        <input id="visit-paper" type="text" maxlength="160" placeholder="e.g., Paper Chart Register Vol-3 Pg-14" @bind="visitPaperProvenance" />
+                    </div>
+                </div>
+                <button type="button" class="primary-btn" @onclick="SubmitVisitAsync">Create Draft Visit</button>
+            </fieldset>
+
+            @if (Visits.Count == 0)
+            {
+                <p class="clinical-empty">No clinical visits recorded for this patient.</p>
+            }
+            else
+            {
+                <ul class="record-list">
+                    @foreach (var visit in Visits.OrderByDescending(v => v.CreatedUtc))
+                    {
+                        <li @key="visit.VisitId">
+                            <div class="row-top">
+                                <strong>@visit.Diagnosis</strong>
+                                <span class="badge @(visit.Status == ClinicalVisitStatus.Finalized ? "status-none-reported" : "status-unknown")">
+                                    @(visit.Status == ClinicalVisitStatus.Finalized ? "Finalized" : "Draft") (v@(visit.RowVersion))
+                                </span>
+                            </div>
+                            <p class="item-body"><strong>Treatment:</strong> @visit.TreatmentSummary</p>
+                            <p class="item-body">@visit.ClinicalNotes</p>
+                            @if (!string.IsNullOrWhiteSpace(visit.PaperProvenance))
+                            {
+                                <p class="meta-line">Paper provenance: @visit.PaperProvenance @(visit.PaperRecordedDate.HasValue ? $"({visit.PaperRecordedDate:yyyy-MM-dd})" : string.Empty)</p>
+                            }
+                            @if (visit.AmendsVisitId.HasValue)
+                            {
+                                <p class="amend-note">Immutable amendment of @visit.AmendsVisitId.Value.ToString("N")[..8]: @visit.AmendmentReason</p>
+                            }
+                            <div class="row-actions">
+                                @if (visit.Status == ClinicalVisitStatus.Draft)
+                                {
+                                    <button type="button" class="primary-btn" @onclick="() => FinalizeVisitAsync(visit)">Finalize Visit</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="secondary-btn" @onclick="() => BeginAmendment(visit)">Append Amendment</button>
+                                }
+                            </div>
+                            @if (amendingVisitId == visit.VisitId)
+                            {
+                                <fieldset class="inline-form">
+                                    <legend>Append Amendment (original visit remains immutable)</legend>
+                                    <div class="form-grid">
+                                        <div class="field field-wide">
+                                            <label for="amend-reason">Amendment Reason</label>
+                                            <input id="amend-reason" type="text" maxlength="200" @bind="amendReason" />
+                                        </div>
+                                        <div class="field">
+                                            <label for="amend-diag">Updated Diagnosis</label>
+                                            <input id="amend-diag" type="text" maxlength="200" @bind="amendDiagnosis" />
+                                        </div>
+                                        <div class="field">
+                                            <label for="amend-tx">Updated Treatment</label>
+                                            <input id="amend-tx" type="text" maxlength="200" @bind="amendTreatment" />
+                                        </div>
+                                        <div class="field field-wide">
+                                            <label for="amend-notes">Updated Notes</label>
+                                            <input id="amend-notes" type="text" maxlength="400" @bind="amendNotes" />
+                                        </div>
+                                    </div>
+                                    <div class="row-actions">
+                                        <button type="button" class="primary-btn" @onclick="() => SubmitAmendmentAsync(visit.VisitId)">Save Amendment</button>
+                                        <button type="button" class="secondary-btn" @onclick="() => amendingVisitId = null">Cancel</button>
+                                    </div>
+                                </fieldset>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+    else if (activeTab == "plans")
+    {
+        <div class="clinical-panel" role="tabpanel" aria-label="Multi-visit treatment plans">
+            <fieldset class="clinical-form" disabled="@IsLoading">
+                <legend>Create Treatment Plan</legend>
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="plan-title">Plan Title</label>
+                        <input id="plan-title" type="text" maxlength="160" placeholder="e.g., Molar RCT & Crown Plan" @bind="planTitle" />
+                    </div>
+                    <div class="field">
+                        <label for="plan-step-desc">First Step Description</label>
+                        <input id="plan-step-desc" type="text" maxlength="200" placeholder="e.g., Root canal therapy Tooth 36" @bind="planStepDesc" />
+                    </div>
+                    <div class="field">
+                        <label for="plan-step-tooth">FDI Tooth (optional)</label>
+                        <input id="plan-step-tooth" type="number" min="11" max="85" @bind="planStepTooth" />
+                    </div>
+                    <div class="field">
+                        <label for="plan-step-fee">Estimated Fee (NPR)</label>
+                        <input id="plan-step-fee" type="number" step="0.01" min="0" @bind="planStepFeeNpr" />
+                    </div>
+                </div>
+                <button type="button" class="primary-btn" @onclick="SubmitPlanAsync">Create Treatment Plan</button>
+            </fieldset>
+
+            @if (TreatmentPlans.Count == 0)
+            {
+                <p class="clinical-empty">No treatment plans created yet.</p>
+            }
+            else
+            {
+                @foreach (var plan in TreatmentPlans.OrderByDescending(p => p.CreatedUtc))
+                {
+                    <article class="plan-card" @key="plan.PlanId">
+                        <div class="row-top">
+                            <h3>@plan.Title</h3>
+                            <span class="badge status-none-reported">@plan.CompletedSteps / @plan.TotalSteps completed · @ClinicalDisplayHelper.FormatNpr(plan.EstimatedTotalNpr)</span>
+                        </div>
+                        <ol class="step-list">
+                            @foreach (var step in plan.Steps.OrderBy(s => s.SequenceOrder))
+                            {
+                                <li @key="step.StepId">
+                                    <div class="step-info">
+                                        <strong>Step @step.SequenceOrder:</strong> @step.Description
+                                        @if (step.FdiToothNumber.HasValue)
+                                        {
+                                            <span class="tooth-pill">Tooth @step.FdiToothNumber</span>
+                                        }
+                                        <span class="fee-pill">@ClinicalDisplayHelper.FormatNpr(step.EstimatedFeeNpr)</span>
+                                        <span class="badge status-unknown">@ClinicalDisplayHelper.StepStatusLabel(step.Status)</span>
+                                    </div>
+                                    <div class="step-actions" role="group" aria-label="@($"Status transitions for step {step.SequenceOrder}")">
+                                        @foreach (var st in ClinicalDisplayHelper.StepStatuses)
+                                        {
+                                            <button type="button" class="mini-btn" aria-pressed="@(step.Status == st ? "true" : "false")"
+                                                    @onclick="() => TransitionStepAsync(plan.PlanId, step.StepId, st)">
+                                                @ClinicalDisplayHelper.StepStatusLabel(st)
+                                            </button>
+                                        }
+                                    </div>
+                                </li>
+                            }
+                        </ol>
+                    </article>
+                }
+            }
+        </div>
+    }
+    else if (activeTab == "images")
+    {
+        <div class="clinical-panel" role="tabpanel" aria-label="Synthetic private clinical images">
+            <p class="safety-note">Private synthetic image metadata only (no public URLs, SHA-256 integrity tracked, audited visit link corrections).</p>
+            @if (Images.Count == 0)
+            {
+                <p class="clinical-empty">No private clinical images registered for this patient.</p>
+            }
+            else
+            {
+                <ul class="record-list">
+                    @foreach (var img in Images.OrderByDescending(i => i.UploadedUtc))
+                    {
+                        <li @key="img.ImageId">
+                            <div class="row-top">
+                                <strong>@img.Modality (@img.ContentType)</strong>
+                                <span class="badge @(img.IsForPresentation ? "status-none-reported" : "status-not-asked")">
+                                    @(img.IsForPresentation ? "Presentation Ready" : "Raw Diagnostic")
+                                </span>
+                            </div>
+                            <p class="meta-line">
+                                Size: @ClinicalDisplayHelper.FormatBytes(img.ByteLength) ·
+                                SHA-256: <code>@img.Sha256Hex[..Math.Min(16, img.Sha256Hex.Length)]…</code> ·
+                                Key: <code>@img.SyntheticStorageKey</code>
+                            </p>
+                            <p class="meta-line">
+                                Linked Visit: @(img.VisitId.HasValue ? img.VisitId.Value.ToString("N")[..8] : "Unlinked")
+                                @if (!string.IsNullOrWhiteSpace(img.LinkCorrectionReason))
+                                {
+                                    <span> · Last correction: @img.LinkCorrectionReason</span>
+                                }
+                            </p>
+                            <div class="row-actions">
+                                <button type="button" class="secondary-btn" @onclick="() => BeginImageLinkCorrection(img)">Correct Visit Link</button>
+                            </div>
+                            @if (correctingImageId == img.ImageId)
+                            {
+                                <fieldset class="inline-form">
+                                    <legend>Correct Image Visit Link</legend>
+                                    <div class="form-grid">
+                                        <div class="field">
+                                            <label for="img-visit-select">Target Visit</label>
+                                            <select id="img-visit-select" @bind="imageTargetVisitId">
+                                                <option value="">Unlinked</option>
+                                                @foreach (var v in Visits)
+                                                {
+                                                    <option value="@v.VisitId">@v.Diagnosis (@v.VisitId.ToString("N")[..8])</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="field">
+                                            <label for="img-link-reason">Correction Reason</label>
+                                            <input id="img-link-reason" type="text" maxlength="200" @bind="imageLinkReason" />
+                                        </div>
+                                    </div>
+                                    <div class="row-actions">
+                                        <button type="button" class="primary-btn" @onclick="() => SubmitImageLinkAsync(img.ImageId)">Save Link Correction</button>
+                                        <button type="button" class="secondary-btn" @onclick="() => correctingImageId = null">Cancel</button>
+                                    </div>
+                                </fieldset>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public PatientDetailsDto? Patient { get; set; }
+    [Parameter] public IReadOnlyList<MedicalHistoryEntryDto> MedicalHistory { get; set; } = [];
+    [Parameter] public IReadOnlyList<DentalChartEntryDto> DentalChart { get; set; } = [];
+    [Parameter] public IReadOnlyList<ClinicalVisitDto> Visits { get; set; } = [];
+    [Parameter] public IReadOnlyList<TreatmentPlanDto> TreatmentPlans { get; set; } = [];
+    [Parameter] public IReadOnlyList<ClinicalImageMetadataDto> Images { get; set; } = [];
+    [Parameter] public bool IsLoading { get; set; }
+    [Parameter] public string? StatusMessage { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+
+    [Parameter] public EventCallback<RecordMedicalHistoryRequest> OnRecordMedicalHistory { get; set; }
+    [Parameter] public EventCallback<RecordDentalChartEntryRequest> OnRecordDentalChartEntry { get; set; }
+    [Parameter] public EventCallback<CreateClinicalVisitRequest> OnCreateVisit { get; set; }
+    [Parameter] public EventCallback<(Guid VisitId, FinalizeClinicalVisitRequest Request)> OnFinalizeVisit { get; set; }
+    [Parameter] public EventCallback<(Guid VisitId, AppendVisitAmendmentRequest Request)> OnAppendAmendment { get; set; }
+    [Parameter] public EventCallback<CreateTreatmentPlanRequest> OnCreateTreatmentPlan { get; set; }
+    [Parameter] public EventCallback<(Guid PlanId, Guid StepId, UpdateTreatmentPlanStepRequest Request)> OnUpdatePlanStep { get; set; }
+    [Parameter] public EventCallback<(Guid ImageId, CorrectClinicalImageLinkRequest Request)> OnCorrectImageLink { get; set; }
+
+    private string activeTab = "chart";
+    private string? localValidation;
+
+    private string mhCategory = ClinicalHistoryCategory.Allergies;
+    private string mhStatus = ClinicalHistoryStatus.Present;
+    private string mhSource = "Patient self-report";
+    private string mhSummary = string.Empty;
+    private string mhReasonIfUnknown = string.Empty;
+
+    private string visitDiagnosis = string.Empty;
+    private string visitTreatment = string.Empty;
+    private string visitNotes = string.Empty;
+    private string visitPaperProvenance = string.Empty;
+
+    private Guid? amendingVisitId;
+    private string amendReason = string.Empty;
+    private string amendDiagnosis = string.Empty;
+    private string amendTreatment = string.Empty;
+    private string amendNotes = string.Empty;
+
+    private string planTitle = string.Empty;
+    private string planStepDesc = string.Empty;
+    private int? planStepTooth;
+    private decimal planStepFeeNpr = 2500.00m;
+
+    private Guid? correctingImageId;
+    private string imageTargetVisitId = string.Empty;
+    private string imageLinkReason = string.Empty;
+
+    private string IsTab(string tab) => activeTab == tab ? "true" : "false";
+
+    private async Task SubmitMedicalHistoryAsync()
+    {
+        if (Patient is null || !ValidateHistory()) return;
+        var req = new RecordMedicalHistoryRequest(Guid.NewGuid(), Patient.PatientId, mhCategory, mhStatus,
+            mhSummary.Trim(), mhSource.Trim(), null, mhStatus == ClinicalHistoryStatus.Unknown ? mhReasonIfUnknown.Trim() : null);
+        await OnRecordMedicalHistory.InvokeAsync(req);
+        mhSummary = string.Empty;
+        mhReasonIfUnknown = string.Empty;
+        localValidation = null;
+    }
+
+    private bool ValidateHistory()
+    {
+        if (string.IsNullOrWhiteSpace(mhSummary)) { localValidation = "Enter a medical history summary."; return false; }
+        if (mhStatus == ClinicalHistoryStatus.Unknown && string.IsNullOrWhiteSpace(mhReasonIfUnknown))
+        { localValidation = "Provide a reason when recording status as Unknown."; return false; }
+        return true;
+    }
+
+    private async Task SubmitVisitAsync()
+    {
+        if (Patient is null || string.IsNullOrWhiteSpace(visitDiagnosis))
+        { localValidation = "Enter a diagnosis for the draft visit."; return; }
+        var prov = string.IsNullOrWhiteSpace(visitPaperProvenance) ? null : visitPaperProvenance.Trim();
+        var req = new CreateClinicalVisitRequest(Guid.NewGuid(), Patient.PatientId, null, visitDiagnosis.Trim(),
+            visitTreatment.Trim(), visitNotes.Trim(), prov, prov is null ? null : DateOnly.FromDateTime(DateTime.UtcNow));
+        await OnCreateVisit.InvokeAsync(req);
+        ResetVisitForm();
+    }
+
+    private void ResetVisitForm()
+    {
+        visitDiagnosis = string.Empty;
+        visitTreatment = string.Empty;
+        visitNotes = string.Empty;
+        visitPaperProvenance = string.Empty;
+        localValidation = null;
+    }
+
+    private Task FinalizeVisitAsync(ClinicalVisitDto visit) =>
+        OnFinalizeVisit.InvokeAsync((visit.VisitId, new FinalizeClinicalVisitRequest(visit.RowVersion)));
+
+    private void BeginAmendment(ClinicalVisitDto visit)
+    {
+        amendingVisitId = visit.VisitId;
+        amendReason = string.Empty;
+        amendDiagnosis = visit.Diagnosis;
+        amendTreatment = visit.TreatmentSummary;
+        amendNotes = visit.ClinicalNotes;
+        localValidation = null;
+    }
+
+    private async Task SubmitAmendmentAsync(Guid visitId)
+    {
+        if (string.IsNullOrWhiteSpace(amendReason)) { localValidation = "Provide a reason for the immutable amendment."; return; }
+        var req = new AppendVisitAmendmentRequest(Guid.NewGuid(), amendReason.Trim(), amendDiagnosis.Trim(), amendTreatment.Trim(), amendNotes.Trim());
+        await OnAppendAmendment.InvokeAsync((visitId, req));
+        amendingVisitId = null;
+        localValidation = null;
+    }
+
+    private async Task SubmitPlanAsync()
+    {
+        if (Patient is null || string.IsNullOrWhiteSpace(planTitle) || string.IsNullOrWhiteSpace(planStepDesc))
+        { localValidation = "Enter a treatment plan title and first step description."; return; }
+        var step = new TreatmentPlanStepInput(Guid.NewGuid(), 1, null, planStepTooth, planStepDesc.Trim(), Math.Max(0m, planStepFeeNpr));
+        await OnCreateTreatmentPlan.InvokeAsync(new CreateTreatmentPlanRequest(Guid.NewGuid(), Patient.PatientId, planTitle.Trim(), [step]));
+        planTitle = string.Empty;
+        planStepDesc = string.Empty;
+        localValidation = null;
+    }
+
+    private Task TransitionStepAsync(Guid planId, Guid stepId, string status) =>
+        OnUpdatePlanStep.InvokeAsync((planId, stepId, new UpdateTreatmentPlanStepRequest(status)));
+
+    private void BeginImageLinkCorrection(ClinicalImageMetadataDto img)
+    {
+        correctingImageId = img.ImageId;
+        imageTargetVisitId = img.VisitId?.ToString() ?? string.Empty;
+        imageLinkReason = string.Empty;
+        localValidation = null;
+    }
+
+    private async Task SubmitImageLinkAsync(Guid imageId)
+    {
+        if (string.IsNullOrWhiteSpace(imageLinkReason)) { localValidation = "Provide a reason for correcting the image visit link."; return; }
+        Guid? target = Guid.TryParse(imageTargetVisitId, out var parsed) ? parsed : null;
+        await OnCorrectImageLink.InvokeAsync((imageId, new CorrectClinicalImageLinkRequest(target, imageLinkReason.Trim())));
+        correctingImageId = null;
+        localValidation = null;
+    }
+}

@@ -13,7 +13,7 @@ public sealed class AccessPolicyEdgeCaseTests
     [InlineData("NoDigitsHereAA")]
     public async Task BootstrapRejectsWeakOrBreachedPasswords(string weakPassword)
     {
-        var ctx = new AccessTestContext();
+        using var ctx = new AccessTestContext();
         var req = new BootstrapOwnerRequest(AccessTestContext.BootstrapToken, "owner.weak", "Owner", weakPassword, "desk-01", "Desk", false);
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
             ctx.Accounts.BootstrapInitialOwnerAsync(req, AccessTestContext.BootstrapToken, CancellationToken.None));
@@ -23,7 +23,8 @@ public sealed class AccessPolicyEdgeCaseTests
     [Fact]
     public void ProvisionalPermissionMatrixDeniesUnknownAndEnforcesRoleIsolation()
     {
-        var matrix = new AccessTestContext().Authorization;
+        using var ctx = new AccessTestContext();
+        var matrix = ctx.Authorization;
         Assert.False(matrix.HasPermission([ClinicRole.Owner], "unknown.permission"));
         Assert.False(matrix.HasPermission([], ClinicPermissions.AppointmentsRead));
         Assert.False(matrix.HasPermission([ClinicRole.Receptionist], ClinicPermissions.ClinicalRead));
@@ -35,7 +36,8 @@ public sealed class AccessPolicyEdgeCaseTests
     [Fact]
     public void TotpProviderAcceptsAdjacentStepsAndRejectsOutsideWindow()
     {
-        var totp = new AccessTestContext().Totp;
+        using var ctx = new AccessTestContext();
+        var totp = ctx.Totp;
         var secret = totp.GenerateSecretBase32();
         var now = new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero);
         Assert.True(totp.TryValidateCode(secret, totp.GenerateCode(secret, now.AddSeconds(-30)), now, out _));
@@ -49,7 +51,8 @@ public sealed class AccessPolicyEdgeCaseTests
     [Fact]
     public void TotpProviderGeneratesDistinctSecretsWithValidLength()
     {
-        var totp = new AccessTestContext().Totp;
+        using var ctx = new AccessTestContext();
+        var totp = ctx.Totp;
         var s1 = totp.GenerateSecretBase32();
         var s2 = totp.GenerateSecretBase32();
         Assert.Equal(32, s1.Length);

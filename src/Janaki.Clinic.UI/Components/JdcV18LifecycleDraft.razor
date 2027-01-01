@@ -1,0 +1,102 @@
+@using Janaki.Contracts
+
+@{ var eligible = Eligible; }
+
+<section class="lifecycle-preview" aria-labelledby="v18-lifecycle-heading">
+    <h2 id="v18-lifecycle-heading">Review an appointment status change</h2>
+    <p>Use a hypothetical time relative to the selected fictional appointment. This is a local review, not a clinical decision or status update.</p>
+    @if (eligible.Length == 0)
+    {
+        <p class="lifecycle-empty">No eligible scheduled appointment for the retrieved active patient on the selected date.</p>
+    }
+    else
+    {
+        <div class="lifecycle-controls">
+            <label for="v18-lifecycle-slot">Scheduled appointment</label>
+            <select id="v18-lifecycle-slot" @bind="selectedIndex" @bind:after="ClearReview" disabled="@LinkedSelectionActive">
+                <option value="-1">Select appointment</option>
+                @for (var index = 0; index < eligible.Length; index++)
+                {
+                    var row = eligible[index];
+                    <option value="@index">@JdcV14ClinicDay.DisplayTime(row.StartUtc, ClinicDate) - @JdcV14ClinicDay.DisplayTime(row.EndUtc, ClinicDate), Chair @row.ChairNumber</option>
+                }
+            </select>
+            <label for="v18-lifecycle-target">Proposed status</label>
+            <select id="v18-lifecycle-target" @bind="target" @bind:after="ClearReview">
+                <option value="@AppointmentStatus.Cancelled">Cancelled</option>
+                <option value="@AppointmentStatus.Completed">Completed</option>
+                <option value="@AppointmentStatus.NoShow">No-show</option>
+            </select>
+            <label for="v18-lifecycle-scenario">Hypothetical review time</label>
+            <select id="v18-lifecycle-scenario" @bind="scenario" @bind:after="ClearReview">
+                <option value="before">Before scheduled start</option>
+                <option value="at-start">At scheduled start</option>
+            </select>
+            <button type="button" id="v18-lifecycle-review" disabled="@(selectedIndex < 0)" @onclick="Review">Review proposed status</button>
+        </div>
+        @if (LinkedSelectionActive)
+        {
+            <p class="appointment-linked-help">Clear linked selection in the appointment list to select a different slot.</p>
+        }
+        @if (review is not null)
+        {
+            <p class="lifecycle-result" role="status">@ReviewMessage(review.Value)</p>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = [];
+    [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
+    [Parameter] public DateOnly ClinicDate { get; set; }
+    [Parameter] public Guid? ReviewAppointmentId { get; set; }
+    private Guid? previousReviewAppointmentId;
+    private int selectedIndex = -1;
+    private string target = AppointmentStatus.Cancelled;
+    private string scenario = "before";
+    private JdcV18LifecycleOutcome? review;
+    private readonly JdcV19ReviewSnapshot reviewSnapshot = new();
+    private AppointmentDto[] Eligible => JdcV18LifecyclePreview.Eligible(ClinicDate, Patients, Appointments);
+
+    private bool LinkedSelectionActive => ReviewAppointmentId is Guid id &&
+        Eligible.ElementAtOrDefault(selectedIndex)?.AppointmentId == id;
+
+    protected override void OnParametersSet()
+    {
+        var reset = reviewSnapshot.RequiresReset(ClinicDate, Patients, Appointments);
+        var handoffChanged = previousReviewAppointmentId != ReviewAppointmentId;
+        previousReviewAppointmentId = ReviewAppointmentId;
+        if (!reset && !handoffChanged) return;
+        selectedIndex = handoffChanged && ReviewAppointmentId is Guid id
+            && JdcV17ReschedulePreview.Eligible(ClinicDate, Patients, Appointments).Any(row => row.AppointmentId == id)
+            ? Array.FindIndex(Eligible, row => row.AppointmentId == id) : -1;
+        ClearReview();
+    }
+
+    private void ClearReview() => review = null;
+
+    private AppointmentDto? CurrentOriginal()
+    {
+        var original = Eligible.ElementAtOrDefault(selectedIndex);
+        if (reviewSnapshot.Matches(ClinicDate, Patients, Appointments) && previousReviewAppointmentId == ReviewAppointmentId
+            && (ReviewAppointmentId is not Guid id || original?.AppointmentId == id)) return original;
+        selectedIndex = -1;
+        ClearReview();
+        return null;
+    }
+
+    private void Review()
+    {
+        var row = CurrentOriginal();
+        review = row is null ? JdcV18LifecycleOutcome.IneligibleAppointment :
+            JdcV18LifecyclePreview.Review(ClinicDate, row.AppointmentId, target, scenario, Patients, Appointments);
+    }
+
+    private static string ReviewMessage(JdcV18LifecycleOutcome outcome) => outcome switch
+    {
+        JdcV18LifecycleOutcome.TooEarly => "Completed and no-show cannot be reviewed as eligible before the scheduled start. No status was changed.",
+        JdcV18LifecycleOutcome.ReviewOnly => "The hypothetical scenario matches the reviewed transition rule. Server permissions and current record version are not verified; no status was changed.",
+        JdcV18LifecycleOutcome.IneligibleAppointment => "The selected appointment is not eligible. No status was changed.",
+        _ => "Invalid synthetic scenario. No status was changed."
+    };
+}
