@@ -39,6 +39,7 @@ public static class InfrastructureExtensions
         services.TryAddSingleton<IBillingRepository, InMemoryBillingRepository>();
         services.TryAddSingleton<IClinicalImageStoragePort, SyntheticClinicalImageStoragePort>();
         services.TryAddSingleton<IPublicRequestInboxRepository, InMemoryPublicRequestInboxStore>();
+        services.TryAddSingleton<IRecallReminderRepository, InMemoryRecallReminderStore>();
     }
 
     public static IApplicationBuilder UseNoStoreApiHeaders(this IApplicationBuilder app) =>

@@ -123,29 +123,56 @@
                 }
                 else
                 {
-                    <JdcV21TreatmentCatalogue />
+                    <CatalogueManagerPanel
+                        Treatments="catalogueTreatments"
+                        IsBusy="isBusy"
+                        StatusMessage="@catalogueStatus"
+                        ErrorMessage="@catalogueError"
+                        OnAddTreatment="HandleAddTreatment"
+                        OnToggleActive="HandleToggleTreatmentActive" />
                 }
             </section>
         }
         else if (activeTab == "appointments")
         {
-            <section class="tab-content" aria-label="Clinic schedule">
-                <AppointmentManagerPanel
-                    ActivePatient="SelectedPatient"
-                    Patients="ActivePatients"
-                    Appointments="ActiveAppointments"
-                    VisitRequests="store.VisitRequests"
-                    ClinicDate="clinicDate"
-                    BaseClinicDate="ClinicMvpSyntheticStore.DefaultClinicDate"
-                    SelectedDayKey="@selectedDayKey"
-                    OnDayChanged="OnDayChangedAsync"
-                    CurrentActorId="CurrentActorId"
-                    IsBusy="isBusy"
-                    StatusMessage="@appointmentStatus"
-                    ErrorMessage="@appointmentError"
-                    OnCreateAppointment="HandleCreateAppointmentAsync"
-                    OnRescheduleAppointment="HandleRescheduleAppointmentAsync"
-                    OnChangeAppointmentStatus="HandleChangeAppointmentStatusAsync" />
+            <section class="tab-content" aria-label="Clinic schedule and recalls">
+                <div class="mvp-subpills" role="tablist" aria-label="Schedule section views">
+                    <button type="button" role="tab" aria-selected="@IsScheduleSubTab("day")" @onclick='() => scheduleSubTab = "day"'>Day Schedule</button>
+                    <button type="button" role="tab" aria-selected="@IsScheduleSubTab("recalls")" @onclick='() => scheduleSubTab = "recalls"'>Recalls (@PendingRecallCount)</button>
+                </div>
+
+                @if (scheduleSubTab == "day")
+                {
+                    <AppointmentManagerPanel
+                        ActivePatient="SelectedPatient"
+                        Patients="ActivePatients"
+                        Appointments="ActiveAppointments"
+                        VisitRequests="store.VisitRequests"
+                        ClinicDate="clinicDate"
+                        BaseClinicDate="ClinicMvpSyntheticStore.DefaultClinicDate"
+                        SelectedDayKey="@selectedDayKey"
+                        OnDayChanged="OnDayChangedAsync"
+                        CurrentActorId="CurrentActorId"
+                        IsBusy="isBusy"
+                        StatusMessage="@appointmentStatus"
+                        ErrorMessage="@appointmentError"
+                        OnCreateAppointment="HandleCreateAppointmentAsync"
+                        OnRescheduleAppointment="HandleRescheduleAppointmentAsync"
+                        OnChangeAppointmentStatus="HandleChangeAppointmentStatusAsync" />
+                }
+                else
+                {
+                    <RecallRemindersPanel
+                        ActivePatient="SelectedPatient"
+                        Patients="ActivePatients"
+                        Recalls="recalls"
+                        ClinicDate="clinicDate"
+                        IsBusy="isBusy"
+                        StatusMessage="@recallStatus"
+                        ErrorMessage="@recallError"
+                        OnCreateRecall="HandleCreateRecall"
+                        OnUpdateStatus="HandleUpdateRecallStatus" />
+                }
             </section>
         }
         else if (activeTab == "clinical")
@@ -226,6 +253,9 @@
 
     private string activeTab = "clinical";
     private string patientsSubTab = "directory";
+    private string scheduleSubTab = "day";
+    private readonly List<TreatmentSummaryDto> catalogueTreatments = [];
+    private readonly List<RecallReminderDto> recalls = [];
     private bool showSessionDrawer;
     private string selectedPatientIdString = string.Empty;
     private string actorRole = "maker";
@@ -238,8 +268,12 @@
     private string? authError;
     private string? patientStatus;
     private string? patientError;
+    private string? catalogueStatus;
+    private string? catalogueError;
     private string? appointmentStatus;
     private string? appointmentError;
+    private string? recallStatus;
+    private string? recallError;
     private string? clinicalStatus;
     private string? clinicalError;
     private string? billingStatus;
@@ -296,6 +330,7 @@
     {
         selectedPatientIdString = store.Patients.FirstOrDefault()?.PatientId.ToString() ?? string.Empty;
         SeedAdminOperations();
+        SeedCatalogueAndRecalls();
         await TryRestoreSessionAsync();
     }
 
@@ -311,6 +346,10 @@
     private string? TabCurrent(string tab) => activeTab == tab ? "page" : null;
 
     private string IsPatientsSubTab(string tab) => patientsSubTab == tab ? "true" : "false";
+
+    private string IsScheduleSubTab(string tab) => scheduleSubTab == tab ? "true" : "false";
+
+    private int PendingRecallCount => recalls.Count(r => r.Status == RecallStatus.Pending);
 
     private void ToggleSessionDrawer() => showSessionDrawer = !showSessionDrawer;
 
@@ -765,6 +804,72 @@
         billingError = null;
         try { await action(); }
         catch (Exception ex) { billingError = $"Billing action failed (fail-closed): {ex.Message}"; }
+    }
+
+    private void SeedCatalogueAndRecalls()
+    {
+        SeedCatalogueTreatments();
+        SeedRecallReminders();
+    }
+
+    private void SeedCatalogueTreatments()
+    {
+        catalogueTreatments.Add(new(Guid.Parse("10000000-0001-4000-8000-000000000001"), "JDC-CONS", "Consultation", 20, 500.00m, true));
+        catalogueTreatments.Add(new(Guid.Parse("10000000-0002-4000-8000-000000000002"), "JDC-SCAL", "Scaling & Polishing", 45, 2500.00m, true));
+        catalogueTreatments.Add(new(Guid.Parse("10000000-0003-4000-8000-000000000003"), "JDC-COMP", "Composite Restoration", 45, 3500.00m, true));
+        catalogueTreatments.Add(new(Guid.Parse("10000000-0004-4000-8000-000000000004"), "JDC-RCT", "Root Canal Treatment", 60, 8500.00m, true));
+        catalogueTreatments.Add(new(Guid.Parse("10000000-0005-4000-8000-000000000005"), "JDC-EXTR", "Simple Extraction", 30, 2000.00m, true));
+    }
+
+    private void SeedRecallReminders()
+    {
+        var t = new DateTimeOffset(2026, 12, 15, 4, 30, 0, TimeSpan.Zero);
+        var p1 = store.Patients[0].PatientId;
+        var p2 = store.Patients[1].PatientId;
+        var p3 = store.Patients[2].PatientId;
+        recalls.Add(new(Guid.Parse("20000000-0001-4000-8000-000000000001"), p1, new(2026, 12, 20), true, "6-Month Scaling & Polishing Recall", RecallStatus.Pending, "Prefers morning NPT slot; last prophylaxis 6 months ago.", ClinicMvpSyntheticStore.MakerActorId, t, null, null));
+        recalls.Add(new(Guid.Parse("20000000-0002-4000-8000-000000000002"), p2, new(2027, 1, 8), false, "7-Day Post-Extraction Review", RecallStatus.Pending, "Check socket healing and suture removal.", ClinicMvpSyntheticStore.MakerActorId, t.AddDays(10), null, null));
+        recalls.Add(new(Guid.Parse("20000000-0003-4000-8000-000000000003"), p3, new(2027, 1, 15), false, "Pediatric Fluoride & Molar Pit Follow-Up", RecallStatus.Pending, "Confirm guardian accompaniment for afternoon NPT slot.", ClinicMvpSyntheticStore.CheckerActorId, t.AddDays(12), null, null));
+    }
+
+    private void HandleAddTreatment(TreatmentSummaryDto item)
+    {
+        catalogueError = null;
+        if (catalogueTreatments.Any(t => string.Equals(t.Code, item.Code, StringComparison.OrdinalIgnoreCase)))
+        {
+            catalogueError = $"Duplicate treatment code '{item.Code}'.";
+            return;
+        }
+        catalogueTreatments.Add(item);
+        catalogueStatus = $"Added {item.Name} ({item.Code}) — NPR {item.DefaultFeeNpr.ToString("N2", CultureInfo.InvariantCulture)}.";
+    }
+
+    private void HandleToggleTreatmentActive(Guid treatmentId)
+    {
+        catalogueError = null;
+        var idx = catalogueTreatments.FindIndex(t => t.TreatmentId == treatmentId);
+        if (idx < 0) return;
+        var updated = catalogueTreatments[idx] with { IsActive = !catalogueTreatments[idx].IsActive };
+        catalogueTreatments[idx] = updated;
+        catalogueStatus = $"{updated.Name} marked {(updated.IsActive ? "Active" : "Inactive")}.";
+    }
+
+    private void HandleCreateRecall(CreateRecallReminderRequest req)
+    {
+        recallError = null;
+        var now = DateTimeOffset.UtcNow;
+        var item = new RecallReminderDto(req.RecallId, req.PatientId, req.DueDate, req.DueDate < clinicDate, req.Reason, RecallStatus.Pending, req.Notes, CurrentActorId, now, null, null);
+        recalls.Add(item);
+        recallStatus = $"Scheduled recall '{req.Reason}' for {req.DueDate:yyyy-MM-dd} (NPT).";
+    }
+
+    private void HandleUpdateRecallStatus((Guid RecallId, UpdateRecallStatusRequest Request) arg)
+    {
+        recallError = null;
+        var idx = recalls.FindIndex(r => r.RecallId == arg.RecallId);
+        if (idx < 0) return;
+        recalls[idx] = recalls[idx] with { Status = arg.Request.Status, UpdatedByAccountId = CurrentActorId, UpdatedUtc = DateTimeOffset.UtcNow };
+        recallStatus = $"Updated recall status to {arg.Request.Status}.";
     }
 
     private void SeedAdminOperations()
