@@ -21,8 +21,8 @@ public sealed class PatientsController(IPatientManagementPort patients) : Contro
         });
 
     [HttpGet]
-    public Task<IActionResult> SearchAsync([FromQuery] string search, CancellationToken ct) =>
-        HandleAsync(async () => Ok(await patients.SearchAsync(ActorId(), search, ct)));
+    public Task<IActionResult> SearchAsync([FromQuery] string? search, CancellationToken ct) =>
+        HandleAsync(async () => Ok(await patients.SearchAsync(ActorId(), search ?? string.Empty, ct)));
 
     [HttpPost]
     [ValidateAntiForgeryToken]

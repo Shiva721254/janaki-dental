@@ -139,6 +139,8 @@ internal sealed class StubStaffStore(IEnumerable<StaffAccountRecord> accounts) :
     public Task<StaffAccountRecord?> FindByIdAsync(Guid accountId, CancellationToken ct) =>
         Task.FromResult(_map.GetValueOrDefault(accountId));
 
+    public Task<IReadOnlyList<BookableDentistDto>> ListActiveDentistsAsync(CancellationToken ct) => throw new NotSupportedException();
+
     public Task<bool> TryBootstrapInitialOwnerAndDeviceAsync(StaffAccountRecord o, IReadOnlyCollection<RecoveryCodeRecord> r,
         RegisteredDeviceRecord d, ActivityAuditEntry a, DateTimeOffset c, CancellationToken ct) => throw new NotSupportedException();
     public Task<StaffAccountRecord?> FindByUsernameAsync(string u, CancellationToken ct) => throw new NotSupportedException();

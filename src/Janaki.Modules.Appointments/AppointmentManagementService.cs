@@ -22,6 +22,12 @@ internal sealed partial class AppointmentManagementService(
         return record is null ? null : new AppointmentAggregate(record).ToDto();
     }
 
+    public async Task<IReadOnlyList<BookableDentistDto>> ListBookableDentistsAsync(Guid actorAccountId, CancellationToken ct)
+    {
+        await RequireActorAsync(actorAccountId, true, "appointment.dentists", Guid.NewGuid(), ct);
+        return await staff.ListActiveDentistsAsync(ct);
+    }
+
     public async Task<IReadOnlyList<AppointmentDto>> ListDayAsync(Guid actorAccountId, DateOnly clinicDate, CancellationToken ct)
     {
         var correlation = Guid.NewGuid();

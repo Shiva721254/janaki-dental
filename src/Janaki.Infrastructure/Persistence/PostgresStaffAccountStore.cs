@@ -8,6 +8,14 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
     private const string SelectColumns =
         "account_id, username, display_name, password_hash, security_stamp, totp_secret_protected, last_totp_step, is_active, failed_login_count, lockout_end_utc";
 
+    private const string ActiveDentistsSql = """
+        SELECT a.account_id, a.display_name
+        FROM access.staff_account a
+        JOIN access.staff_role r ON r.account_id = a.account_id
+        WHERE a.is_active = TRUE AND r.role_name = @role
+        ORDER BY a.display_name, a.account_id;
+        """;
+
     private const string RecordFailedSql = """
         UPDATE access.staff_account
         SET failed_login_count = failed_login_count + 1,
@@ -57,6 +65,16 @@ internal sealed class PostgresStaffAccountStore(NpgsqlDataSource dataSource) : I
 
     public Task<StaffAccountRecord?> FindByIdAsync(Guid accountId, CancellationToken cancellationToken) =>
         FindSingleAsync("WHERE account_id = @val", accountId, cancellationToken);
+
+    public async Task<IReadOnlyList<BookableDentistDto>> ListActiveDentistsAsync(CancellationToken cancellationToken)
+    {
+        await using var cmd = dataSource.CreateCommand(ActiveDentistsSql);
+        cmd.Parameters.AddWithValue("role", nameof(ClinicRole.Dentist));
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        var rows = new List<BookableDentistDto>();
+        while (await reader.ReadAsync(cancellationToken)) rows.Add(new(reader.GetGuid(0), reader.GetString(1)));
+        return rows;
+    }
 
     public async Task CreateAsync(
         StaffAccountRecord account,

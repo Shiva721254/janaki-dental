@@ -23,6 +23,7 @@ public static class AccessSecurityExtensions
 
     public static IServiceCollection AddAccessSecurity(this IServiceCollection services)
     {
+        services.AddSingleton<RememberedDeviceCookie>();
         services.AddAuthentication(JanakiSessionAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, JanakiSessionAuthenticationHandler>(
                 JanakiSessionAuthenticationHandler.SchemeName, _ => { });

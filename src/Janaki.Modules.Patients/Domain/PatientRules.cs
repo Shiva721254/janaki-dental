@@ -44,6 +44,7 @@ internal static partial class PatientRules
 
     internal static PatientSearchCriteria NormalizeSearch(string? search)
     {
+        if (string.IsNullOrWhiteSpace(search)) return PatientSearchCriteria.ListAll;
         var name = NormalizeName(search);
         var phoneCandidate = TelephoneSeparators().Replace(name, "");
         return new PatientSearchCriteria(name, PhonePattern().IsMatch(phoneCandidate) ? phoneCandidate : null);

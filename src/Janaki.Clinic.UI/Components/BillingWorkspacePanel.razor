@@ -159,7 +159,7 @@
                                             {
                                                 <div class="reconcile-box">
                                                     <label for="rec-@pay.PaymentId">Reconciliation Note</label>
-                                                    <input id="rec-@pay.PaymentId" type="text" maxlength="160" placeholder="Verified in bank/QR statement" @bind="reconcileNote" />
+                                                    <input id="rec-@pay.PaymentId" type="text" maxlength="160" placeholder="What did you check? e.g., bank statement line" @bind="reconcileNote" />
                                                     <div class="row-actions">
                                                         <button type="button" class="primary-btn" @onclick="() => ReconcileAsync(pay.PaymentId, true)">Accept</button>
                                                         <button type="button" class="danger-btn" @onclick="() => ReconcileAsync(pay.PaymentId, false)">Reject</button>
@@ -328,6 +328,19 @@
                                     }
                                 </select>
                             </div>
+                            @if (adjType == BillingAdjustmentType.Reversal)
+                            {
+                                <div class="field">
+                                    <label for="adj-payment">Payment to reverse</label>
+                                    <select id="adj-payment" @bind="adjTargetPaymentId">
+                                        <option value="">Choose a payment</option>
+                                        @foreach (var pay in ReversiblePayments(activeAdj))
+                                        {
+                                            <option value="@pay.PaymentId">@BillingDisplayHelper.MethodLabel(pay.Method) · @BillingDisplayHelper.FormatNpr(pay.AmountNpr)</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
                             <div class="field">
                                 <label for="adj-amount">Amount (NPR)</label>
                                 <input id="adj-amount" type="number" step="0.01" min="0" @bind="adjAmount" />
@@ -370,7 +383,7 @@
                                     {
                                         @if (sameActor)
                                         {
-                                            <p class="maker-block" role="status">Maker-Checker Separation: Switch to a Checker role in the Session Drawer to approve or reject.</p>
+                                            <p class="maker-block" role="status">Maker-Checker Separation: another authorised person must approve or reject this.</p>
                                         }
                                         else
                                         {
@@ -426,12 +439,13 @@
     private string payReference = string.Empty;
     private string payDestination = "Clinic Counter QR";
     private string payEvidenceNote = string.Empty;
-    private string reconcileNote = "Verified in bank/QR statement";
+    private string reconcileNote = string.Empty;
 
     private string adjType = BillingAdjustmentType.Discount;
     private decimal adjAmount = 500.00m;
     private string adjReason = string.Empty;
-    private string decisionNote = "Verified by checker";
+    private string adjTargetPaymentId = string.Empty;
+    private string decisionNote = string.Empty;
     private string? localValidation;
 
     private decimal DraftSubtotal => draftLines.Sum(l => l.Quantity * l.UnitPriceNpr);
@@ -462,6 +476,7 @@
         var req = new CreateInvoiceRequest(invoiceId, Patient.PatientId, null, draftLines.ToArray(),
             string.IsNullOrWhiteSpace(draftNotes) ? null : draftNotes.Trim());
         await OnCreateInvoice.InvokeAsync(req);
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
         draftLines.Clear();
         draftNotes = string.Empty;
         selectedInvoiceId = invoiceId;
@@ -491,33 +506,52 @@
         var req = new RecordPaymentRequest(Guid.NewGuid(), Guid.NewGuid(), hash, invoice.InvoiceId, payMethod, rounded,
             NullIfBlank(payReference), NullIfBlank(payDestination), NullIfBlank(payEvidenceNote));
         await OnRecordPayment.InvokeAsync(req);
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
         payReference = string.Empty;
         payEvidenceNote = string.Empty;
         localValidation = null;
     }
 
-    private Task ReconcileAsync(Guid paymentId, bool accept) =>
-        OnReconcilePayment.InvokeAsync((paymentId, new ReconcilePaymentRequest(accept,
-            string.IsNullOrWhiteSpace(reconcileNote) ? (accept ? "Accepted" : "Rejected") : reconcileNote.Trim())));
+    private async Task ReconcileAsync(Guid paymentId, bool accept)
+    {
+        if (string.IsNullOrWhiteSpace(reconcileNote)) { localValidation = "Write what you checked before you accept or reject this payment."; return; }
+        localValidation = null;
+        await OnReconcilePayment.InvokeAsync((paymentId, new ReconcilePaymentRequest(accept, reconcileNote.Trim())));
+        if (string.IsNullOrWhiteSpace(ErrorMessage)) reconcileNote = string.Empty;
+    }
 
     private async Task SubmitAdjustmentAsync(InvoiceDto invoice)
     {
+        if (adjType == BillingAdjustmentType.Reversal && ReversalTarget(invoice) is null) { localValidation = "Choose the payment to reverse."; return; }
         if (string.IsNullOrWhiteSpace(adjReason)) { localValidation = "Provide a justification for the adjustment request."; return; }
-        var req = new RequestBillingAdjustmentRequest(Guid.NewGuid(), invoice.InvoiceId, null, adjType, decimal.Round(adjAmount, 2), adjReason.Trim());
+        var req = new RequestBillingAdjustmentRequest(Guid.NewGuid(), invoice.InvoiceId, ReversalTarget(invoice), adjType, decimal.Round(adjAmount, 2), adjReason.Trim());
         await OnRequestAdjustment.InvokeAsync(req);
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
         adjReason = string.Empty;
         localValidation = null;
     }
 
-    private Task DecideAdjustmentAsync(Guid adjustmentId, bool approve) =>
-        OnDecideAdjustment.InvokeAsync((adjustmentId, new DecideBillingAdjustmentRequest(approve,
-            string.IsNullOrWhiteSpace(decisionNote) ? (approve ? "Approved" : "Rejected") : decisionNote.Trim())));
+    private async Task DecideAdjustmentAsync(Guid adjustmentId, bool approve)
+    {
+        if (string.IsNullOrWhiteSpace(decisionNote)) { localValidation = "Write a reason before you approve or reject this request."; return; }
+        localValidation = null;
+        await OnDecideAdjustment.InvokeAsync((adjustmentId, new DecideBillingAdjustmentRequest(approve, decisionNote.Trim())));
+        if (string.IsNullOrWhiteSpace(ErrorMessage)) decisionNote = string.Empty;
+    }
 
     private async Task PrintReceiptAsync()
     {
         try { await JS.InvokeVoidAsync("window.print"); }
         catch (Exception) { localValidation = "Unable to open browser print dialog."; }
     }
+
+    private PaymentDto[] ReversiblePayments(InvoiceDto invoice) =>
+        Payments.Where(p => p.InvoiceId == invoice.InvoiceId && p.Status == PaymentStatus.Accepted).ToArray();
+
+    private Guid? ReversalTarget(InvoiceDto invoice) =>
+        adjType == BillingAdjustmentType.Reversal && Guid.TryParse(adjTargetPaymentId, out var id) && ReversiblePayments(invoice).Any(p => p.PaymentId == id)
+            ? id
+            : null;
 
     private static string? NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

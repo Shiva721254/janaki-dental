@@ -19,6 +19,8 @@ public sealed record LoginResponseDto(
     IReadOnlyCollection<ClinicRole> Roles,
     IReadOnlyCollection<string> Permissions);
 
+public sealed record RememberedDeviceResponse(string? DeviceId);
+
 public sealed record ChangePasswordRequest(
     string CurrentPassword,
     string NewPassword,
@@ -30,6 +32,7 @@ public sealed class AuthController(
     IAccessAuthenticationPort authenticationPort,
     IStaffAccountManagementPort accountPort,
     IAntiforgery antiforgery,
+    RememberedDeviceCookie rememberedDevice,
     IConfiguration configuration) : ControllerBase
 {
     [HttpGet("csrf")]
@@ -65,13 +68,26 @@ public sealed class AuthController(
     {
         Request.Cookies.TryGetValue(JanakiSessionAuthenticationHandler.SessionCookieName, out var priorToken);
         DeleteSessionCookie();
-        var result = await authenticationPort.LoginAsync(request, priorToken, cancellationToken);
-        if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SessionToken))
-        {
-            return MapLoginFailure(result.ErrorCode);
-        }
+        var login = rememberedDevice.Complete(Request, request);
+        var result = await authenticationPort.LoginAsync(login, priorToken, cancellationToken);
+        if (!result.Succeeded || string.IsNullOrWhiteSpace(result.SessionToken)) return MapLoginFailure(result.ErrorCode);
         WriteSessionCookie(result.SessionToken);
+        if (request.RememberDevice) rememberedDevice.Write(Response, login);
         return Ok(new LoginResponseDto(result.AccountId!.Value, result.Roles, result.Permissions));
+    }
+
+    [HttpGet("device")]
+    [AllowAnonymous]
+    public ActionResult<RememberedDeviceResponse> GetRememberedDevice() =>
+        Ok(new RememberedDeviceResponse(rememberedDevice.ReadDeviceId(Request)));
+
+    [HttpPost("device/forget")]
+    [AllowAnonymous]
+    [ValidateAntiForgeryToken]
+    public IActionResult ForgetDevice()
+    {
+        RememberedDeviceCookie.Forget(Response);
+        return NoContent();
     }
 
     [HttpPost("logout")]
@@ -112,6 +128,7 @@ public sealed class AuthController(
 
     private ActionResult<LoginResponseDto> MapLoginFailure(string? errorCode)
     {
+        if (errorCode is "device_blocked" or "device_untrusted") RememberedDeviceCookie.Forget(Response);
         if (errorCode is "device_blocked" or "device_untrusted" or "remembered_mfa_forbidden")
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { error = errorCode });

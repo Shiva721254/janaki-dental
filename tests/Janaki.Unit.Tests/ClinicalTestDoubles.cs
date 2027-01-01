@@ -125,6 +125,8 @@ internal sealed class FakeStaffAccountStore : IStaffAccountStore
     public Task<StaffAccountRecord?> FindByIdAsync(Guid accountId, CancellationToken ct) =>
         Task.FromResult(_accounts.GetValueOrDefault(accountId));
 
+    public Task<IReadOnlyList<BookableDentistDto>> ListActiveDentistsAsync(CancellationToken ct) => throw new NotSupportedException();
+
     public Task<StaffAccountRecord?> FindByUsernameAsync(string username, CancellationToken ct) =>
         Task.FromResult(_accounts.Values.FirstOrDefault(a => a.Username == username));
 

@@ -289,6 +289,73 @@
   color: #8a3414;
 }
 
+.mvp-allergy-strip.is-unknown {
+  background: #fff8e1;
+  border-bottom-color: #e6cf8b;
+  color: #5f4700;
+}
+
+.mvp-allergy-strip.is-clear {
+  background: #eef6f1;
+  border-bottom-color: #c9dcd3;
+  color: #15574e;
+}
+
+.mvp-allergy-strip.is-unknown .mvp-allergy-dot {
+  background: #8a6500;
+}
+
+.mvp-allergy-strip.is-clear .mvp-allergy-dot {
+  background: #15574e;
+}
+
+.mvp-notice-strip {
+  background: #eef3f8;
+  border-bottom: 1px solid #c8d6e4;
+  color: #23405c;
+}
+
+.mvp-notice-strip.is-warning {
+  background: #fdecec;
+  border-bottom-color: #c94a4a;
+  color: #7a1c1c;
+}
+
+.mvp-notice-inner {
+  max-width: 78rem;
+  margin: 0 auto;
+  padding: 0.45rem clamp(0.75rem, 2vw, 1.5rem);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+}
+
+.mvp-retry-btn {
+  min-height: 44px;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid currentColor;
+  border-radius: 0.45rem;
+  background: #ffffff;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mvp-section[hidden] {
+  display: none;
+}
+
+.mvp-role-note {
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid #dfe7e4;
+  border-radius: 0.65rem;
+  background: #ffffff;
+}
+
 .mvp-allergy-inner {
   max-width: 78rem;
   margin: 0 auto;
@@ -296,7 +363,7 @@
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  font-size: 0.85rem;
+  font-size: 0.9rem;
 }
 
 .mvp-allergy-dot {
@@ -382,6 +449,29 @@
 .mvp-subpills button:focus-visible {
   outline: 2px solid #15574e;
   outline-offset: 2px;
+}
+
+@media (min-width: 721px) {
+  .mvp-allergy-strip {
+    position: sticky;
+    top: 60px;
+    z-index: 15;
+  }
+}
+
+@media (max-width: 420px) {
+  .mvp-nav {
+    flex-wrap: wrap;
+  }
+
+  .mvp-patient-select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .mvp-right-controls {
+    flex-wrap: wrap;
+  }
 }
 
 @media (max-width: 720px) {

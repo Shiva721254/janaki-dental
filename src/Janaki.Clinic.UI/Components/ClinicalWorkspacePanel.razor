@@ -30,10 +30,7 @@
         <div class="clinical-print-meta">
             <strong>Janaki Dental Clinic — Patient Clinical &amp; Treatment Plan Summary</strong>
             <span>Patient: @Patient.FullName · Clinic No: @Patient.ClinicNumber</span>
-            @if (ActiveAllergy is { } allergy)
-            {
-                <p class="clinical-print-allergy"><strong>Active Allergy:</strong> @allergy.Summary</p>
-            }
+            <p class="clinical-print-allergy"><strong>Allergies:</strong> @AllergySummary.From(MedicalHistory).Text</p>
             <p class="clinical-print-notice">Synthetic non-clinical-release summary — not a formal clinical release document.</p>
         </div>
     }
@@ -62,7 +59,7 @@
     else if (activeTab == "chart")
     {
         <div class="clinical-panel" role="tabpanel" aria-label="FDI dental chart and ledger">
-            <FdiOdontogram PatientId="Patient.PatientId" Entries="DentalChart" OnRecordEntry="OnRecordDentalChartEntry" IsBusy="IsLoading" />
+            <FdiOdontogram PatientId="Patient.PatientId" Entries="DentalChart" ErrorMessage="@ErrorMessage" OnRecordEntry="OnRecordDentalChartEntry" IsBusy="IsLoading" />
             <section class="ledger-section" aria-labelledby="chart-ledger-heading">
                 <div class="card-top">
                     <h3 id="chart-ledger-heading">Tooth Finding &amp; Correction Ledger</h3>
@@ -116,6 +113,10 @@
                         else
                         {
                             <p class="item-body">@latest.Summary</p>
+                            @foreach (var earlier in AllergySummary.CurrentEntries(MedicalHistory, cat).Where(e => e.EntryId != latest.EntryId))
+                            {
+                                <p class="item-body">Also: @earlier.Summary (@ClinicalDisplayHelper.HistoryStatusLabel(earlier.Status))</p>
+                            }
                             @if (!string.IsNullOrWhiteSpace(latest.ReasonIfUnknown))
                             {
                                 <p class="muted">Reason unknown: @latest.ReasonIfUnknown</p>
@@ -131,7 +132,7 @@
                 <div class="form-grid">
                     <div class="field">
                         <label for="mh-category">Category</label>
-                        <select id="mh-category" @bind="mhCategory">
+                        <select id="mh-category" @bind="mhCategory" @bind:after="() => mhReplacesId = string.Empty">
                             @foreach (var cat in ClinicalDisplayHelper.HistoryCategories)
                             {
                                 <option value="@cat">@ClinicalDisplayHelper.CategoryLabel(cat)</option>
@@ -163,6 +164,22 @@
                         </div>
                     }
                 </div>
+                @{
+                    var replaceable = AllergySummary.CurrentEntries(MedicalHistory, mhCategory);
+                }
+                @if (replaceable.Count > 0)
+                {
+                    <div class="field field-wide">
+                        <label for="mh-replaces">Replaces an earlier entry</label>
+                        <select id="mh-replaces" @bind="mhReplacesId">
+                            <option value="">No, add to the earlier entries</option>
+                            @foreach (var entry in replaceable)
+                            {
+                                <option value="@entry.EntryId">@ClinicalDisplayHelper.HistoryStatusLabel(entry.Status): @entry.Summary</option>
+                            }
+                        </select>
+                    </div>
+                }
                 <button type="button" class="primary-btn" @onclick="SubmitMedicalHistoryAsync">Save Medical History Entry</button>
             </fieldset>
         </div>
@@ -429,6 +446,7 @@
     private string mhSource = "Patient self-report";
     private string mhSummary = string.Empty;
     private string mhReasonIfUnknown = string.Empty;
+    private string mhReplacesId = string.Empty;
 
     private string visitDiagnosis = string.Empty;
     private string visitTreatment = string.Empty;
@@ -452,11 +470,6 @@
 
     private string IsTab(string tab) => activeTab == tab ? "true" : "false";
 
-    private MedicalHistoryEntryDto? ActiveAllergy =>
-        ClinicalDisplayHelper.LatestForCategory(MedicalHistory, ClinicalHistoryCategory.Allergies) is { Status: ClinicalHistoryStatus.Present } entry
-            ? entry
-            : null;
-
     private async Task PrintSummaryAsync()
     {
         try { await JS.InvokeVoidAsync("window.print"); }
@@ -467,8 +480,11 @@
     {
         if (Patient is null || !ValidateHistory()) return;
         var req = new RecordMedicalHistoryRequest(Guid.NewGuid(), Patient.PatientId, mhCategory, mhStatus,
-            mhSummary.Trim(), mhSource.Trim(), null, mhStatus == ClinicalHistoryStatus.Unknown ? mhReasonIfUnknown.Trim() : null);
+            mhSummary.Trim(), mhSource.Trim(), null, mhStatus == ClinicalHistoryStatus.Unknown ? mhReasonIfUnknown.Trim() : null,
+            Guid.TryParse(mhReplacesId, out var replaces) ? replaces : null);
         await OnRecordMedicalHistory.InvokeAsync(req);
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
+        mhReplacesId = string.Empty;
         mhSummary = string.Empty;
         mhReasonIfUnknown = string.Empty;
         localValidation = null;
@@ -490,6 +506,7 @@
         var req = new CreateClinicalVisitRequest(Guid.NewGuid(), Patient.PatientId, null, visitDiagnosis.Trim(),
             visitTreatment.Trim(), visitNotes.Trim(), prov, prov is null ? null : DateOnly.FromDateTime(DateTime.UtcNow));
         await OnCreateVisit.InvokeAsync(req);
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
         ResetVisitForm();
     }
 
@@ -520,6 +537,7 @@
         if (string.IsNullOrWhiteSpace(amendReason)) { localValidation = "Provide a reason for the immutable amendment."; return; }
         var req = new AppendVisitAmendmentRequest(Guid.NewGuid(), amendReason.Trim(), amendDiagnosis.Trim(), amendTreatment.Trim(), amendNotes.Trim());
         await OnAppendAmendment.InvokeAsync((visitId, req));
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
         amendingVisitId = null;
         localValidation = null;
     }
@@ -530,6 +548,7 @@
         { localValidation = "Enter a treatment plan title and first step description."; return; }
         var step = new TreatmentPlanStepInput(Guid.NewGuid(), 1, null, planStepTooth, planStepDesc.Trim(), Math.Max(0m, planStepFeeNpr));
         await OnCreateTreatmentPlan.InvokeAsync(new CreateTreatmentPlanRequest(Guid.NewGuid(), Patient.PatientId, planTitle.Trim(), [step]));
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
         planTitle = string.Empty;
         planStepDesc = string.Empty;
         localValidation = null;
@@ -551,6 +570,7 @@
         if (string.IsNullOrWhiteSpace(imageLinkReason)) { localValidation = "Provide a reason for correcting the image visit link."; return; }
         Guid? target = Guid.TryParse(imageTargetVisitId, out var parsed) ? parsed : null;
         await OnCorrectImageLink.InvokeAsync((imageId, new CorrectClinicalImageLinkRequest(target, imageLinkReason.Trim())));
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
         correctingImageId = null;
         localValidation = null;
     }

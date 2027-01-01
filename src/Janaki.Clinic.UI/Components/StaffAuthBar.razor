@@ -5,14 +5,14 @@
         <div class="staff-auth-mode">
             @if (IsAuthenticated)
             {
-                <span class="auth-badge is-live">Connected API Session</span>
+                <span class="auth-badge is-live">Signed in</span>
                 <strong>@DisplayName</strong>
                 <span class="auth-roles">(@FormattedRoles)</span>
             }
             else
             {
-                <span class="auth-badge is-demo">Synthetic Demo Mode</span>
-                <span class="auth-note">Synthetic Demo Mode stays active locally if no live Clinic API backend is connected.</span>
+                <span class="auth-badge is-demo">Practice mode</span>
+                <span class="auth-note">You see invented patients until you sign in.</span>
             }
         </div>
         <div class="staff-auth-actions">
@@ -27,10 +27,10 @@
                 <button type="button"
                         class="auth-btn auth-btn-primary"
                         aria-expanded="@isLoginOpen.ToString().ToLowerInvariant()"
-                        aria-controls="staff-auth-login-panel"
+                        aria-controls="@(isLoginOpen ? "staff-auth-login-panel" : null)"
                         @onclick="ToggleLoginPanel"
                         disabled="@IsBusy">
-                    @(isLoginOpen ? "Hide Staff Login" : "Staff Login (Cookie + MFA)")
+                    @(isLoginOpen ? "Hide sign-in" : "Staff sign-in")
                 </button>
             }
         </div>
@@ -56,9 +56,18 @@
                     <input id="staff-auth-password" type="password" @bind="password" autocomplete="current-password" required />
                 </div>
                 <div class="auth-field">
-                    <label for="staff-auth-mfa">6-Digit TOTP MFA Code</label>
-                    <input id="staff-auth-mfa" type="password" inputmode="numeric" maxlength="6" @bind="mfaCode" autocomplete="one-time-code" required />
+                    <label for="staff-auth-mfa">6-digit code from your phone app</label>
+                    <input id="staff-auth-mfa" type="text" inputmode="numeric" maxlength="6" @bind="mfaCode" autocomplete="one-time-code" required />
                 </div>
+                @if (UsesRememberedDevice)
+                {
+                    <div class="auth-field auth-device-note">
+                        <span>This computer is registered as <strong>@RememberedDeviceId</strong>.</span>
+                        <button type="button" class="auth-btn auth-btn-secondary" @onclick="ForgetDeviceAsync" disabled="@IsBusy">Forget this computer</button>
+                    </div>
+                }
+                else
+                {
                 <div class="auth-field">
                     <label for="staff-auth-device-id">Device ID</label>
                     <input id="staff-auth-device-id" type="text" @bind="deviceId" autocomplete="off" placeholder="clinic-bootstrap-01" required />
@@ -67,6 +76,11 @@
                     <label for="staff-auth-device-cred">Device Credential</label>
                     <input id="staff-auth-device-cred" type="password" @bind="deviceCredential" autocomplete="off" required />
                 </div>
+                <label class="auth-remember">
+                    <input type="checkbox" @bind="rememberDevice" />
+                    Remember this computer for 90 days. Use this only on the clinic's own computers.
+                </label>
+                }
             </div>
             <div class="staff-auth-form-actions">
                 <button type="submit" class="auth-btn auth-btn-primary" disabled="@IsBusy">
@@ -75,7 +89,7 @@
                 <button type="button" class="auth-btn auth-btn-secondary" @onclick="CloseLoginPanel" disabled="@IsBusy">
                     Cancel
                 </button>
-                <span class="auth-security-hint">Secrets are cleared from form memory immediately on submit.</span>
+                <span class="auth-security-hint">Password and codes are never remembered.</span>
             </div>
         </form>
     }
@@ -91,6 +105,8 @@
     [Parameter] public string? ErrorMessage { get; set; }
     [Parameter] public EventCallback<LoginRequest> OnLogin { get; set; }
     [Parameter] public EventCallback OnLogout { get; set; }
+    [Parameter] public string? RememberedDeviceId { get; set; }
+    [Parameter] public EventCallback OnForgetDevice { get; set; }
 
     private bool isLoginOpen;
     private string username = string.Empty;
@@ -98,7 +114,10 @@
     private string mfaCode = string.Empty;
     private string deviceId = string.Empty;
     private string deviceCredential = string.Empty;
+    private bool rememberDevice;
     private string? localError;
+
+    private bool UsesRememberedDevice => !string.IsNullOrWhiteSpace(RememberedDeviceId);
 
     private string FormattedRoles => Roles.Count == 0 ? "Staff" : string.Join(", ", Roles);
     private bool HasError => !string.IsNullOrWhiteSpace(localError) || !string.IsNullOrWhiteSpace(ErrorMessage);
@@ -126,10 +145,20 @@
     private async Task HandleLoginSubmitAsync()
     {
         localError = ValidateInputs();
-        var request = new LoginRequest(username.Trim(), password, mfaCode.Trim(), deviceId.Trim(), deviceCredential);
+        var request = BuildRequest();
         ClearSecrets();
         if (localError is not null) return;
         await OnLogin.InvokeAsync(request);
+    }
+
+    private LoginRequest BuildRequest() => UsesRememberedDevice
+        ? new(username.Trim(), password, mfaCode.Trim(), RememberedDeviceId!, string.Empty)
+        : new(username.Trim(), password, mfaCode.Trim(), deviceId.Trim(), deviceCredential, RememberDevice: rememberDevice);
+
+    private async Task ForgetDeviceAsync()
+    {
+        deviceId = string.Empty;
+        await OnForgetDevice.InvokeAsync();
     }
 
     private Task HandleLogoutAsync() => OnLogout.InvokeAsync();
@@ -137,7 +166,8 @@
     private string? ValidateInputs()
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password)) return "Username and password are required.";
-        if (string.IsNullOrWhiteSpace(mfaCode) || mfaCode.Trim().Length != 6) return "Enter a 6-digit TOTP MFA code.";
+        if (string.IsNullOrWhiteSpace(mfaCode) || mfaCode.Trim().Length != 6) return "Enter the 6-digit code from your phone app.";
+        if (UsesRememberedDevice) return null;
         if (string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(deviceCredential)) return "Registered Device ID and Device Credential are required.";
         return null;
     }

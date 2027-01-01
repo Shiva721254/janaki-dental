@@ -97,6 +97,9 @@ internal sealed class StaffAccountManagementService(
         await ApplyPasswordUpdateAsync(actorAccountId, target, newPassword, "account.password_reset", cancellationToken);
     }
 
+    public Task<IReadOnlyList<BookableDentistDto>> ListActiveDentistsAsync(CancellationToken cancellationToken) =>
+        accountStore.ListActiveDentistsAsync(cancellationToken);
+
     public async Task<StaffAccountSummaryDto?> GetAccountSummaryAsync(Guid accountId, CancellationToken cancellationToken)
     {
         var account = await accountStore.FindByIdAsync(accountId, cancellationToken);

@@ -47,6 +47,7 @@ public interface IAppointmentRepository
 public interface IAppointmentManagementPort
 {
     Task<AppointmentDto?> GetAsync(Guid actorAccountId, Guid appointmentId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<BookableDentistDto>> ListBookableDentistsAsync(Guid actorAccountId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AppointmentDto>> ListDayAsync(Guid actorAccountId, DateOnly clinicDate, CancellationToken cancellationToken);
     Task<AppointmentMutationResult> CreateAsync(Guid actorAccountId, CreateAppointmentRequest request, CancellationToken cancellationToken);
     Task<AppointmentMutationResult> RescheduleAsync(Guid actorAccountId, Guid appointmentId,

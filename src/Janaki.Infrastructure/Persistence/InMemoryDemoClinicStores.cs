@@ -96,7 +96,7 @@ internal sealed class InMemoryDemoPatientRepository(InMemoryDemoAppointmentRepos
         var phoneMatches = criteria.NormalizedPhone is not null
             && string.Equals(patient.Phone, criteria.NormalizedPhone, StringComparison.Ordinal);
         var assignmentMatches = assignedIds is null || assignedIds.Contains(patient.PatientId);
-        return (nameMatches || phoneMatches) && assignmentMatches;
+        return (criteria.IsListAll || nameMatches || phoneMatches) && assignmentMatches;
     }
 
     private Task<T> ExecuteLocked<T>(Func<T> action, CancellationToken ct)

@@ -1,5 +1,16 @@
 @using Janaki.Contracts
 
+@{
+    RenderFragment ToothButton(int tooth)
+    {
+        var latest = FdiToothCatalog.LatestActiveEntry(Entries, tooth);
+        return @<button type="button" class="@ToothClass(tooth, latest)" aria-pressed="@(selectedTooth == tooth ? "true" : "false")" aria-label="@ToothAriaLabel(tooth, latest)" @onclick="() => SelectTooth(tooth)">
+            <span class="tooth-num">@tooth</span>
+            <span class="tooth-code">@FdiToothCatalog.FindingShortCode(latest?.FindingKind)</span>
+        </button>;
+    }
+}
+
 <section class="fdi-odontogram" aria-labelledby="fdi-odontogram-heading">
     <div class="fdi-header">
         <div>
@@ -28,13 +39,13 @@
                 <div class="quadrant">
                     @foreach (var tooth in FdiToothCatalog.AdultUpperRight)
                     {
-                        @RenderToothButton(tooth)
+                        @ToothButton(tooth)
                     }
                 </div>
                 <div class="quadrant">
                     @foreach (var tooth in FdiToothCatalog.AdultUpperLeft)
                     {
-                        @RenderToothButton(tooth)
+                        @ToothButton(tooth)
                     }
                 </div>
             </div>
@@ -43,13 +54,13 @@
                 <div class="quadrant">
                     @foreach (var tooth in FdiToothCatalog.AdultLowerRight)
                     {
-                        @RenderToothButton(tooth)
+                        @ToothButton(tooth)
                     }
                 </div>
                 <div class="quadrant">
                     @foreach (var tooth in FdiToothCatalog.AdultLowerLeft)
                     {
-                        @RenderToothButton(tooth)
+                        @ToothButton(tooth)
                     }
                 </div>
             </div>
@@ -64,13 +75,13 @@
                 <div class="quadrant primary-quad">
                     @foreach (var tooth in FdiToothCatalog.PrimaryUpperRight)
                     {
-                        @RenderToothButton(tooth)
+                        @ToothButton(tooth)
                     }
                 </div>
                 <div class="quadrant primary-quad">
                     @foreach (var tooth in FdiToothCatalog.PrimaryUpperLeft)
                     {
-                        @RenderToothButton(tooth)
+                        @ToothButton(tooth)
                     }
                 </div>
             </div>
@@ -79,13 +90,13 @@
                 <div class="quadrant primary-quad">
                     @foreach (var tooth in FdiToothCatalog.PrimaryLowerRight)
                     {
-                        @RenderToothButton(tooth)
+                        @ToothButton(tooth)
                     }
                 </div>
                 <div class="quadrant primary-quad">
                     @foreach (var tooth in FdiToothCatalog.PrimaryLowerLeft)
                     {
-                        @RenderToothButton(tooth)
+                        @ToothButton(tooth)
                     }
                 </div>
             </div>
@@ -188,6 +199,7 @@
     [Parameter] public IReadOnlyList<DentalChartEntryDto> Entries { get; set; } = [];
     [Parameter] public EventCallback<RecordDentalChartEntryRequest> OnRecordEntry { get; set; }
     [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
 
     private string dentitionMode = "adult";
     private int selectedTooth = 16;
@@ -246,6 +258,7 @@
             findingLabel.Trim(), notes.Trim(), correctsEntryId,
             correctsEntryId.HasValue ? correctionReason.Trim() : null);
         await OnRecordEntry.InvokeAsync(req);
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) { Fail("Not saved. Your text is still here."); return; }
         ResetAfterSubmit();
     }
 
@@ -276,25 +289,12 @@
         CancelCorrection();
     }
 
-    private RenderFragment RenderToothButton(int tooth) => builder =>
-    {
-        var latest = FdiToothCatalog.LatestActiveEntry(Entries, tooth);
-        builder.OpenElement(0, "button");
-        builder.AddAttribute(1, "type", "button");
-        builder.AddAttribute(2, "class", ToothClass(tooth, latest));
-        builder.AddAttribute(3, "aria-pressed", selectedTooth == tooth ? "true" : "false");
-        builder.AddAttribute(4, "aria-label", ToothAriaLabel(tooth, latest));
-        builder.AddAttribute(5, "onclick", EventCallback.Factory.Create(this, () => SelectTooth(tooth)));
-        builder.AddMarkupContent(6, $"<span class=\"tooth-num\">{tooth}</span><span class=\"tooth-code\">{FdiToothCatalog.FindingShortCode(latest?.FindingKind)}</span>");
-        builder.CloseElement();
-    };
-
     private string ToothClass(int tooth, DentalChartEntryDto? latest) =>
         $"tooth-btn {FdiToothCatalog.FindingCssClass(latest?.FindingKind)} {(selectedTooth == tooth ? "is-selected" : string.Empty)}";
 
     private static string ToothAriaLabel(int tooth, DentalChartEntryDto? latest) => latest is null
-        ? $"Tooth {tooth}, no recorded findings"
-        : $"Tooth {tooth}, {FdiToothCatalog.FindingLabel(latest.FindingKind)}, {latest.Surface}, {latest.FindingLabel}";
+        ? $"{tooth}: no recorded findings"
+        : $"{tooth} {FdiToothCatalog.FindingShortCode(latest.FindingKind)}: {FdiToothCatalog.FindingLabel(latest.FindingKind)}, {latest.Surface}, {latest.FindingLabel}";
 
     private static string ShortId(Guid id) => id.ToString("N")[..8];
 }

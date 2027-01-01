@@ -140,6 +140,8 @@ public sealed record StaffAccountSummaryDto(
     IReadOnlyCollection<ClinicRole> Roles,
     IReadOnlyCollection<string> Permissions);
 
+public sealed record BookableDentistDto(Guid AccountId, string DisplayName);
+
 public sealed record LoginRequest(
     string Username,
     string Password,
@@ -147,7 +149,8 @@ public sealed record LoginRequest(
     string DeviceId,
     string DeviceCredential,
     bool IsRecoveryCode = false,
-    bool RememberMfa = false)
+    bool RememberMfa = false,
+    bool RememberDevice = false)
 {
     public override string ToString() =>
         $"LoginRequest {{ Username = {Username}, DeviceId = {DeviceId}, Secrets = [REDACTED] }}";
@@ -236,6 +239,8 @@ public interface IStaffAccountStore
     Task<StaffAccountRecord?> FindByUsernameAsync(string username, CancellationToken cancellationToken);
 
     Task<StaffAccountRecord?> FindByIdAsync(Guid accountId, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<BookableDentistDto>> ListActiveDentistsAsync(CancellationToken cancellationToken);
 
     Task CreateAsync(StaffAccountRecord account, IReadOnlyCollection<RecoveryCodeRecord> recoveryCodes, CancellationToken cancellationToken);
 
@@ -397,6 +402,8 @@ public interface IStaffAccountManagementPort
         string newPassword,
         string stepUpMfaCode,
         CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<BookableDentistDto>> ListActiveDentistsAsync(CancellationToken cancellationToken);
 
     Task<StaffAccountSummaryDto?> GetAccountSummaryAsync(
         Guid accountId,

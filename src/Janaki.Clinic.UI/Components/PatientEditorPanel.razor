@@ -23,10 +23,16 @@
                     @bind="searchQuery"
                     @bind:event="oninput" />
             </div>
+            @if (CanSearchRegister && !string.IsNullOrWhiteSpace(searchQuery))
+            {
+                <button type="button" class="pe-btn pe-btn-secondary" disabled="@IsBusy" @onclick="() => OnSearchRegister.InvokeAsync(searchQuery.Trim())">
+                    Search all by full name or phone
+                </button>
+            }
             <button
                 type="button"
                 class="pe-btn @(activeDrawer == "create" ? "pe-btn-secondary" : "pe-btn-primary")"
-                aria-expanded="@(activeDrawer == "create")"
+                aria-expanded="@(activeDrawer == "create" ? "true" : "false")"
                 @onclick="ToggleCreateDrawer">
                 @(activeDrawer == "create" ? "Close Form" : "+ Register Patient")
             </button>
@@ -214,6 +220,8 @@
     [Parameter] public EventCallback<CreatePatientRequest> OnCreatePatient { get; set; }
     [Parameter] public EventCallback<(Guid PatientId, UpdatePatientRequest Request)> OnUpdatePatient { get; set; }
     [Parameter] public EventCallback<Guid> OnSelectPatient { get; set; }
+    [Parameter] public EventCallback<string> OnSearchRegister { get; set; }
+    [Parameter] public bool CanSearchRegister { get; set; }
     [Parameter] public EventCallback<Guid> OnOpenClinical { get; set; }
     [Parameter] public EventCallback<Guid> OnOpenBilling { get; set; }
 
@@ -292,6 +300,7 @@
         var demographics = BuildDemographics(newFullName, newPhone, newDobString, newNotes);
         var req = new CreatePatientRequest(Guid.NewGuid(), newClinicNumber.Trim(), demographics);
         await OnCreatePatient.InvokeAsync(req);
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
         ResetCreateForm();
         activeDrawer = null;
     }

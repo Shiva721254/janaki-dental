@@ -54,6 +54,7 @@ public sealed class PostgreSql18PatientManagementTests : IAsyncLifetime
         var actor = await SeedStaffAsync(scope.ServiceProvider, ClinicRole.Receptionist);
         var patients = scope.ServiceProvider.GetRequiredService<IPatientManagementPort>();
         var patient = await CreateAcceptedAsync(patients, actor, Sample());
+        Assert.Equal(patient.PatientId, Assert.Single(await patients.SearchAsync(actor, " ", CancellationToken.None)).PatientId);
         await AssertSearchAndUpdateAsync(patients, actor, patient);
         await AssertDeactivateAsync(patients, actor, patient.PatientId);
         await AssertRegistryAuditedAsync(scope.ServiceProvider, patient.PatientId);

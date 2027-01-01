@@ -23,6 +23,11 @@ public sealed class AppointmentsController(IAppointmentManagementPort appointmen
     public Task<IActionResult> ListAsync([FromQuery] DateOnly clinicDate, CancellationToken ct) =>
         HandleAsync(async () => Ok(await appointments.ListDayAsync(ActorId(), clinicDate, ct)));
 
+    [HttpGet("dentists")]
+    [Authorize(Policy = ClinicPermissions.AppointmentsWrite)]
+    public Task<IActionResult> ListDentistsAsync(CancellationToken ct) =>
+        HandleAsync(async () => Ok(await appointments.ListBookableDentistsAsync(ActorId(), ct)));
+
     [HttpPost]
     [Authorize(Policy = ClinicPermissions.AppointmentsWrite)]
     [ValidateAntiForgeryToken]
