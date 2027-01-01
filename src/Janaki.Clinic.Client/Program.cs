@@ -16,6 +16,7 @@ public static class Program
         {
             BaseAddress = new Uri(builder.HostEnvironment.BaseAddress)
         });
+        builder.Services.AddScoped<ClinicMvpApiClient>();
         await builder.Build().RunAsync();
     }
 

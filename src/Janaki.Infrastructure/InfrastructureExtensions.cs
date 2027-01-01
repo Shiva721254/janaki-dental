@@ -27,8 +27,16 @@ public static class InfrastructureExtensions
         services.AddSingleton<ICanonicalSyncFingerprint, CanonicalSyncFingerprint>();
         services.TryAddScoped<ISyncReceiptKeyProvider, UnavailableSyncReceiptKeyProvider>();
         services.AddScoped<ISyncReceiptSigner, SyncReceiptSigner>();
+        RegisterClinicalAndBillingStores(services);
         RegisterStores(services, clinicConnectionString, allowInMemoryFallback);
         return services;
+    }
+
+    private static void RegisterClinicalAndBillingStores(IServiceCollection services)
+    {
+        services.TryAddSingleton<IClinicalRepository, InMemoryClinicalRepository>();
+        services.TryAddSingleton<IBillingRepository, InMemoryBillingRepository>();
+        services.TryAddSingleton<IClinicalImageStoragePort, SyntheticClinicalImageStoragePort>();
     }
 
     public static IApplicationBuilder UseNoStoreApiHeaders(this IApplicationBuilder app) =>

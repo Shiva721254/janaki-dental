@@ -1,0 +1,435 @@
+@using Janaki.Contracts
+
+<section class="billing-workspace" aria-labelledby="billing-workspace-heading">
+    <header class="billing-header">
+        <h2 id="billing-workspace-heading">NPR Billing, Manual Reconciliation &amp; Maker-Checker</h2>
+        @if (Patient is not null)
+        {
+            <p class="billing-sub">Active patient: <strong>@Patient.FullName</strong> (@Patient.ClinicNumber) · Exact decimal NPR ledger</p>
+        }
+        else
+        {
+            <p class="billing-sub">Select a patient to compose invoices, record manual payments, and review receipts.</p>
+        }
+    </header>
+
+    @if (IsLoading)
+    {
+        <p class="billing-notice" role="status">Updating billing records…</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <p class="billing-error" role="alert">@ErrorMessage</p>
+    }
+    else if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <p class="billing-success" aria-live="polite">@StatusMessage</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(localValidation))
+    {
+        <p class="billing-error" aria-live="polite">@localValidation</p>
+    }
+
+    @if (Patient is null)
+    {
+        <p class="billing-notice">No patient selected.</p>
+    }
+    else
+    {
+        <fieldset class="billing-card" disabled="@IsLoading">
+            <legend>Compose New NPR Draft Invoice</legend>
+            <div class="form-grid">
+                <div class="field">
+                    <label for="inv-line-desc">Treatment / Service Description</label>
+                    <input id="inv-line-desc" type="text" maxlength="160" placeholder="e.g., Scaling & Polishing" @bind="draftDesc" />
+                </div>
+                <div class="field">
+                    <label for="inv-line-qty">Qty</label>
+                    <input id="inv-line-qty" type="number" min="1" max="20" @bind="draftQty" />
+                </div>
+                <div class="field">
+                    <label for="inv-line-price">Unit Price (NPR)</label>
+                    <input id="inv-line-price" type="number" step="0.01" min="0.01" @bind="draftUnitPrice" />
+                </div>
+                <div class="field field-btn">
+                    <button type="button" class="secondary-btn" @onclick="AddDraftLine">Add Line</button>
+                </div>
+            </div>
+
+            @if (draftLines.Count > 0)
+            {
+                <ul class="draft-lines">
+                    @foreach (var line in draftLines)
+                    {
+                        <li @key="line.LineId">
+                            <span>@line.Description × @line.Quantity @("@") @BillingDisplayHelper.FormatNpr(line.UnitPriceNpr) = <strong>@BillingDisplayHelper.FormatNpr(line.Quantity * line.UnitPriceNpr)</strong></span>
+                            <button type="button" class="mini-btn" @onclick="() => RemoveDraftLine(line.LineId)">Remove</button>
+                        </li>
+                    }
+                </ul>
+                <p class="draft-total">Draft Subtotal: <strong>@BillingDisplayHelper.FormatNpr(DraftSubtotal)</strong></p>
+            }
+
+            <div class="form-grid">
+                <div class="field field-wide">
+                    <label for="inv-notes">Invoice Notes (optional)</label>
+                    <input id="inv-notes" type="text" maxlength="200" @bind="draftNotes" />
+                </div>
+            </div>
+            <button type="button" class="primary-btn" @onclick="SubmitInvoiceAsync" disabled="@(draftLines.Count == 0)">Create Draft Invoice</button>
+        </fieldset>
+
+        <section class="billing-card" aria-labelledby="patient-invoices-heading">
+            <h3 id="patient-invoices-heading">Patient Invoices</h3>
+            @if (Invoices.Count == 0)
+            {
+                <p>No invoices for this patient yet.</p>
+            }
+            else
+            {
+                <ul class="invoice-list">
+                    @foreach (var inv in Invoices.OrderByDescending(i => i.CreatedUtc))
+                    {
+                        var isSelected = SelectedInvoice?.InvoiceId == inv.InvoiceId;
+                        <li class="@(isSelected ? "is-selected" : string.Empty)" @key="inv.InvoiceId">
+                            <div>
+                                <strong>@(inv.SerialNumber ?? "DRAFT — Unissued")</strong>
+                                <span class="badge status-@inv.Status">@inv.Status.ToUpperInvariant()</span>
+                                <span> · Net @BillingDisplayHelper.FormatNpr(inv.NetTotalNpr)</span>
+                            </div>
+                            <div class="row-actions">
+                                <button type="button" class="secondary-btn" aria-pressed="@(isSelected ? "true" : "false")" @onclick="() => SelectInvoiceAsync(inv.InvoiceId)">
+                                    @(isSelected ? "Selected" : "Inspect")
+                                </button>
+                                @if (inv.Status == InvoiceStatus.Draft)
+                                {
+                                    <button type="button" class="primary-btn" @onclick="() => IssueInvoiceAsync(inv)">Issue (Assign Serial)</button>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        @if (SelectedInvoice is { } active)
+        {
+            @if (active.HasOverpaymentHold)
+            {
+                <div class="overpayment-banner" role="alert">
+                    <strong>Overpayment Hold Triggered:</strong> Accepted + pending payments exceed net invoice total (@BillingDisplayHelper.FormatNpr(active.NetTotalNpr)). Reconcile or request a maker-checker reversal before finalizing receipt.
+                </div>
+            }
+
+            <div class="kpi-strip" role="region" aria-label="Invoice NPR balance summary">
+                <article class="kpi-box">
+                    <span>Net Total</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(active.NetTotalNpr)</strong>
+                </article>
+                <article class="kpi-box kpi-accepted">
+                    <span>Accepted Paid</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(active.AcceptedPaidNpr)</strong>
+                </article>
+                <article class="kpi-box kpi-pending">
+                    <span>Pending Claimed (Unreconciled)</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(active.PendingClaimedNpr)</strong>
+                </article>
+                <article class="kpi-box kpi-due">
+                    <span>Confirmed Due</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(active.ConfirmedDueNpr)</strong>
+                </article>
+            </div>
+
+            <div class="two-col">
+                <fieldset class="billing-card" disabled="@(IsLoading || active.Status != InvoiceStatus.Issued)">
+                    <legend>Record Manual Payment (@(active.SerialNumber ?? "Issue invoice first"))</legend>
+                    <div class="form-grid">
+                        <div class="field">
+                            <label for="pay-method">Payment Method</label>
+                            <select id="pay-method" @bind="payMethod">
+                                @foreach (var m in BillingDisplayHelper.PaymentMethods)
+                                {
+                                    <option value="@m">@BillingDisplayHelper.MethodLabel(m)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="pay-amount">Amount (NPR)</label>
+                            <input id="pay-amount" type="number" step="0.01" min="0.01" @bind="payAmount" />
+                        </div>
+                        <div class="field">
+                            <label for="pay-ref">Reference / Slip No.</label>
+                            <input id="pay-ref" type="text" maxlength="100" placeholder="e.g., Fonepay-98412" @bind="payReference" />
+                        </div>
+                        <div class="field">
+                            <label for="pay-dest">Destination Label</label>
+                            <input id="pay-dest" type="text" maxlength="100" placeholder="e.g., Clinic Counter QR" @bind="payDestination" />
+                        </div>
+                        <div class="field field-wide">
+                            <label for="pay-note">Evidence Note</label>
+                            <input id="pay-note" type="text" maxlength="200" placeholder="Manual confirmation note" @bind="payEvidenceNote" />
+                        </div>
+                    </div>
+                    <button type="button" class="primary-btn" @onclick="() => SubmitPaymentAsync(active)">Record Payment</button>
+                </fieldset>
+
+                <section class="billing-card" aria-labelledby="payment-ledger-heading">
+                    <h3 id="payment-ledger-heading">Payments &amp; QR/Bank Reconciliation</h3>
+                    @{
+                        var invoicePayments = Payments.Where(p => p.InvoiceId == active.InvoiceId).OrderByDescending(p => p.RecordedUtc).ToArray();
+                    }
+                    @if (invoicePayments.Length == 0)
+                    {
+                        <p>No payments recorded for this invoice.</p>
+                    }
+                    else
+                    {
+                        <ul class="ledger-list">
+                            @foreach (var pay in invoicePayments)
+                            {
+                                <li @key="pay.PaymentId">
+                                    <div class="row-top">
+                                        <strong>@BillingDisplayHelper.MethodLabel(pay.Method) · @BillingDisplayHelper.FormatNpr(pay.AmountNpr)</strong>
+                                        <span class="badge status-@pay.Status">@BillingDisplayHelper.PaymentStatusLabel(pay.Status)</span>
+                                    </div>
+                                    <p class="meta-line">Ref: @(pay.Reference ?? "None") · Dest: @(pay.DestinationLabel ?? "Counter") @(pay.IsOverpaymentHold ? "· OVERPAYMENT HOLD" : string.Empty)</p>
+                                    @if (pay.Status == PaymentStatus.Pending)
+                                    {
+                                        <div class="reconcile-box">
+                                            <label for="rec-@pay.PaymentId">Reconciliation Note</label>
+                                            <input id="rec-@pay.PaymentId" type="text" maxlength="160" placeholder="Verified in bank/QR statement" @bind="reconcileNote" />
+                                            <div class="row-actions">
+                                                <button type="button" class="primary-btn" @onclick="() => ReconcileAsync(pay.PaymentId, true)">Accept</button>
+                                                <button type="button" class="danger-btn" @onclick="() => ReconcileAsync(pay.PaymentId, false)">Reject</button>
+                                            </div>
+                                        </div>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+            </div>
+
+            <div class="two-col">
+                <section class="billing-card" aria-labelledby="maker-checker-heading">
+                    <h3 id="maker-checker-heading">Maker-Checker Adjustments (Discount / Reversal / Void)</h3>
+                    <fieldset class="inline-fieldset" disabled="@IsLoading">
+                        <legend>Request Adjustment (Maker)</legend>
+                        <div class="form-grid">
+                            <div class="field">
+                                <label for="adj-type">Type</label>
+                                <select id="adj-type" @bind="adjType">
+                                    @foreach (var t in BillingDisplayHelper.AdjustmentTypes)
+                                    {
+                                        <option value="@t">@BillingDisplayHelper.AdjustmentTypeLabel(t)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="adj-amount">Amount (NPR)</label>
+                                <input id="adj-amount" type="number" step="0.01" min="0" @bind="adjAmount" />
+                            </div>
+                            <div class="field field-wide">
+                                <label for="adj-reason">Justification</label>
+                                <input id="adj-reason" type="text" maxlength="200" placeholder="e.g., Senior citizen courtesy discount" @bind="adjReason" />
+                            </div>
+                        </div>
+                        <button type="button" class="secondary-btn" @onclick="() => SubmitAdjustmentAsync(active)">Submit for Checker Approval</button>
+                    </fieldset>
+
+                    @{
+                        var invoiceAdjs = Adjustments.Where(a => a.InvoiceId == active.InvoiceId).OrderByDescending(a => a.RequestedUtc).ToArray();
+                    }
+                    @if (invoiceAdjs.Length > 0)
+                    {
+                        <ul class="ledger-list">
+                            @foreach (var adj in invoiceAdjs)
+                            {
+                                var sameActor = adj.RequestedByAccountId == CurrentActorAccountId;
+                                <li @key="adj.AdjustmentId">
+                                    <div class="row-top">
+                                        <strong>@BillingDisplayHelper.AdjustmentTypeLabel(adj.AdjustmentType) · @BillingDisplayHelper.FormatNpr(adj.AmountNpr)</strong>
+                                        <span class="badge status-@adj.Status">@BillingDisplayHelper.AdjustmentStatusLabel(adj.Status)</span>
+                                    </div>
+                                    <p>@adj.Reason</p>
+                                    <p class="meta-line">
+                                        Maker: <code>@BillingDisplayHelper.ShortId(adj.RequestedByAccountId)</code>
+                                        @if (adj.DecidedByAccountId.HasValue)
+                                        {
+                                            <span> · Checker: <code>@BillingDisplayHelper.ShortId(adj.DecidedByAccountId.Value)</code> (@adj.DecisionNote)</span>
+                                        }
+                                    </p>
+                                    @if (adj.Status == BillingAdjustmentStatus.PendingApproval)
+                                    {
+                                        @if (sameActor)
+                                        {
+                                            <p class="maker-block" role="status">Maker-Checker Separation: You created this request. Switch to a different checker account to approve or reject.</p>
+                                        }
+                                        else
+                                        {
+                                            <div class="reconcile-box">
+                                                <label for="dec-@adj.AdjustmentId">Checker Decision Note</label>
+                                                <input id="dec-@adj.AdjustmentId" type="text" maxlength="160" placeholder="Verified by clinic admin" @bind="decisionNote" />
+                                                <div class="row-actions">
+                                                    <button type="button" class="primary-btn" @onclick="() => DecideAdjustmentAsync(adj.AdjustmentId, true)">Approve</button>
+                                                    <button type="button" class="danger-btn" @onclick="() => DecideAdjustmentAsync(adj.AdjustmentId, false)">Reject</button>
+                                                </div>
+                                            </div>
+                                        }
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                </section>
+
+                <section class="billing-card receipt-preview" aria-labelledby="receipt-preview-heading">
+                    <h3 id="receipt-preview-heading">Receipt Preview</h3>
+                    @{
+                        var isProvisional = SelectedReceipt?.IsProvisionalOnly
+                            ?? (active.Status != InvoiceStatus.Issued || active.PendingClaimedNpr > 0m || active.HasOverpaymentHold);
+                        var notice = SelectedReceipt?.Notice
+                            ?? (isProvisional ? "PROVISIONAL ONLY — Contains unissued or unreconciled pending payments." : "Issued receipt reflecting accepted NPR payments only.");
+                    }
+                    <p class="receipt-banner @(isProvisional ? "is-provisional" : "is-issued")">
+                        @(isProvisional ? "PROVISIONAL RECEIPT ONLY" : $"ISSUED RECEIPT · {active.SerialNumber}")
+                    </p>
+                    <p class="meta-line">@notice</p>
+                    <table class="receipt-table">
+                        <thead>
+                            <tr><th>Item</th><th>Qty</th><th>Total (NPR)</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in active.Lines)
+                            {
+                                <tr>
+                                    <td>@line.Description</td>
+                                    <td>@line.Quantity</td>
+                                    <td>@BillingDisplayHelper.FormatNpr(line.LineTotalNpr)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <dl class="receipt-totals">
+                        <dt>Subtotal</dt><dd>@BillingDisplayHelper.FormatNpr(active.SubtotalNpr)</dd>
+                        <dt>Approved Discounts</dt><dd>-@BillingDisplayHelper.FormatNpr(active.DiscountTotalNpr)</dd>
+                        <dt>Net Total</dt><dd><strong>@BillingDisplayHelper.FormatNpr(active.NetTotalNpr)</strong></dd>
+                        <dt>Accepted Paid</dt><dd>@BillingDisplayHelper.FormatNpr(active.AcceptedPaidNpr)</dd>
+                        <dt>Pending Claimed</dt><dd>@BillingDisplayHelper.FormatNpr(active.PendingClaimedNpr)</dd>
+                        <dt>Confirmed Due</dt><dd><strong>@BillingDisplayHelper.FormatNpr(active.ConfirmedDueNpr)</strong></dd>
+                    </dl>
+                </section>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public PatientDetailsDto? Patient { get; set; }
+    [Parameter] public IReadOnlyList<InvoiceDto> Invoices { get; set; } = [];
+    [Parameter] public IReadOnlyList<PaymentDto> Payments { get; set; } = [];
+    [Parameter] public IReadOnlyList<BillingAdjustmentDto> Adjustments { get; set; } = [];
+    [Parameter] public InvoiceReceiptDto? SelectedReceipt { get; set; }
+    [Parameter] public Guid CurrentActorAccountId { get; set; }
+    [Parameter] public bool IsLoading { get; set; }
+    [Parameter] public string? StatusMessage { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+
+    [Parameter] public EventCallback<CreateInvoiceRequest> OnCreateInvoice { get; set; }
+    [Parameter] public EventCallback<(Guid InvoiceId, IssueInvoiceRequest Request)> OnIssueInvoice { get; set; }
+    [Parameter] public EventCallback<RecordPaymentRequest> OnRecordPayment { get; set; }
+    [Parameter] public EventCallback<(Guid PaymentId, ReconcilePaymentRequest Request)> OnReconcilePayment { get; set; }
+    [Parameter] public EventCallback<RequestBillingAdjustmentRequest> OnRequestAdjustment { get; set; }
+    [Parameter] public EventCallback<(Guid AdjustmentId, DecideBillingAdjustmentRequest Request)> OnDecideAdjustment { get; set; }
+    [Parameter] public EventCallback<Guid> OnSelectInvoice { get; set; }
+
+    private readonly List<InvoiceLineItemInput> draftLines = [];
+    private string draftDesc = string.Empty;
+    private int draftQty = 1;
+    private decimal draftUnitPrice = 1500.00m;
+    private string draftNotes = string.Empty;
+
+    private Guid? selectedInvoiceId;
+    private string payMethod = PaymentMethod.NepalQr;
+    private decimal payAmount = 1000.00m;
+    private string payReference = string.Empty;
+    private string payDestination = "Clinic Counter QR";
+    private string payEvidenceNote = string.Empty;
+    private string reconcileNote = "Verified in bank/QR statement";
+
+    private string adjType = BillingAdjustmentType.Discount;
+    private decimal adjAmount = 500.00m;
+    private string adjReason = string.Empty;
+    private string decisionNote = "Verified by checker";
+    private string? localValidation;
+
+    private decimal DraftSubtotal => draftLines.Sum(l => l.Quantity * l.UnitPriceNpr);
+    private InvoiceDto? SelectedInvoice => Invoices.FirstOrDefault(i => i.InvoiceId == selectedInvoiceId) ?? Invoices.FirstOrDefault();
+
+    private void AddDraftLine()
+    {
+        if (string.IsNullOrWhiteSpace(draftDesc) || draftQty <= 0 || draftUnitPrice <= 0m)
+        { localValidation = "Enter a valid line description, quantity, and positive NPR unit price."; return; }
+        draftLines.Add(new InvoiceLineItemInput(Guid.NewGuid(), null, draftDesc.Trim(), draftQty, decimal.Round(draftUnitPrice, 2)));
+        draftDesc = string.Empty;
+        draftQty = 1;
+        localValidation = null;
+    }
+
+    private void RemoveDraftLine(Guid lineId) => draftLines.RemoveAll(l => l.LineId == lineId);
+
+    private async Task SubmitInvoiceAsync()
+    {
+        if (Patient is null || draftLines.Count == 0) return;
+        var invoiceId = Guid.NewGuid();
+        var req = new CreateInvoiceRequest(invoiceId, Patient.PatientId, null, draftLines.ToArray(),
+            string.IsNullOrWhiteSpace(draftNotes) ? null : draftNotes.Trim());
+        await OnCreateInvoice.InvokeAsync(req);
+        draftLines.Clear();
+        draftNotes = string.Empty;
+        selectedInvoiceId = invoiceId;
+        localValidation = null;
+    }
+
+    private Task SelectInvoiceAsync(Guid invoiceId)
+    {
+        selectedInvoiceId = invoiceId;
+        return OnSelectInvoice.InvokeAsync(invoiceId);
+    }
+
+    private Task IssueInvoiceAsync(InvoiceDto invoice) =>
+        OnIssueInvoice.InvokeAsync((invoice.InvoiceId, new IssueInvoiceRequest(invoice.RowVersion)));
+
+    private async Task SubmitPaymentAsync(InvoiceDto invoice)
+    {
+        if (payAmount <= 0m) { localValidation = "Payment amount must be greater than zero NPR."; return; }
+        var rounded = decimal.Round(payAmount, 2);
+        var hash = BillingDisplayHelper.ComputePaymentPayloadHash(invoice.InvoiceId, payMethod, rounded, payReference);
+        var req = new RecordPaymentRequest(Guid.NewGuid(), Guid.NewGuid(), hash, invoice.InvoiceId, payMethod, rounded,
+            NullIfBlank(payReference), NullIfBlank(payDestination), NullIfBlank(payEvidenceNote));
+        await OnRecordPayment.InvokeAsync(req);
+        payReference = string.Empty;
+        payEvidenceNote = string.Empty;
+        localValidation = null;
+    }
+
+    private Task ReconcileAsync(Guid paymentId, bool accept) =>
+        OnReconcilePayment.InvokeAsync((paymentId, new ReconcilePaymentRequest(accept,
+            string.IsNullOrWhiteSpace(reconcileNote) ? (accept ? "Accepted" : "Rejected") : reconcileNote.Trim())));
+
+    private async Task SubmitAdjustmentAsync(InvoiceDto invoice)
+    {
+        if (string.IsNullOrWhiteSpace(adjReason)) { localValidation = "Provide a justification for the adjustment request."; return; }
+        var req = new RequestBillingAdjustmentRequest(Guid.NewGuid(), invoice.InvoiceId, null, adjType, decimal.Round(adjAmount, 2), adjReason.Trim());
+        await OnRequestAdjustment.InvokeAsync(req);
+        adjReason = string.Empty;
+        localValidation = null;
+    }
+
+    private Task DecideAdjustmentAsync(Guid adjustmentId, bool approve) =>
+        OnDecideAdjustment.InvokeAsync((adjustmentId, new DecideBillingAdjustmentRequest(approve,
+            string.IsNullOrWhiteSpace(decisionNote) ? (approve ? "Approved" : "Rejected") : decisionNote.Trim())));
+
+    private static string? NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
