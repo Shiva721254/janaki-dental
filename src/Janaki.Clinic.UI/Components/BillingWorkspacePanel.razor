@@ -81,6 +81,13 @@
                     <span>Confirmed Due</span>
                     <strong>@BillingDisplayHelper.FormatNpr(activeKpi.ConfirmedDueNpr)</strong>
                 </article>
+                @if (activeKpi.CreditNpr > 0m)
+                {
+                    <article class="kpi-box kpi-pending">
+                        <span>Owed to patient</span>
+                        <strong>@BillingDisplayHelper.FormatNpr(activeKpi.CreditNpr)</strong>
+                    </article>
+                }
             </div>
         }
 
@@ -155,6 +162,10 @@
                                                 <span class="badge status-@pay.Status">@BillingDisplayHelper.PaymentStatusLabel(pay.Status)</span>
                                             </div>
                                             <p class="meta-line">Ref: @(pay.Reference ?? "None") · Dest: @(pay.DestinationLabel ?? "Counter") @(pay.IsOverpaymentHold ? "· OVERPAYMENT HOLD" : string.Empty)</p>
+                                            @if (pay.ReversedNpr > 0m)
+                                            {
+                                                <p class="meta-line">Reversed: @BillingDisplayHelper.FormatNpr(pay.ReversedNpr)</p>
+                                            }
                                             @if (pay.Status == PaymentStatus.Pending)
                                             {
                                                 <div class="reconcile-box">
@@ -216,6 +227,10 @@
                             <dt>Accepted Paid</dt><dd>@BillingDisplayHelper.FormatNpr(active.AcceptedPaidNpr)</dd>
                             <dt>Pending Claimed</dt><dd>@BillingDisplayHelper.FormatNpr(active.PendingClaimedNpr)</dd>
                             <dt>Confirmed Due</dt><dd><strong>@BillingDisplayHelper.FormatNpr(active.ConfirmedDueNpr)</strong></dd>
+                            @if (active.CreditNpr > 0m)
+                            {
+                                <dt>Owed to patient</dt><dd><strong>@BillingDisplayHelper.FormatNpr(active.CreditNpr)</strong></dd>
+                            }
                         </dl>
                         <p class="receipt-nonfiscal-note">
                             Synthetic non-fiscal clinic receipt (NPR) — not an IRD Nepal tax invoice.
@@ -336,7 +351,7 @@
                                         <option value="">Choose a payment</option>
                                         @foreach (var pay in ReversiblePayments(activeAdj))
                                         {
-                                            <option value="@pay.PaymentId">@BillingDisplayHelper.MethodLabel(pay.Method) · @BillingDisplayHelper.FormatNpr(pay.AmountNpr)</option>
+                                            <option value="@pay.PaymentId">@BillingDisplayHelper.MethodLabel(pay.Method) · @BillingDisplayHelper.FormatNpr(pay.AmountNpr - pay.ReversedNpr) left to reverse</option>
                                         }
                                     </select>
                                 </div>

@@ -99,6 +99,8 @@ internal sealed class InMemoryBillingRepository : IBillingRepository
     public Task<InvoiceRecord?> FindInvoiceAsync(Guid invoiceId, CancellationToken ct) =>
         ReadLocked(() => _invoices.GetValueOrDefault(invoiceId), ct);
 
+    public Task<InvoiceRecord?> FindInvoiceForUpdateAsync(Guid invoiceId, CancellationToken ct) => FindInvoiceAsync(invoiceId, ct);
+
     public Task<IReadOnlyList<InvoiceRecord>> ListInvoicesByPatientAsync(Guid patientId, CancellationToken ct) =>
         ReadLocked<IReadOnlyList<InvoiceRecord>>(() => _invoices.Values.Where(i => i.PatientId == patientId).OrderBy(i => i.CreatedUtc).ToArray(), ct);
 
@@ -127,13 +129,30 @@ internal sealed class InMemoryBillingRepository : IBillingRepository
         }, ct);
 
     public Task<PaymentRecord?> FindPaymentAsync(Guid paymentId, CancellationToken ct) =>
-        ReadLocked(() => _payments.GetValueOrDefault(paymentId), ct);
+        ReadLocked(() => WithReversals(_payments.GetValueOrDefault(paymentId)), ct);
 
     public Task<PaymentRecord?> FindPaymentByOperationIdAsync(Guid operationId, CancellationToken ct) =>
-        ReadLocked(() => _paymentByOperation.TryGetValue(operationId, out var id) ? _payments.GetValueOrDefault(id) : null, ct);
+        ReadLocked(() => _paymentByOperation.TryGetValue(operationId, out var id) ? WithReversals(_payments.GetValueOrDefault(id)) : null, ct);
 
     public Task<IReadOnlyList<PaymentRecord>> ListPaymentsByInvoiceAsync(Guid invoiceId, CancellationToken ct) =>
-        ReadLocked<IReadOnlyList<PaymentRecord>>(() => _payments.Values.Where(p => p.InvoiceId == invoiceId).OrderBy(p => p.RecordedUtc).ToArray(), ct);
+        ListPaymentsAsync(p => p.InvoiceId == invoiceId, ct);
+
+    public Task<IReadOnlyList<PaymentRecord>> ListPaymentsByInvoicesAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken ct) =>
+        ListPaymentsAsync(p => invoiceIds.Contains(p.InvoiceId), ct);
+
+    public Task<IReadOnlyList<PaymentRecord>> ListPaymentsByRecordedDateAsync(DateTimeOffset startUtc, DateTimeOffset endUtc, CancellationToken ct) =>
+        ListPaymentsAsync(p => p.RecordedUtc >= startUtc && p.RecordedUtc < endUtc && _invoices[p.InvoiceId].Status == InvoiceStatus.Issued, ct);
+
+    private Task<IReadOnlyList<PaymentRecord>> ListPaymentsAsync(Func<PaymentRecord, bool> filter, CancellationToken ct) =>
+        ReadLocked<IReadOnlyList<PaymentRecord>>(
+            () => _payments.Values.Where(filter).OrderBy(p => p.RecordedUtc).Select(p => WithReversals(p)!).ToArray(), ct);
+
+    private PaymentRecord? WithReversals(PaymentRecord? payment) =>
+        payment is null ? null : payment with
+        {
+            ReversedNpr = _adjustments.Values.Where(a => a.TargetPaymentId == payment.PaymentId
+                && a.AdjustmentType == BillingAdjustmentType.Reversal && a.Status == BillingAdjustmentStatus.Approved).Sum(a => a.AmountNpr)
+        };
 
     public Task<bool> TryInsertPaymentAsync(PaymentRecord payment, CancellationToken ct) =>
         ReadLocked(() =>

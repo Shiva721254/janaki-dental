@@ -5,6 +5,7 @@ namespace Janaki.Modules.Billing;
 internal sealed class BillingAdjustmentProcessor(
     IBillingRepository repository,
     BillingAuthorizationGuard guard,
+    IClinicTransactionScope transaction,
     IClinicClock clock)
 {
     public async Task<BillingMutationResult<BillingAdjustmentDto>> RequestAsync(
@@ -32,7 +33,16 @@ internal sealed class BillingAdjustmentProcessor(
         {
             return await FinishAsync(actorAccountId, "billing.adjustment.decide", adjustmentId, "not_found", null, ct);
         }
-        return await ProcessDecisionAsync(actorAccountId, adjustment, request, ct);
+        return await transaction.ExecuteAsync(token => DecideLockedAsync(actorAccountId, adjustment, request, token), ct);
+    }
+
+    // Two approvers wait for each other here, so an approval can take effect only once.
+    private async Task<BillingMutationResult<BillingAdjustmentDto>> DecideLockedAsync(
+        Guid actorAccountId, BillingAdjustmentRecord adjustment, DecideBillingAdjustmentRequest request, CancellationToken ct)
+    {
+        await repository.FindInvoiceForUpdateAsync(adjustment.InvoiceId, ct);
+        var current = await repository.FindAdjustmentAsync(adjustment.AdjustmentId, ct);
+        return await ProcessDecisionAsync(actorAccountId, current!, request, ct);
     }
 
     private async Task<string?> ValidateRequestAsync(RequestBillingAdjustmentRequest request, CancellationToken ct)
@@ -70,7 +80,7 @@ internal sealed class BillingAdjustmentProcessor(
             return "invalid_target_payment";
         }
         var amount = BillingMoneyRules.RoundNpr(request.AmountNpr);
-        return amount <= 0m || amount > payment.AmountNpr ? "invalid_amount" : null;
+        return amount <= 0m || amount > payment.AmountNpr - payment.ReversedNpr ? "invalid_amount" : null;
     }
 
     private static string? ValidateVoid(InvoiceRecord invoice, decimal amountNpr)
@@ -158,6 +168,16 @@ internal sealed class BillingAdjustmentProcessor(
         {
             return "invalid_target_payment";
         }
+        return await ReversePaymentAsync(actorAccountId, payment, adjustment.AmountNpr, note, ct);
+    }
+
+    // A partial reversal leaves the payment accepted; the approved adjustment itself lowers its value.
+    private async Task<string?> ReversePaymentAsync(
+        Guid actorAccountId, PaymentRecord payment, decimal amountNpr, string note, CancellationToken ct)
+    {
+        var remaining = payment.AmountNpr - payment.ReversedNpr;
+        if (amountNpr > remaining) return "invalid_amount";
+        if (amountNpr < remaining) return null;
         var ok = await repository.TryUpdatePaymentStatusAsync(
             payment.PaymentId, PaymentStatus.Accepted, PaymentStatus.Reversed, actorAccountId, clock.UtcNow, note, ct);
         return ok ? null : "conflict";
@@ -178,9 +198,11 @@ internal sealed class BillingAdjustmentProcessor(
     {
         var now = clock.UtcNow;
         var saved = await repository.TryDecideAdjustmentAsync(adjustment.AdjustmentId, newStatus, actorAccountId, now, note, ct);
+        // The effect is already written in this transaction, so leaving by exception rolls it back.
+        if (!saved) throw new InvalidOperationException("billing_decision_not_saved");
         var updated = adjustment with { Status = newStatus, DecidedByAccountId = actorAccountId, DecidedUtc = now, DecisionNote = note };
         return await FinishAsync(actorAccountId, "billing.adjustment.decide", adjustment.AdjustmentId,
-            saved ? "accepted" : "conflict", saved ? BillingMoneyRules.ToAdjustmentDto(updated) : null, ct);
+            "accepted", BillingMoneyRules.ToAdjustmentDto(updated), ct);
     }
 
     private async Task<BillingMutationResult<BillingAdjustmentDto>> FinishAsync(

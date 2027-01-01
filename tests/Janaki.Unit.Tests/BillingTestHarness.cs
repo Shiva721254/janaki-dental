@@ -21,6 +21,7 @@ internal sealed class BillingTestHarness
     public InMemoryBillingRepo Repo { get; } = new();
     public StubAuditPort Audit { get; } = new();
     public StubAuthPort Auth { get; } = new();
+    public FixedClinicClock Clock { get; } = new(FixedUtc);
     public IBillingManagementPort Port { get; }
     public IModuleDescriptor Descriptor { get; }
 
@@ -51,7 +52,8 @@ internal sealed class BillingTestHarness
         services.AddSingleton<IAccessAuthenticationPort>(Auth);
         services.AddSingleton<IActivityAuditPort>(Audit);
         services.AddSingleton<IPatientSummaryPort>(new StubPatientPort(PatientId));
-        services.AddSingleton<IClinicClock>(new FixedClinicClock(FixedUtc));
+        services.AddSingleton<IClinicTransactionScope>(new PassThroughTransaction());
+        services.AddSingleton<IClinicClock>(Clock);
         services.AddBillingModule();
     }
 
@@ -68,10 +70,15 @@ internal sealed class BillingTestHarness
         new(id, user, user, "hash", "stamp", "totp", 0, active, 0, null, roles);
 }
 
+internal sealed class PassThroughTransaction : IClinicTransactionScope
+{
+    public Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken) => operation(cancellationToken);
+}
+
 internal sealed class FixedClinicClock(DateTimeOffset utcNow) : IClinicClock
 {
     private static readonly TimeSpan NepalOffset = TimeSpan.FromMinutes(345);
-    public DateTimeOffset UtcNow => utcNow;
+    public DateTimeOffset UtcNow { get; set; } = utcNow;
     public string ClinicTimeZoneId => "Asia/Kathmandu";
     public DateTimeOffset ToClinicTime(DateTimeOffset utcInstant) => utcInstant.ToOffset(NepalOffset);
 }
@@ -165,6 +172,8 @@ internal sealed class InMemoryBillingRepo : IBillingRepository
     public Task<InvoiceRecord?> FindInvoiceAsync(Guid invoiceId, CancellationToken ct) =>
         Task.FromResult(_invoices.GetValueOrDefault(invoiceId));
 
+    public Task<InvoiceRecord?> FindInvoiceForUpdateAsync(Guid invoiceId, CancellationToken ct) => FindInvoiceAsync(invoiceId, ct);
+
     public Task<IReadOnlyList<InvoiceRecord>> ListInvoicesByPatientAsync(Guid patientId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<InvoiceRecord>>(_invoices.Values.Where(i => i.PatientId == patientId).ToArray());
 
@@ -194,13 +203,27 @@ internal sealed class InMemoryBillingRepo : IBillingRepository
     }
 
     public Task<PaymentRecord?> FindPaymentAsync(Guid paymentId, CancellationToken ct) =>
-        Task.FromResult(_payments.GetValueOrDefault(paymentId));
+        Task.FromResult(ListPayments(p => p.PaymentId == paymentId).SingleOrDefault());
 
     public Task<PaymentRecord?> FindPaymentByOperationIdAsync(Guid operationId, CancellationToken ct) =>
-        Task.FromResult(_payments.Values.FirstOrDefault(p => p.OperationId == operationId));
+        Task.FromResult(Array.Find(ListPayments(_ => true), p => p.OperationId == operationId));
 
     public Task<IReadOnlyList<PaymentRecord>> ListPaymentsByInvoiceAsync(Guid invoiceId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<PaymentRecord>>(_payments.Values.Where(p => p.InvoiceId == invoiceId).ToArray());
+        Task.FromResult<IReadOnlyList<PaymentRecord>>(ListPayments(p => p.InvoiceId == invoiceId));
+
+    public Task<IReadOnlyList<PaymentRecord>> ListPaymentsByInvoicesAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PaymentRecord>>(ListPayments(p => invoiceIds.Contains(p.InvoiceId)));
+
+    public Task<IReadOnlyList<PaymentRecord>> ListPaymentsByRecordedDateAsync(DateTimeOffset startUtc, DateTimeOffset endUtc, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PaymentRecord>>(ListPayments(p => p.RecordedUtc >= startUtc && p.RecordedUtc < endUtc
+            && _invoices[p.InvoiceId].Status == InvoiceStatus.Issued));
+
+    private PaymentRecord[] ListPayments(Func<PaymentRecord, bool> filter) =>
+        _payments.Values.Where(filter).Select(p => p with { ReversedNpr = ReversedOf(p.PaymentId) }).ToArray();
+
+    private decimal ReversedOf(Guid paymentId) => _adjustments.Values
+        .Where(a => a.TargetPaymentId == paymentId && a.AdjustmentType == BillingAdjustmentType.Reversal && a.Status == BillingAdjustmentStatus.Approved)
+        .Sum(a => a.AmountNpr);
 
     public Task<bool> TryInsertPaymentAsync(PaymentRecord payment, CancellationToken ct) =>
         Task.FromResult(_payments.TryAdd(payment.PaymentId, payment));

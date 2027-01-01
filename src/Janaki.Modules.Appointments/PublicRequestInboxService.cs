@@ -18,7 +18,7 @@ internal sealed class PublicRequestInboxService(
             "appointments.public_request.pull", input.ExternalRequestId.ToString(), cancellationToken);
         ValidatePullInput(input);
         var existing = await repository.FindAsync(input.ExternalRequestId, cancellationToken);
-        if (existing is not null) return await HandleExistingAsync(actorAccountId, existing, input.PayloadHash.Trim(), cancellationToken);
+        if (existing is not null) return await HandleExistingAsync(actorAccountId, existing, BuildPendingRecord(input), cancellationToken);
         return await InsertNewRequestAsync(actorAccountId, input, cancellationToken);
     }
 
@@ -57,13 +57,13 @@ internal sealed class PublicRequestInboxService(
             return new("accepted", ToDto(record));
         }
         var existing = await repository.FindAsync(record.ExternalRequestId, ct);
-        return existing is null ? new("conflict") : await HandleExistingAsync(actorAccountId, existing, record.PayloadHash, ct);
+        return existing is null ? new("conflict") : await HandleExistingAsync(actorAccountId, existing, record, ct);
     }
 
     private async Task<PublicRequestPullResult> HandleExistingAsync(
-        Guid actorAccountId, PulledPublicRequestRecord existing, string payloadHash, CancellationToken ct)
+        Guid actorAccountId, PulledPublicRequestRecord existing, PulledPublicRequestRecord received, CancellationToken ct)
     {
-        if (string.Equals(existing.PayloadHash, payloadHash, StringComparison.Ordinal))
+        if (IsSameRequest(existing, received))
         {
             await AuditAsync(actorAccountId, "appointments.public_request.pulled", existing.ExternalRequestId.ToString(), "idempotent_replay", ct);
             return new("idempotent_replay", ToDto(existing));
@@ -71,6 +71,14 @@ internal sealed class PublicRequestInboxService(
         await AuditAsync(actorAccountId, "appointments.public_request.tampered", existing.ExternalRequestId.ToString(), "payload_hash_mismatch", ct);
         return new("payload_hash_mismatch");
     }
+
+    // The hash comes with the request, so the visible fields are compared as well.
+    private static bool IsSameRequest(PulledPublicRequestRecord existing, PulledPublicRequestRecord received) =>
+        string.Equals(existing.PayloadHash, received.PayloadHash, StringComparison.Ordinal)
+        && string.Equals(existing.RequesterLabel, received.RequesterLabel, StringComparison.Ordinal)
+        && string.Equals(existing.PreferredTreatmentCode, received.PreferredTreatmentCode, StringComparison.Ordinal)
+        && existing.PreferredDate == received.PreferredDate
+        && string.Equals(existing.PreferredWindow, received.PreferredWindow, StringComparison.Ordinal);
 
     private async Task<PublicRequestPullResult> ApplyReviewAsync(
         Guid actorAccountId, PulledPublicRequestRecord existing, bool convertedToDraft, string? note, CancellationToken ct)

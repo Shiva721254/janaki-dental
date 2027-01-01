@@ -30,9 +30,7 @@ internal sealed class BillingExportService(
         await guard.RequireAnyPermissionAsync(
             actorAccountId, ClinicPermissions.BillingPaymentWrite, ClinicPermissions.BillingDiscountOrReversal,
             "billing.summary.read", dateKey, ct);
-        var (startUtc, endUtc) = BillingMoneyRules.ResolveClinicDayBounds(clock, clinicDate);
-        var invoices = await repository.ListInvoicesByDateAsync(startUtc, endUtc, ct);
-        var summary = await AggregateDailySummaryAsync(clinicDate, invoices, ct);
+        var summary = (await BuildTotalsAsync(clinicDate, clinicDate, ct)).ToDailySummary(clinicDate);
         await guard.AuditAsync(actorAccountId, "billing.summary.read", "billing_summary", dateKey, "allowed", ct);
         return summary;
     }
@@ -44,8 +42,7 @@ internal sealed class BillingExportService(
         await guard.RequirePermissionAsync(
             actorAccountId, ClinicPermissions.BillingPaymentWrite, "billing.report.range", rangeKey, ct);
         ValidateDateRange(fromDate, toDate);
-        var invoices = await ListRangeInvoicesAsync(fromDate, toDate, ct);
-        var report = await AggregateRangeReportAsync(fromDate, toDate, invoices, ct);
+        var report = (await BuildTotalsAsync(fromDate, toDate, ct)).ToRangeReport(fromDate, toDate);
         await guard.AuditAsync(actorAccountId, "billing.report.range", "billing_report", rangeKey, "allowed", ct);
         return report;
     }
@@ -75,50 +72,29 @@ internal sealed class BillingExportService(
         return manifest;
     }
 
-    private async Task<BillingDailySummaryDto> AggregateDailySummaryAsync(
-        DateOnly clinicDate, IReadOnlyList<InvoiceRecord> invoices, CancellationToken ct)
-    {
-        var issued = invoices.Where(i => i.Status == InvoiceStatus.Issued).ToArray();
-        var totals = new DailyTotals();
-        foreach (var invoice in issued)
-        {
-            var payments = await repository.ListPaymentsByInvoiceAsync(invoice.InvoiceId, ct);
-            totals.Add(invoice, payments);
-        }
-        return totals.ToDto(clinicDate, issued.Length);
-    }
-
-    private async Task<BillingRangeReportDto> AggregateRangeReportAsync(
-        DateOnly fromDate, DateOnly toDate, IReadOnlyList<InvoiceRecord> invoices, CancellationToken ct)
-    {
-        var issued = invoices.Where(i => i.Status == InvoiceStatus.Issued).ToArray();
-        var totals = new RangeTotals();
-        foreach (var invoice in issued)
-        {
-            var payments = await repository.ListPaymentsByInvoiceAsync(invoice.InvoiceId, ct);
-            totals.Add(invoice, payments);
-        }
-        return totals.ToDto(fromDate, toDate, issued.Length);
-    }
-
-    private Task<IReadOnlyList<InvoiceRecord>> ListRangeInvoicesAsync(
-        DateOnly fromDate, DateOnly toDate, CancellationToken ct)
+    // Bills count on the day they were issued; money counts on the day it was recorded.
+    private async Task<ReportTotals> BuildTotalsAsync(DateOnly fromDate, DateOnly toDate, CancellationToken ct)
     {
         var (startUtc, _) = BillingMoneyRules.ResolveClinicDayBounds(clock, fromDate);
         var (_, endUtc) = BillingMoneyRules.ResolveClinicDayBounds(clock, toDate);
-        return repository.ListInvoicesByDateAsync(startUtc, endUtc, ct);
+        var invoices = await repository.ListInvoicesByDateAsync(startUtc, endUtc, ct);
+        var issued = invoices.Where(i => i.Status == InvoiceStatus.Issued).ToArray();
+        var received = await repository.ListPaymentsByRecordedDateAsync(startUtc, endUtc, ct);
+        return new ReportTotals(issued, await ListPaymentsByInvoiceAsync(issued, ct), received);
     }
 
-    private async Task<IReadOnlyList<InvoiceDto>> BuildInvoiceDtosAsync(
+    private async Task<ILookup<Guid, PaymentRecord>> ListPaymentsByInvoiceAsync(
         IReadOnlyList<InvoiceRecord> invoices, CancellationToken ct)
     {
-        var dtos = new List<InvoiceDto>(invoices.Count);
-        foreach (var invoice in invoices)
-        {
-            var payments = await repository.ListPaymentsByInvoiceAsync(invoice.InvoiceId, ct);
-            dtos.Add(BillingMoneyRules.BuildInvoiceDto(invoice, payments));
-        }
-        return dtos;
+        var ids = invoices.Select(i => i.InvoiceId).ToArray();
+        return (await repository.ListPaymentsByInvoicesAsync(ids, ct)).ToLookup(p => p.InvoiceId);
+    }
+
+    internal async Task<IReadOnlyList<InvoiceDto>> BuildInvoiceDtosAsync(
+        IReadOnlyList<InvoiceRecord> invoices, CancellationToken ct)
+    {
+        var payments = await ListPaymentsByInvoiceAsync(invoices, ct);
+        return invoices.Select(i => BillingMoneyRules.BuildInvoiceDto(i, payments[i.InvoiceId].ToArray())).ToArray();
     }
 
     private PatientStatementDto BuildPatientStatement(Guid patientId, IReadOnlyList<InvoiceDto> invoices)
@@ -128,7 +104,8 @@ internal sealed class BillingExportService(
         var paid = BillingMoneyRules.RoundNpr(issued.Sum(i => i.AcceptedPaidNpr));
         var pending = BillingMoneyRules.RoundNpr(issued.Sum(i => i.PendingClaimedNpr));
         var due = BillingMoneyRules.RoundNpr(issued.Sum(i => i.ConfirmedDueNpr));
-        return new PatientStatementDto(patientId, clock.UtcNow, invoices, billed, paid, pending, due, StatementNotice);
+        var credit = BillingMoneyRules.RoundNpr(issued.Sum(i => i.CreditNpr));
+        return new PatientStatementDto(patientId, clock.UtcNow, invoices, billed, paid, pending, due, StatementNotice) { TotalCreditNpr = credit };
     }
 
     private static string FormatRangeKey(DateOnly fromDate, DateOnly toDate) =>
@@ -145,14 +122,13 @@ internal sealed class BillingExportService(
     private async Task<IReadOnlyList<ExportArtifactEntry>> BuildArtifactsAsync(
         IReadOnlyList<InvoiceRecord> invoices, CancellationToken ct)
     {
-        var payments = new List<PaymentRecord>();
+        var payments = await ListPaymentsByInvoiceAsync(invoices, ct);
         var adjustments = new List<BillingAdjustmentRecord>();
         foreach (var invoice in invoices)
         {
-            payments.AddRange(await repository.ListPaymentsByInvoiceAsync(invoice.InvoiceId, ct));
             adjustments.AddRange(await repository.ListAdjustmentsByInvoiceAsync(invoice.InvoiceId, ct));
         }
-        return CreateArtifactEntries(invoices, payments, adjustments);
+        return CreateArtifactEntries(invoices, payments.SelectMany(p => p).ToList(), adjustments);
     }
 
     private static ExportArtifactEntry[] CreateArtifactEntries(
@@ -172,57 +148,27 @@ internal sealed class BillingExportService(
         return new ExportArtifactEntry("Billing", artifactName, count, hash);
     }
 
-    private sealed class DailyTotals
+    private sealed class ReportTotals(
+        InvoiceRecord[] issued, ILookup<Guid, PaymentRecord> invoicePayments, IReadOnlyList<PaymentRecord> received)
     {
-        private decimal _invoiced;
-        private decimal _cash;
-        private decimal _qrOrBank;
-        private decimal _pending;
-        private decimal _outstanding;
+        private decimal Invoiced => BillingMoneyRules.RoundNpr(issued.Sum(i => i.NetTotalNpr));
 
-        public void Add(InvoiceRecord invoice, IReadOnlyList<PaymentRecord> payments)
-        {
-            _invoiced += invoice.NetTotalNpr;
-            _cash += payments.Where(p => p.Status == PaymentStatus.Accepted && p.Method == PaymentMethod.Cash).Sum(p => p.AmountNpr);
-            _qrOrBank += payments.Where(p => p.Status == PaymentStatus.Accepted && p.Method != PaymentMethod.Cash).Sum(p => p.AmountNpr);
-            _pending += payments.Where(p => p.Status == PaymentStatus.Pending).Sum(p => p.AmountNpr);
-            _outstanding += BillingMoneyRules.ComputeConfirmedDue(invoice, payments);
-        }
+        private decimal Pending => BillingMoneyRules.RoundNpr(
+            received.Where(p => p.Status == PaymentStatus.Pending).Sum(p => p.AmountNpr));
 
-        public BillingDailySummaryDto ToDto(DateOnly clinicDate, int issuedCount) =>
-            new(clinicDate, issuedCount, BillingMoneyRules.RoundNpr(_invoiced), BillingMoneyRules.RoundNpr(_cash),
-                BillingMoneyRules.RoundNpr(_qrOrBank), BillingMoneyRules.RoundNpr(_pending), BillingMoneyRules.RoundNpr(_outstanding));
-    }
+        private decimal Outstanding => BillingMoneyRules.RoundNpr(
+            issued.Sum(i => BillingMoneyRules.ComputeConfirmedDue(i, invoicePayments[i.InvoiceId])));
 
-    private sealed class RangeTotals
-    {
-        private decimal _invoiced;
-        private decimal _discounts;
-        private decimal _cash;
-        private decimal _nepalQr;
-        private decimal _bankTransfer;
-        private decimal _pending;
-        private decimal _outstanding;
+        public BillingDailySummaryDto ToDailySummary(DateOnly clinicDate) =>
+            new(clinicDate, issued.Length, Invoiced, Accepted(PaymentMethod.Cash),
+                Accepted(PaymentMethod.NepalQr) + Accepted(PaymentMethod.BankTransfer), Pending, Outstanding);
 
-        public void Add(InvoiceRecord invoice, IReadOnlyList<PaymentRecord> payments)
-        {
-            _invoiced += invoice.NetTotalNpr;
-            _discounts += invoice.DiscountTotalNpr;
-            _cash += SumAccepted(payments, PaymentMethod.Cash);
-            _nepalQr += SumAccepted(payments, PaymentMethod.NepalQr);
-            _bankTransfer += SumAccepted(payments, PaymentMethod.BankTransfer);
-            _pending += payments.Where(p => p.Status == PaymentStatus.Pending).Sum(p => p.AmountNpr);
-            _outstanding += BillingMoneyRules.ComputeConfirmedDue(invoice, payments);
-        }
+        public BillingRangeReportDto ToRangeReport(DateOnly fromDate, DateOnly toDate) =>
+            new(fromDate, toDate, issued.Length, Invoiced,
+                BillingMoneyRules.RoundNpr(issued.Sum(i => i.DiscountTotalNpr)), Accepted(PaymentMethod.Cash),
+                Accepted(PaymentMethod.NepalQr), Accepted(PaymentMethod.BankTransfer), Pending, Outstanding);
 
-        public BillingRangeReportDto ToDto(DateOnly fromDate, DateOnly toDate, int issuedCount) =>
-            new(fromDate, toDate, issuedCount,
-                BillingMoneyRules.RoundNpr(_invoiced), BillingMoneyRules.RoundNpr(_discounts),
-                BillingMoneyRules.RoundNpr(_cash), BillingMoneyRules.RoundNpr(_nepalQr),
-                BillingMoneyRules.RoundNpr(_bankTransfer), BillingMoneyRules.RoundNpr(_pending),
-                BillingMoneyRules.RoundNpr(_outstanding));
-
-        private static decimal SumAccepted(IReadOnlyList<PaymentRecord> payments, string method) =>
-            payments.Where(p => p.Status == PaymentStatus.Accepted && p.Method == method).Sum(p => p.AmountNpr);
+        private decimal Accepted(string method) =>
+            BillingMoneyRules.SumAccepted(received.Where(p => p.Method == method));
     }
 }
