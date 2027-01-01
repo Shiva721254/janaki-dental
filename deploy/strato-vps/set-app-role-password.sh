@@ -7,6 +7,10 @@ set -euo pipefail
 : "${APP_ROLE:?APP_ROLE required}"
 : "${APP_ROLE_PASSWORD:?APP_ROLE_PASSWORD required}"
 : "${FOREIGN_ROLE:?FOREIGN_ROLE required}"
+if [[ "${APP_ROLE}" == "${FOREIGN_ROLE}" ]]; then
+  echo "FAIL: the clinic and public databases must use different application roles (ADR-04)" >&2
+  exit 1
+fi
 
 # \getenv keeps the password out of the process list.
 psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" <<'SQL'

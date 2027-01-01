@@ -74,7 +74,8 @@ services:
       JANAKI_DATA_PROTECTION_KEYS_DIR: /var/lib/janaki/dpkeys
       # Caddy ends HTTPS and is the only route in (no host port), so its X-Forwarded-Proto is trusted.
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
-      # Needed once, for bootstrap-owner.sh. Remove it from .env afterwards; an empty value disables bootstrap.
+      # Needed once, for bootstrap-owner.sh. Afterwards, remove it from .env and run
+      # `up -d clinic-api` again: a running container keeps its old value until it is recreated.
       JANAKI_BOOTSTRAP_TOKEN: ${JANAKI_BOOTSTRAP_TOKEN:-}
     volumes:
       - clinic-dpkeys:/var/lib/janaki/dpkeys
