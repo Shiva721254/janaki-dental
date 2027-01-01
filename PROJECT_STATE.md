@@ -118,3 +118,9 @@ Exact preceding candidate `45a0eea94bbc111ec45016dd6d2830c095fb5633` fully passe
   - Hosted GitHub Actions CI `53178177925` (`a3a973b5`) and `53181697767` (`583bff2f`): **4/4 jobs passed** (formatting, Roslyn 10-line analyzer, all PG18 Testcontainers tests, 6-module coverage gate, vulnerability/secret scans, immutable Docker build/smoke, PG18 Compose role isolation).
   - Local verification: **726 / 726** non-Docker `.NET` tests passed (30 Analyzer, 14 Architecture, 197 Unit, 485 Integration), 0 warnings, 0 errors.
 - **Retained pre-production gates (unchanged):** `E06` qualified crypto review, `V16`/`V18` clinic field evidence, `D01–D06` dentist sign-off, `B01–B09` accountant sign-off, `OFF-02/05`, `OP-02`, `WEB-01`/`R9`, and `P07` production hardening/release approval remain open prior to any live production operation.
+
+## STRATO staging start repair (`claude/project-thread-vv5vew` — 2 January 2027)
+
+- **Base:** `develop` `5a5600352ebcb93ab4e5075d2d93053b9d2d581e` (PR #48 merged). Owner approved this repair after the independent review of that commit; no deployment, DNS change or merge was authorized.
+- **Repaired:** PostgreSQL 18 volume path, database names in the init SQL, forwarded HTTPS headers for `clinic-api`, application role passwords from `.env`, and the bootstrap token. CI now starts `deploy/strato-vps/` with `deploy/verify-strato-stack.sh`.
+- **Open review findings (not changed here):** clinical record-level checks, billing races and reversals, staff PWA live loading, offline start, public request storage, full backups. None of the pre-production gates changed.

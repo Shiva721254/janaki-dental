@@ -12,8 +12,11 @@ services:
       POSTGRES_DB: ${CLINIC_DB_NAME:?required}
       POSTGRES_USER: ${CLINIC_DB_MIGRATOR_USER:?required}
       POSTGRES_PASSWORD: ${CLINIC_DB_MIGRATOR_PASSWORD:?required}
+      APP_ROLE: ${CLINIC_DB_APP_USER:?required}
+      APP_ROLE_PASSWORD: ${CLINIC_DB_APP_PASSWORD:?required}
+      FOREIGN_ROLE: ${PUBLIC_DB_APP_USER:?required}
     volumes:
-      - clinic-db-data:/var/lib/postgresql/data
+      - clinic-db-data:/var/lib/postgresql
       - ../postgres/init-clinic-db.sql:/docker-entrypoint-initdb.d/01-init-clinic-db.sql:ro
       - ../../src/Janaki.Modules.Patients/Migrations/0003_patients.sql:/docker-entrypoint-initdb.d/02-p03-patients.sql:ro
       - ../../src/Janaki.Modules.Catalogue/Migrations/0003_catalogue.sql:/docker-entrypoint-initdb.d/03-p03-catalogue.sql:ro
@@ -22,10 +25,12 @@ services:
       - ../postgres/04-clinical-and-billing.sql:/docker-entrypoint-initdb.d/06-p04-p05-clinical-and-billing.sql:ro
       - ../postgres/05-public-request-inbox.sql:/docker-entrypoint-initdb.d/07-public-request-inbox.sql:ro
       - ../postgres/06-recall-reminders.sql:/docker-entrypoint-initdb.d/08-recall-reminders.sql:ro
+      - ./set-app-role-password.sh:/docker-entrypoint-initdb.d/99-set-app-role-password.sh:ro
     networks:
       - clinic-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${CLINIC_DB_MIGRATOR_USER:?required} -d ${CLINIC_DB_NAME:?required}"]
+      # -h: the temporary server used during first-time setup listens only on the local socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${CLINIC_DB_MIGRATOR_USER:?required} -d ${CLINIC_DB_NAME:?required}"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -39,13 +44,17 @@ services:
       POSTGRES_DB: ${PUBLIC_DB_NAME:?required}
       POSTGRES_USER: ${PUBLIC_DB_MIGRATOR_USER:?required}
       POSTGRES_PASSWORD: ${PUBLIC_DB_MIGRATOR_PASSWORD:?required}
+      APP_ROLE: ${PUBLIC_DB_APP_USER:?required}
+      APP_ROLE_PASSWORD: ${PUBLIC_DB_APP_PASSWORD:?required}
+      FOREIGN_ROLE: ${CLINIC_DB_APP_USER:?required}
     volumes:
-      - public-db-data:/var/lib/postgresql/data
+      - public-db-data:/var/lib/postgresql
       - ../postgres/init-public-db.sql:/docker-entrypoint-initdb.d/01-init-public-db.sql:ro
+      - ./set-app-role-password.sh:/docker-entrypoint-initdb.d/99-set-app-role-password.sh:ro
     networks:
       - public-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${PUBLIC_DB_MIGRATOR_USER:?required} -d ${PUBLIC_DB_NAME:?required}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${PUBLIC_DB_MIGRATOR_USER:?required} -d ${PUBLIC_DB_NAME:?required}"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -63,6 +72,10 @@ services:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__ClinicDb: "Host=clinic-db;Database=${CLINIC_DB_NAME:?required};Username=${CLINIC_DB_APP_USER:?required};Password=${CLINIC_DB_APP_PASSWORD:?required}"
       JANAKI_DATA_PROTECTION_KEYS_DIR: /var/lib/janaki/dpkeys
+      # Caddy ends HTTPS and is the only route in (no host port), so its X-Forwarded-Proto is trusted.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      # Needed once, for bootstrap-owner.sh. Remove it from .env afterwards; an empty value disables bootstrap.
+      JANAKI_BOOTSTRAP_TOKEN: ${JANAKI_BOOTSTRAP_TOKEN:-}
     volumes:
       - clinic-dpkeys:/var/lib/janaki/dpkeys
     depends_on:

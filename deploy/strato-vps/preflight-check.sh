@@ -74,6 +74,15 @@ else
     fi
   done
 
+  # The SQL scripts grant permissions to these exact roles
+  [[ "${ENV_MAP[CLINIC_DB_APP_USER]:-}" == "janaki_clinic_app" ]] || fail "CLINIC_DB_APP_USER must be janaki_clinic_app"
+  [[ "${ENV_MAP[PUBLIC_DB_APP_USER]:-}" == "janaki_public_app" ]] || fail "PUBLIC_DB_APP_USER must be janaki_public_app"
+
+  # Optional: present only until the first owner has been created
+  if [[ "${ENV_MAP[JANAKI_BOOTSTRAP_TOKEN]:-}" =~ ${PLACEHOLDER_REGEX} ]]; then
+    fail "Variable 'JANAKI_BOOTSTRAP_TOKEN' contains a placeholder value"
+  fi
+
   PASSWORD_VARS=(
     CLINIC_DB_MIGRATOR_PASSWORD
     CLINIC_DB_APP_PASSWORD
@@ -85,6 +94,9 @@ else
     pval="${ENV_MAP[${pvar}]:-}"
     if [[ -n "${pval}" && "${#pval}" -lt 16 ]]; then
       fail "Password variable '${pvar}' must be at least 16 characters"
+    fi
+    if [[ "${pval}" =~ [^A-Za-z0-9_-] ]]; then
+      fail "Password variable '${pvar}' may contain only letters, digits, '-' and '_' (try: openssl rand -hex 32)"
     fi
   done
 
@@ -111,6 +123,8 @@ SQL_INIT_FILES=(
   "../../src/Janaki.Modules.Access/Migrations/0003_sync_operation_log.sql"
   "../postgres/04-clinical-and-billing.sql"
   "../postgres/05-public-request-inbox.sql"
+  "../postgres/06-recall-reminders.sql"
+  "set-app-role-password.sh"
 )
 
 for rel in "${SQL_INIT_FILES[@]}"; do
