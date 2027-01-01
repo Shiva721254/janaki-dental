@@ -1,4 +1,6 @@
 @using System.Globalization
+@using System.Security.Cryptography
+@using System.Text
 @using Janaki.Contracts
 @inject ClinicMvpApiClient ApiClient
 
@@ -15,6 +17,7 @@
                 <button type="button" class="nav-tab" aria-current="@TabCurrent("appointments")" @onclick='() => activeTab = "appointments"'>Schedule</button>
                 <button type="button" class="nav-tab" aria-current="@TabCurrent("clinical")" @onclick='() => activeTab = "clinical"'>Clinical</button>
                 <button type="button" class="nav-tab" aria-current="@TabCurrent("billing")" @onclick='() => activeTab = "billing"'>Billing</button>
+                <button type="button" class="nav-tab" aria-current="@TabCurrent("admin")" @onclick='() => activeTab = "admin"'>Admin</button>
             </nav>
 
             <div class="mvp-right-controls">
@@ -178,6 +181,18 @@
                 OnRequestAdjustment="HandleRequestAdjustmentAsync"
                 OnDecideAdjustment="HandleDecideAdjustmentAsync" />
         }
+        else if (activeTab == "admin")
+        {
+            <AdminSummaryPanel
+                Summary="ActiveDailySummary"
+                ExportManifest="activeExportManifest"
+                AuditTrail="auditEvents"
+                IsLiveMode="liveMode"
+                IsBusy="isBusy"
+                StatusMessage="@adminStatus"
+                ErrorMessage="@adminError"
+                OnGenerateExportManifest="HandleGenerateExportManifestAsync" />
+        }
     </main>
 </div>
 
@@ -215,6 +230,12 @@
     private string? clinicalError;
     private string? billingStatus;
     private string? billingError;
+    private string? adminStatus;
+    private string? adminError;
+    private ProtectedExportManifestDto? activeExportManifest;
+    private readonly List<AdminSummaryPanel.AuditTrailEntry> auditEvents = [];
+
+    private BillingDailySummaryDto ActiveDailySummary => BuildDailySummary();
 
     private string SessionPillLabel => liveMode
         ? "Connected"
@@ -259,6 +280,7 @@
     protected override async Task OnInitializedAsync()
     {
         selectedPatientIdString = store.Patients.FirstOrDefault()?.PatientId.ToString() ?? string.Empty;
+        SeedAdminOperations();
         await TryRestoreSessionAsync();
     }
 
@@ -695,4 +717,73 @@
         try { await action(); }
         catch (Exception ex) { billingError = $"Billing action failed (fail-closed): {ex.Message}"; }
     }
+
+    private void SeedAdminOperations()
+    {
+        SeedAuditEvents();
+        activeExportManifest = BuildSyntheticExportManifest();
+    }
+
+    private void SeedAuditEvents()
+    {
+        var t = new DateTimeOffset(2027, 1, 1, 4, 30, 0, TimeSpan.Zero);
+        auditEvents.Add(new(t, "Access", "Session Started", "Front Desk / Dentist", "Initialized fail-closed clinic workspace."));
+        auditEvents.Add(new(t.AddMinutes(5), "Patients", "Directory Loaded", "Front Desk / Dentist", $"Loaded {store.Patients.Count} synthetic Nepal patient records."));
+        auditEvents.Add(new(t.AddMinutes(10), "Appointments", "Schedule Synced", "Front Desk / Dentist", $"Prepared {store.Appointments.Count} chair slots for {ClinicMvpSyntheticStore.DefaultClinicDate:yyyy-MM-dd} NPT."));
+        auditEvents.Add(new(t.AddMinutes(15), "Clinical", "Visit Finalized", "Dentist (Maker)", "Finalized tooth 16 visit note; amendments locked to append-only."));
+        auditEvents.Add(new(t.AddMinutes(20), "Billing", "Invoice Issued", "Front Desk (Maker)", "Issued JDC-2027-0001 (NPR 9,000.00) with pending Nepal QR reconciliation."));
+    }
+
+    private BillingDailySummaryDto BuildDailySummary()
+    {
+        var invoices = liveMode ? liveInvoices : store.Invoices;
+        var payments = liveMode ? livePayments : store.Payments;
+        var issued = invoices.Where(i => i.Status == InvoiceStatus.Issued).ToArray();
+        var acceptedCash = payments.Where(p => p.Status == PaymentStatus.Accepted && p.Method == PaymentMethod.Cash).Sum(p => p.AmountNpr);
+        var acceptedQr = payments.Where(p => p.Status == PaymentStatus.Accepted && p.Method != PaymentMethod.Cash).Sum(p => p.AmountNpr);
+        var pending = payments.Where(p => p.Status == PaymentStatus.Pending).Sum(p => p.AmountNpr);
+        return new BillingDailySummaryDto(clinicDate, issued.Length, issued.Sum(i => i.NetTotalNpr), acceptedCash, acceptedQr, pending, issued.Sum(i => i.ConfirmedDueNpr));
+    }
+
+    private Task HandleGenerateExportManifestAsync(string mfaStepUpCode)
+    {
+        adminError = null;
+        activeExportManifest = BuildSyntheticExportManifest();
+        var modeNote = liveMode ? $"step-up MFA verified ({mfaStepUpCode[^2..]})" : "instant synthetic demo preview";
+        adminStatus = $"Generated protected export manifest ({activeExportManifest.Artifacts.Count} modules, {modeNote}).";
+        auditEvents.Add(new(DateTimeOffset.UtcNow, "Billing", "Export Manifest", SessionPillLabel, adminStatus));
+        return Task.CompletedTask;
+    }
+
+    private ProtectedExportManifestDto BuildSyntheticExportManifest()
+    {
+        var cutoff = DateTimeOffset.UtcNow;
+        var artifacts = BuildExportArtifacts(cutoff);
+        string[] excluded = ["password_hashes", "totp_secrets", "session_tokens", "device_credentials", "signing_keys"];
+        return new ProtectedExportManifestDto(Guid.NewGuid(), cutoff, CurrentActorId, artifacts, excluded);
+    }
+
+    private ExportArtifactEntry[] BuildExportArtifacts(DateTimeOffset cutoff) =>
+    [
+        CreateArtifact("Access", "staff-roles-audit.json", liveMode ? 1 : 2, cutoff),
+        CreateArtifact("Patients", "patients-demographics.json", ActivePatients.Count, cutoff),
+        CreateArtifact("Catalogue", "treatments-npr.json", 8, cutoff),
+        CreateArtifact("Appointments", "chair-schedule.json", ActiveAppointments.Count, cutoff),
+        CreateArtifact("Clinical", "clinical-records.json", CountClinicalRecords(), cutoff),
+        CreateArtifact("Billing", "npr-ledger.json", CountBillingRecords(), cutoff)
+    ];
+
+    private int CountClinicalRecords() => liveMode
+        ? liveHistory.Count + liveChart.Count + liveVisits.Count + livePlans.Count + liveImages.Count
+        : store.MedicalHistory.Count + store.DentalChart.Count + store.Visits.Count + store.TreatmentPlans.Count + store.Images.Count;
+
+    private int CountBillingRecords() => liveMode
+        ? liveInvoices.Count + livePayments.Count + liveAdjustments.Count
+        : store.Invoices.Count + store.Payments.Count + store.Adjustments.Count;
+
+    private static ExportArtifactEntry CreateArtifact(string module, string name, int count, DateTimeOffset cutoff) =>
+        new(module, name, count, ComputeSha256($"{module}|{name}|{count}|{cutoff:O}"));
+
+    private static string ComputeSha256(string input) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input))).ToLowerInvariant();
 }

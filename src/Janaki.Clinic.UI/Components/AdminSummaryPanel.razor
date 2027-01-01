@@ -1,0 +1,220 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+<section class="admin-workspace" aria-labelledby="admin-workspace-heading">
+    <header class="admin-toolbar">
+        <div class="admin-title-group">
+            <h2 id="admin-workspace-heading">Admin &amp; Operations</h2>
+            <span class="admin-date-chip">@Summary.ClinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) · Kathmandu NPT (UTC+05:45)</span>
+        </div>
+        <span class="admin-mode-badge @(IsLiveMode ? "is-live" : string.Empty)">
+            @(IsLiveMode ? "Live API Mode" : "Synthetic Demo Mode")
+        </span>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <p class="admin-error" role="alert">@ErrorMessage</p>
+    }
+    else if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <p class="admin-success" aria-live="polite">@StatusMessage</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(localError))
+    {
+        <p class="admin-error" role="alert">@localError</p>
+    }
+
+    <section class="admin-card" aria-labelledby="daily-reconciliation-heading">
+        <div class="card-head">
+            <h3 id="daily-reconciliation-heading">Daily NPR Reconciliation Summary</h3>
+            <span class="meta-line">Total Invoiced: <strong>@BillingDisplayHelper.FormatNpr(Summary.TotalInvoicedNpr)</strong></span>
+        </div>
+
+        <div class="kpi-grid" role="region" aria-label="Daily NPR reconciliation totals">
+            <article class="kpi-tile">
+                <span>Issued Invoices</span>
+                <strong>@Summary.IssuedInvoiceCount</strong>
+            </article>
+            <article class="kpi-tile kpi-accepted">
+                <span>Accepted Cash</span>
+                <strong>@BillingDisplayHelper.FormatNpr(Summary.AcceptedCashNpr)</strong>
+            </article>
+            <article class="kpi-tile kpi-accepted">
+                <span>Accepted QR / Bank</span>
+                <strong>@BillingDisplayHelper.FormatNpr(Summary.AcceptedQrOrBankNpr)</strong>
+            </article>
+            <article class="kpi-tile kpi-pending">
+                <span>Pending Claimed</span>
+                <strong>@BillingDisplayHelper.FormatNpr(Summary.PendingClaimedNpr)</strong>
+            </article>
+            <article class="kpi-tile kpi-due">
+                <span>Confirmed Outstanding</span>
+                <strong>@BillingDisplayHelper.FormatNpr(Summary.ConfirmedOutstandingNpr)</strong>
+            </article>
+        </div>
+    </section>
+
+    <div class="admin-two-col">
+        <section class="admin-card" aria-labelledby="export-manifest-heading">
+            <div class="card-head">
+                <h3 id="export-manifest-heading">Protected Cross-Module Export Manifest</h3>
+                @if (ExportManifest is not null)
+                {
+                    <span class="meta-line">Export <code>@BillingDisplayHelper.ShortId(ExportManifest.ExportId)</code> · @FormatNptTime(ExportManifest.CutoffUtc)</span>
+                }
+            </div>
+
+            <div class="export-controls">
+                @if (IsLiveMode)
+                {
+                    <div class="mfa-field">
+                        <label for="admin-mfa-code">6-Digit MFA Step-Up Code</label>
+                        <input
+                            id="admin-mfa-code"
+                            type="text"
+                            inputmode="numeric"
+                            autocomplete="one-time-code"
+                            maxlength="6"
+                            placeholder="123456"
+                            @bind="mfaStepUpCode"
+                            disabled="@IsBusy" />
+                    </div>
+                }
+                <button
+                    type="button"
+                    class="primary-btn"
+                    @onclick="HandleGenerateManifestAsync"
+                    disabled="@IsBusy">
+                    @(IsLiveMode ? "Generate Protected Export Manifest" : "Generate Synthetic Export Manifest")
+                </button>
+            </div>
+
+            @if (ExportManifest is null)
+            {
+                <p class="meta-line">No export manifest generated yet. Generate a manifest to inspect module artifact counts and SHA-256 digests.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="manifest-table">
+                        <thead>
+                            <tr>
+                                <th>Module</th>
+                                <th>Artifact</th>
+                                <th class="num-col">Records</th>
+                                <th>SHA-256 Digest</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in ExportManifest.Artifacts)
+                            {
+                                <tr @key="item.ArtifactName">
+                                    <td><strong>@item.Module</strong></td>
+                                    <td>@item.ArtifactName</td>
+                                    <td class="num-col">@item.RecordCount</td>
+                                    <td><code class="digest-code" title="@item.Sha256Hex">@ShortDigest(item.Sha256Hex)</code></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            <div class="excluded-box" aria-labelledby="excluded-secrets-heading">
+                <h4 id="excluded-secrets-heading">Excluded Secret Classes (Never Exported)</h4>
+                <ul class="secret-chips">
+                    @foreach (var secretClass in ExcludedSecrets)
+                    {
+                        <li @key="secretClass"><code>@secretClass</code></li>
+                    }
+                </ul>
+            </div>
+        </section>
+
+        <section class="admin-card" aria-labelledby="audit-trail-heading">
+            <div class="card-head">
+                <h3 id="audit-trail-heading">Recent Activity Audit Trail</h3>
+                <span class="meta-line">@AuditTrail.Count recent events</span>
+            </div>
+
+            @if (AuditTrail.Count == 0)
+            {
+                <p class="meta-line">No audit trail events recorded yet.</p>
+            }
+            else
+            {
+                <ul class="audit-list">
+                    @foreach (var entry in AuditTrail.OrderByDescending(e => e.TimestampUtc).Take(12))
+                    {
+                        <li>
+                            <div class="audit-top">
+                                <span class="module-pill">@entry.Module</span>
+                                <strong>@entry.Action</strong>
+                                <span class="audit-time">@FormatNptTime(entry.TimestampUtc)</span>
+                            </div>
+                            <p class="audit-detail">@entry.Detail</p>
+                            <span class="meta-line">Actor: @entry.ActorLabel</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </div>
+</section>
+
+@code {
+    public sealed record AuditTrailEntry(
+        DateTimeOffset TimestampUtc,
+        string Module,
+        string Action,
+        string ActorLabel,
+        string Detail);
+
+    private static readonly TimeSpan NptOffset = TimeSpan.FromMinutes(345);
+    private static readonly string[] DefaultExcludedSecretClasses =
+    [
+        "password_hashes",
+        "totp_secrets",
+        "session_tokens",
+        "device_credentials",
+        "signing_keys"
+    ];
+
+    [Parameter, EditorRequired] public BillingDailySummaryDto Summary { get; set; } = default!;
+    [Parameter] public ProtectedExportManifestDto? ExportManifest { get; set; }
+    [Parameter] public IReadOnlyList<AuditTrailEntry> AuditTrail { get; set; } = [];
+    [Parameter] public bool IsLiveMode { get; set; }
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public string? StatusMessage { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public EventCallback<string> OnGenerateExportManifest { get; set; }
+
+    private string mfaStepUpCode = string.Empty;
+    private string? localError;
+
+    private IReadOnlyList<string> ExcludedSecrets =>
+        ExportManifest?.ExcludedSecretClasses is { Count: > 0 } classes ? classes : DefaultExcludedSecretClasses;
+
+    private async Task HandleGenerateManifestAsync()
+    {
+        localError = null;
+        var code = mfaStepUpCode.Trim();
+        if (IsLiveMode && !IsSixDigitCode(code))
+        {
+            localError = "Enter a valid 6-digit MFA step-up code to generate a live export manifest.";
+            return;
+        }
+        await OnGenerateExportManifest.InvokeAsync(IsLiveMode ? code : "000000");
+        mfaStepUpCode = string.Empty;
+    }
+
+    private static bool IsSixDigitCode(string value) =>
+        value.Length == 6 && value.All(char.IsAsciiDigit);
+
+    private static string FormatNptTime(DateTimeOffset utc) =>
+        utc.ToOffset(NptOffset).ToString("yyyy-MM-dd HH:mm 'NPT'", CultureInfo.InvariantCulture);
+
+    private static string ShortDigest(string hex) =>
+        hex.Length > 16 ? $"{hex[..16]}…" : hex;
+}
