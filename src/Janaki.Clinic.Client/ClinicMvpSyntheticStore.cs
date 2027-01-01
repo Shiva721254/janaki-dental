@@ -1,3 +1,4 @@
+using Janaki.Clinic.UI.Components;
 using Janaki.Contracts;
 
 namespace Janaki.Clinic.Client;
@@ -19,6 +20,7 @@ internal sealed class ClinicMvpSyntheticStore
 
     internal List<PatientDetailsDto> Patients { get; } = [];
     internal List<AppointmentDto> Appointments { get; } = [];
+    internal List<AppointmentManagerPanel.PublicVisitRequestDraft> VisitRequests { get; } = [];
     internal List<MedicalHistoryEntryDto> MedicalHistory { get; } = [];
     internal List<DentalChartEntryDto> DentalChart { get; } = [];
     internal List<ClinicalVisitDto> Visits { get; } = [];
@@ -31,8 +33,16 @@ internal sealed class ClinicMvpSyntheticStore
     internal ClinicMvpSyntheticStore()
     {
         SeedPatientsAndAppointments();
+        SeedVisitRequests();
         SeedClinicalRecords();
         SeedBillingRecords();
+    }
+
+    private void SeedVisitRequests()
+    {
+        VisitRequests.Add(new(Guid.Parse("ffffffff-0001-4000-8000-000000000001"), "Pratiksha Adhikari (Synthetic Inquiry)", "+977-9800000211", "Afternoon NPT", DefaultClinicDate, new(13, 30), 45, "Scaling & Oral Prophylaxis", "Synthetic website inquiry: prefers afternoon chair slot after 13:00 NPT."));
+        VisitRequests.Add(new(Guid.Parse("ffffffff-0002-4000-8000-000000000002"), "Rohan Maharjan (Synthetic Inquiry)", "+977-9800000212", "Morning NPT", DefaultClinicDate, new(10, 0), 30, "Consultation & Dental Exam", "Synthetic website inquiry: tooth sensitivity check (overlaps Chair 1 at 10:00 NPT for conflict testing)."));
+        VisitRequests.Add(new(Guid.Parse("ffffffff-0003-4000-8000-000000000003"), "Sunita Karki (Synthetic Inquiry)", "+977-9800000213", "Next-day Morning NPT", DefaultClinicDate.AddDays(1), new(10, 30), 60, "Root Canal Therapy", "Synthetic website inquiry: follow-up molar evaluation."));
     }
 
     private void SeedPatientsAndAppointments()
@@ -97,6 +107,78 @@ internal sealed class ClinicMvpSyntheticStore
         Payments.Add(new(Guid.NewGuid(), Guid.NewGuid(), InvoiceA1Id, PatientAId, PaymentMethod.NepalQr, 3000.00m, PaymentStatus.Pending, false, "FONEPAY-SYN-7741", "Clinic Counter QR", "Awaiting settlement verification", MakerActorId, BaseUtc.AddMinutes(5), null, null));
         Adjustments.Add(new(Guid.NewGuid(), InvoiceA1Id, null, BillingAdjustmentType.Discount, 500.00m, "Follow-up package courtesy discount", BillingAdjustmentStatus.PendingApproval, MakerActorId, BaseUtc.AddMinutes(10), null, null, null));
     }
+
+    internal (PatientDetailsDto? Patient, string? Error) CreatePatient(CreatePatientRequest req)
+    {
+        var clinicNo = req.ClinicNumber.Trim();
+        if (Patients.Any(p => string.Equals(p.ClinicNumber, clinicNo, StringComparison.OrdinalIgnoreCase)))
+            return (null, $"Duplicate clinic number '{clinicNo}'.");
+        var now = DateTimeOffset.UtcNow;
+        var dto = new PatientDetailsDto(req.PatientId, clinicNo, req.Demographics.FullName.Trim(), req.Demographics.Phone, req.Demographics.DateOfBirth, req.Demographics.NotesNonClinical ?? string.Empty, true, 1, now, now);
+        Patients.Add(dto);
+        return (dto, null);
+    }
+
+    internal (PatientDetailsDto? Patient, string? Error) UpdatePatient(Guid patientId, UpdatePatientRequest req)
+    {
+        var idx = Patients.FindIndex(p => p.PatientId == patientId);
+        if (idx < 0) return (null, "Patient not found.");
+        var cur = Patients[idx];
+        if (cur.RowVersion != req.ExpectedRowVersion) return (null, "Version conflict: reload patient before saving.");
+        var updated = cur with { FullName = req.Demographics.FullName.Trim(), Phone = req.Demographics.Phone, DateOfBirth = req.Demographics.DateOfBirth, NotesNonClinical = req.Demographics.NotesNonClinical ?? string.Empty, RowVersion = cur.RowVersion + 1, UpdatedUtc = DateTimeOffset.UtcNow };
+        Patients[idx] = updated;
+        return (updated, null);
+    }
+
+    internal (AppointmentDto? Appointment, string? Error) CreateAppointment(CreateAppointmentRequest req)
+    {
+        if (req.Slot.EndUtc <= req.Slot.StartUtc || req.Slot.ChairNumber is < 1 or > 3)
+            return (null, "Invalid chair number or time window.");
+        if (HasChairOverlap(req.Slot.ChairNumber, req.Slot.StartUtc, req.Slot.EndUtc, null))
+            return (null, $"Chair {req.Slot.ChairNumber} already has an overlapping scheduled appointment.");
+        var dto = new AppointmentDto(req.AppointmentId, req.PatientId, req.Slot.DentistAccountId, req.Slot.TreatmentId, req.Slot.ChairNumber, req.Slot.StartUtc, req.Slot.EndUtc, AppointmentStatus.Scheduled, 1);
+        Appointments.Add(dto);
+        return (dto, null);
+    }
+
+    internal (AppointmentDto? Appointment, string? Error) RescheduleAppointment(Guid appointmentId, RescheduleAppointmentRequest req)
+    {
+        var idx = Appointments.FindIndex(a => a.AppointmentId == appointmentId);
+        if (idx < 0) return (null, "Appointment not found.");
+        var err = ValidateReschedule(Appointments[idx], req);
+        if (err is not null) return (null, err);
+        var cur = Appointments[idx];
+        var updated = cur with { DentistAccountId = req.Slot.DentistAccountId, TreatmentId = req.Slot.TreatmentId, ChairNumber = req.Slot.ChairNumber, StartUtc = req.Slot.StartUtc, EndUtc = req.Slot.EndUtc, RowVersion = cur.RowVersion + 1 };
+        Appointments[idx] = updated;
+        return (updated, null);
+    }
+
+    internal (AppointmentDto? Appointment, string? Error) ChangeAppointmentStatus(Guid appointmentId, ChangeAppointmentStatusRequest req)
+    {
+        var idx = Appointments.FindIndex(a => a.AppointmentId == appointmentId);
+        if (idx < 0) return (null, "Appointment not found.");
+        var cur = Appointments[idx];
+        if (cur.RowVersion != req.ExpectedRowVersion) return (null, "Version conflict: reload appointments first.");
+        var updated = cur with { Status = req.Status, RowVersion = cur.RowVersion + 1 };
+        Appointments[idx] = updated;
+        return (updated, null);
+    }
+
+    private string? ValidateReschedule(AppointmentDto cur, RescheduleAppointmentRequest req)
+    {
+        if (cur.RowVersion != req.ExpectedRowVersion) return "Version conflict: reload appointments before rescheduling.";
+        if (cur.Status != AppointmentStatus.Scheduled) return "Only scheduled appointments can be rescheduled.";
+        if (req.Slot.EndUtc <= req.Slot.StartUtc || req.Slot.ChairNumber is < 1 or > 3) return "Invalid chair number or time window.";
+        if (HasChairOverlap(req.Slot.ChairNumber, req.Slot.StartUtc, req.Slot.EndUtc, cur.AppointmentId)) return $"Chair {req.Slot.ChairNumber} already has an overlapping scheduled appointment.";
+        return null;
+    }
+
+    private bool HasChairOverlap(int chair, DateTimeOffset startUtc, DateTimeOffset endUtc, Guid? excludeId) =>
+        Appointments.Any(a => a.AppointmentId != excludeId
+            && a.Status == AppointmentStatus.Scheduled
+            && a.ChairNumber == chair
+            && startUtc < a.EndUtc
+            && endUtc > a.StartUtc);
 
     internal MedicalHistoryEntryDto AddMedicalHistory(RecordMedicalHistoryRequest req, Guid actorId)
     {

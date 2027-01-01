@@ -1,0 +1,163 @@
+.patient-editor-panel {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1rem;
+  border: 1px solid var(--jdc-brand-eucalyptus, #638b7c);
+  border-radius: 0.65rem;
+  background: #f9fbfa;
+  color: var(--jdc-ui-ink, #253e38);
+}
+
+.pe-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.pe-subtitle {
+  margin: 0.25rem 0 0;
+  font-size: 0.88rem;
+  color: #3d5650;
+}
+
+.pe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 0.9rem;
+}
+
+.pe-card {
+  display: grid;
+  gap: 0.7rem;
+  align-content: start;
+  padding: 0.9rem;
+  border: 1px solid #cdded6;
+  border-radius: 0.55rem;
+  background: #fff;
+}
+
+.pe-card h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.pe-active-badge {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.4rem;
+  background: #eef6f1;
+}
+
+.pe-version {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #15574e;
+}
+
+.pe-form {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.pe-field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+}
+
+.pe-field {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.pe-field label {
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+.pe-field input,
+.pe-field textarea {
+  min-height: 44px;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--jdc-brand-eucalyptus, #638b7c);
+  border-radius: 0.4rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.pe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.pe-btn {
+  min-height: 44px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 0.4rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pe-btn-primary {
+  border: 1px solid var(--jdc-ui-action, #15574e);
+  background: var(--jdc-ui-action, #15574e);
+  color: #fff;
+}
+
+.pe-btn-secondary {
+  border: 1px solid var(--jdc-ui-action, #15574e);
+  background: #fff;
+  color: var(--jdc-ui-action, #15574e);
+}
+
+.pe-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.pe-feedback {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.45rem;
+  font-size: 0.88rem;
+}
+
+.pe-feedback.is-status {
+  background: #e2ebdf;
+  color: #15574e;
+}
+
+.pe-feedback.is-warning {
+  background: #fff6e0;
+  border: 1px solid #c98a1c;
+  color: #6b4600;
+}
+
+.pe-feedback.is-error {
+  background: #fdecec;
+  border: 1px solid #c94a4a;
+  color: #7a1c1c;
+}
+
+.pe-empty {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #49635c;
+}
+
+.pe-btn:focus-visible,
+.pe-field input:focus-visible,
+.pe-field textarea:focus-visible {
+  outline: 3px solid var(--jdc-ui-action, #15574e);
+  outline-offset: 2px;
+}

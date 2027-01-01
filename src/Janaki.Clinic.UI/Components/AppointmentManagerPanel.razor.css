@@ -1,0 +1,264 @@
+.appt-manager {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1rem;
+  border: 1px solid var(--jdc-brand-eucalyptus, #638b7c);
+  border-radius: 0.65rem;
+  background: #f9fbfa;
+  color: var(--jdc-ui-ink, #253e38);
+}
+
+.am-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.am-subtitle {
+  margin: 0.25rem 0 0;
+  font-size: 0.88rem;
+  color: #3d5650;
+}
+
+.am-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 0.9rem;
+}
+
+.am-card {
+  display: grid;
+  gap: 0.7rem;
+  align-content: start;
+  padding: 0.9rem;
+  border: 1px solid #cdded6;
+  border-radius: 0.55rem;
+  background: #fff;
+}
+
+.am-card h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.am-inbox-card {
+  background: #f5f9f7;
+}
+
+.am-boundary-note {
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-left: 4px solid var(--jdc-ui-action, #15574e);
+  border-radius: 0.35rem;
+  background: #e9f2ee;
+  font-size: 0.84rem;
+}
+
+.am-patient-banner {
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.4rem;
+  background: #eef6f1;
+  font-size: 0.88rem;
+}
+
+.am-form,
+.am-reschedule-form {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.am-reschedule-form {
+  margin-top: 0.6rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid #d5e4dd;
+}
+
+.am-field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.6rem;
+}
+
+.am-field {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.am-field label {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.am-field input,
+.am-field select {
+  min-height: 44px;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--jdc-brand-eucalyptus, #638b7c);
+  border-radius: 0.4rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.am-actions,
+.am-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.am-btn {
+  min-height: 44px;
+  padding: 0.45rem 0.85rem;
+  border-radius: 0.4rem;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.am-btn-primary {
+  border: 1px solid var(--jdc-ui-action, #15574e);
+  background: var(--jdc-ui-action, #15574e);
+  color: #fff;
+}
+
+.am-btn-secondary {
+  border: 1px solid var(--jdc-ui-action, #15574e);
+  background: #fff;
+  color: var(--jdc-ui-action, #15574e);
+}
+
+.am-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.am-feedback {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.45rem;
+  font-size: 0.88rem;
+}
+
+.am-feedback.is-status {
+  background: #e2ebdf;
+  color: #15574e;
+}
+
+.am-feedback.is-info {
+  background: #e8f2f7;
+  border: 1px solid #4a89a8;
+  color: #14435c;
+}
+
+.am-feedback.is-warning {
+  background: #fff6e0;
+  border: 1px solid #c98a1c;
+  color: #6b4600;
+}
+
+.am-feedback.is-error {
+  background: #fdecec;
+  border: 1px solid #c94a4a;
+  color: #7a1c1c;
+}
+
+.am-inbox-list,
+.am-appt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.am-inbox-item,
+.am-appt-item {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.7rem;
+  border: 1px solid #d5e4dd;
+  border-radius: 0.45rem;
+  background: #fff;
+}
+
+.am-inbox-meta,
+.am-list-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.am-inbox-detail,
+.am-inbox-note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #3d5650;
+}
+
+.am-appt-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.am-appt-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.am-time {
+  font-weight: 700;
+  color: #15574e;
+}
+
+.am-chair {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: #eef6f1;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.am-status {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: #e2ebdf;
+  color: #253e38;
+}
+
+.am-status.status-completed {
+  background: #d7efe0;
+  color: #125432;
+}
+
+.am-status.status-cancelled,
+.am-status.status-no_show {
+  background: #f5e5e5;
+  color: #7a1c1c;
+}
+
+.am-count,
+.am-empty {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #49635c;
+}
+
+.am-btn:focus-visible,
+.am-field input:focus-visible,
+.am-field select:focus-visible {
+  outline: 3px solid var(--jdc-ui-action, #15574e);
+  outline-offset: 2px;
+}

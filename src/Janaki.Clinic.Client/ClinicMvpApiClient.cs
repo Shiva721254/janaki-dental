@@ -71,8 +71,23 @@ public sealed class ClinicMvpApiClient(HttpClient http)
     public Task<IReadOnlyList<PatientDetailsDto>> SearchPatientsAsync(string search, CancellationToken ct) =>
         GetListAsync<PatientDetailsDto>($"api/v1/patients?search={Uri.EscapeDataString(search)}", ct);
 
+    public Task<PatientDetailsDto?> CreatePatientAsync(CreatePatientRequest req, CancellationToken ct) =>
+        PostWithCsrfAsync<CreatePatientRequest, PatientDetailsDto>("api/v1/patients", req, ct);
+
+    public Task<PatientDetailsDto?> UpdatePatientAsync(Guid patientId, UpdatePatientRequest req, CancellationToken ct) =>
+        PutWithCsrfAsync<UpdatePatientRequest, PatientDetailsDto>($"api/v1/patients/{patientId}", req, ct);
+
     public Task<IReadOnlyList<AppointmentDto>> ListAppointmentsAsync(DateOnly clinicDate, CancellationToken ct) =>
         GetListAsync<AppointmentDto>($"api/v1/appointments?clinicDate={clinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}", ct);
+
+    public Task<AppointmentDto?> CreateAppointmentAsync(CreateAppointmentRequest req, CancellationToken ct) =>
+        PostWithCsrfAsync<CreateAppointmentRequest, AppointmentDto>("api/v1/appointments", req, ct);
+
+    public Task<AppointmentDto?> RescheduleAppointmentAsync(Guid appointmentId, RescheduleAppointmentRequest req, CancellationToken ct) =>
+        PutWithCsrfAsync<RescheduleAppointmentRequest, AppointmentDto>($"api/v1/appointments/{appointmentId}", req, ct);
+
+    public Task<AppointmentDto?> ChangeAppointmentStatusAsync(Guid appointmentId, ChangeAppointmentStatusRequest req, CancellationToken ct) =>
+        PostWithCsrfAsync<ChangeAppointmentStatusRequest, AppointmentDto>($"api/v1/appointments/{appointmentId}/status", req, ct);
 
     public Task<IReadOnlyList<MedicalHistoryEntryDto>> ListMedicalHistoryAsync(Guid patientId, CancellationToken ct) =>
         GetListAsync<MedicalHistoryEntryDto>($"api/v1/clinical/patients/{patientId}/history", ct);

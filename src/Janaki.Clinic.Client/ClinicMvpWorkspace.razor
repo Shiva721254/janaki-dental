@@ -61,6 +61,14 @@
     @if (activeTab == "patients")
     {
         <section class="tab-content" aria-label="Patients and treatment catalogue">
+            <PatientEditorPanel
+                ActivePatient="SelectedPatient"
+                Patients="ActivePatients"
+                IsBusy="isBusy"
+                StatusMessage="@patientStatus"
+                ErrorMessage="@patientError"
+                OnCreatePatient="HandleCreatePatientAsync"
+                OnUpdatePatient="HandleUpdatePatientAsync" />
             <JdcV14PatientRegistry Patients="ActivePatients" Appointments="ActiveAppointments" ClinicDate="clinicDate" OnPatientSelectionChanged="OnRegistryPatientSelectedAsync" />
             <JdcV21TreatmentCatalogue />
         </section>
@@ -75,6 +83,19 @@
                     <option value="day2">@ClinicMvpSyntheticStore.DefaultClinicDate.AddDays(1).ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</option>
                 </select>
             </div>
+            <AppointmentManagerPanel
+                ActivePatient="SelectedPatient"
+                Patients="ActivePatients"
+                Appointments="ActiveAppointments"
+                VisitRequests="store.VisitRequests"
+                ClinicDate="clinicDate"
+                CurrentActorId="CurrentActorId"
+                IsBusy="isBusy"
+                StatusMessage="@appointmentStatus"
+                ErrorMessage="@appointmentError"
+                OnCreateAppointment="HandleCreateAppointmentAsync"
+                OnRescheduleAppointment="HandleRescheduleAppointmentAsync"
+                OnChangeAppointmentStatus="HandleChangeAppointmentStatusAsync" />
             <JdcV14DailySummary Appointments="ActiveAppointments" ClinicDate="clinicDate" />
             <JdcV14Appointments Appointments="ActiveAppointments" Patients="ActivePatients" ClinicDate="clinicDate" FocusedPatientId="SelectedPatient?.PatientId" />
             <JdcV14MobileAgenda Appointments="ActiveAppointments" Patients="ActivePatients" ClinicDate="clinicDate" />
@@ -145,6 +166,10 @@
     private string connectionLabel = "Synthetic Demo Mode (Offline-Safe / Fail-Closed)";
     private string? authStatus;
     private string? authError;
+    private string? patientStatus;
+    private string? patientError;
+    private string? appointmentStatus;
+    private string? appointmentError;
     private string? clinicalStatus;
     private string? clinicalError;
     private string? billingStatus;
@@ -334,6 +359,144 @@
 
     private async Task LoadSelectedPatientBillingAsync(Guid patientId) =>
         liveInvoices = await ApiClient.ListInvoicesAsync(patientId, CancellationToken.None);
+
+    private Task HandleCreatePatientAsync(CreatePatientRequest req) => RunPatientAsync(async () =>
+    {
+        if (liveMode) await CreateLivePatientAsync(req);
+        else CreateSyntheticPatient(req);
+    });
+
+    private async Task CreateLivePatientAsync(CreatePatientRequest req)
+    {
+        var saved = await ApiClient.CreatePatientAsync(req, CancellationToken.None);
+        livePatients = await ApiClient.SearchPatientsAsync(string.Empty, CancellationToken.None);
+        if (saved is not null) await OnPatientSelectionChangedAsync(saved.PatientId.ToString());
+        patientStatus = $"Registered patient {req.Demographics.FullName} ({req.ClinicNumber}) via live API.";
+    }
+
+    private void CreateSyntheticPatient(CreatePatientRequest req)
+    {
+        var (saved, err) = store.CreatePatient(req);
+        if (err is not null)
+        {
+            patientError = err;
+            return;
+        }
+        if (saved is not null) selectedPatientIdString = saved.PatientId.ToString();
+        patientStatus = $"Registered synthetic patient {req.Demographics.FullName} ({req.ClinicNumber}).";
+    }
+
+    private Task HandleUpdatePatientAsync((Guid PatientId, UpdatePatientRequest Request) arg) => RunPatientAsync(async () =>
+    {
+        if (liveMode) await UpdateLivePatientAsync(arg.PatientId, arg.Request);
+        else UpdateSyntheticPatient(arg.PatientId, arg.Request);
+    });
+
+    private async Task UpdateLivePatientAsync(Guid patientId, UpdatePatientRequest req)
+    {
+        await ApiClient.UpdatePatientAsync(patientId, req, CancellationToken.None);
+        livePatients = await ApiClient.SearchPatientsAsync(string.Empty, CancellationToken.None);
+        patientStatus = $"Updated demographics for {req.Demographics.FullName} via live API.";
+    }
+
+    private void UpdateSyntheticPatient(Guid patientId, UpdatePatientRequest req)
+    {
+        var (_, err) = store.UpdatePatient(patientId, req);
+        if (err is not null)
+        {
+            patientError = err;
+            return;
+        }
+        patientStatus = $"Updated synthetic demographics for {req.Demographics.FullName}.";
+    }
+
+    private Task HandleCreateAppointmentAsync(CreateAppointmentRequest req) => RunAppointmentAsync(async () =>
+    {
+        if (liveMode) await CreateLiveAppointmentAsync(req);
+        else CreateSyntheticAppointment(req);
+    });
+
+    private async Task CreateLiveAppointmentAsync(CreateAppointmentRequest req)
+    {
+        await ApiClient.CreateAppointmentAsync(req, CancellationToken.None);
+        await LoadLiveAppointmentsAsync();
+        appointmentStatus = $"Booked Chair {req.Slot.ChairNumber} appointment via live API.";
+    }
+
+    private void CreateSyntheticAppointment(CreateAppointmentRequest req)
+    {
+        var (_, err) = store.CreateAppointment(req);
+        if (err is not null)
+        {
+            appointmentError = err;
+            return;
+        }
+        appointmentStatus = $"Booked Chair {req.Slot.ChairNumber} synthetic appointment.";
+    }
+
+    private Task HandleRescheduleAppointmentAsync((Guid AppointmentId, RescheduleAppointmentRequest Request) arg) => RunAppointmentAsync(async () =>
+    {
+        if (liveMode) await RescheduleLiveAppointmentAsync(arg.AppointmentId, arg.Request);
+        else RescheduleSyntheticAppointment(arg.AppointmentId, arg.Request);
+    });
+
+    private async Task RescheduleLiveAppointmentAsync(Guid appointmentId, RescheduleAppointmentRequest req)
+    {
+        await ApiClient.RescheduleAppointmentAsync(appointmentId, req, CancellationToken.None);
+        await LoadLiveAppointmentsAsync();
+        appointmentStatus = $"Rescheduled appointment to Chair {req.Slot.ChairNumber} via live API.";
+    }
+
+    private void RescheduleSyntheticAppointment(Guid appointmentId, RescheduleAppointmentRequest req)
+    {
+        var (_, err) = store.RescheduleAppointment(appointmentId, req);
+        if (err is not null)
+        {
+            appointmentError = err;
+            return;
+        }
+        appointmentStatus = $"Rescheduled synthetic appointment to Chair {req.Slot.ChairNumber}.";
+    }
+
+    private Task HandleChangeAppointmentStatusAsync((Guid AppointmentId, ChangeAppointmentStatusRequest Request) arg) => RunAppointmentAsync(async () =>
+    {
+        if (liveMode) await ChangeLiveAppointmentStatusAsync(arg.AppointmentId, arg.Request);
+        else ChangeSyntheticAppointmentStatus(arg.AppointmentId, arg.Request);
+    });
+
+    private async Task ChangeLiveAppointmentStatusAsync(Guid appointmentId, ChangeAppointmentStatusRequest req)
+    {
+        await ApiClient.ChangeAppointmentStatusAsync(appointmentId, req, CancellationToken.None);
+        await LoadLiveAppointmentsAsync();
+        appointmentStatus = $"Updated appointment status to {req.Status} via live API.";
+    }
+
+    private void ChangeSyntheticAppointmentStatus(Guid appointmentId, ChangeAppointmentStatusRequest req)
+    {
+        var (_, err) = store.ChangeAppointmentStatus(appointmentId, req);
+        if (err is not null)
+        {
+            appointmentError = err;
+            return;
+        }
+        appointmentStatus = $"Updated synthetic appointment status to {req.Status}.";
+    }
+
+    private async Task RunPatientAsync(Func<Task> action)
+    {
+        patientError = null;
+        patientStatus = null;
+        try { await action(); }
+        catch (Exception ex) { patientError = $"Patient action failed (fail-closed): {ex.Message}"; }
+    }
+
+    private async Task RunAppointmentAsync(Func<Task> action)
+    {
+        appointmentError = null;
+        appointmentStatus = null;
+        try { await action(); }
+        catch (Exception ex) { appointmentError = $"Appointment action failed (fail-closed): {ex.Message}"; }
+    }
 
     private Task HandleRecordHistoryAsync(RecordMedicalHistoryRequest req) => RunClinicalAsync(async () =>
     {
