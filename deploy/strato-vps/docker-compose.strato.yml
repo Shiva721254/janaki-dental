@@ -85,6 +85,8 @@ services:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:?required}
       ASPNETCORE_URLS: http://+:8081
       ConnectionStrings__PublicDb: "Host=public-db;Database=${PUBLIC_DB_NAME:?required};Username=${PUBLIC_DB_APP_USER:?required};Password=${PUBLIC_DB_APP_PASSWORD:?required}"
+      ClinicSite__CanonicalBaseUrl: "https://${PUBLIC_DOMAIN:?required}"
+      ClinicSite__AllowSearchIndexing: "${CLINIC_SITE_ALLOW_INDEXING:-false}"
     depends_on:
       public-db:
         condition: service_healthy
