@@ -7,8 +7,8 @@ internal sealed partial class ClinicalManagementService
     public async Task<IReadOnlyList<TreatmentPlanDto>> ListTreatmentPlansAsync(
         Guid actorAccountId, Guid patientId, CancellationToken ct)
     {
-        await RequirePermissionAsync(actorAccountId, ClinicPermissions.ClinicalRead,
-            "clinical.plan.read", "treatment_plan", patientId.ToString(), ct);
+        await RequirePatientReadAsync(actorAccountId, patientId,
+            "clinical.plan.read", "treatment_plan", ct);
         var rows = await repository.ListTreatmentPlansAsync(patientId, ct);
         await AuditAsync(actorAccountId, "clinical.plan.read", "treatment_plan", patientId.ToString(), "allowed", ct);
         return rows.Select(ClinicalMappers.ToDto).ToArray();
@@ -39,8 +39,8 @@ internal sealed partial class ClinicalManagementService
     public async Task<IReadOnlyList<ClinicalImageMetadataDto>> ListImagesAsync(
         Guid actorAccountId, Guid patientId, CancellationToken ct)
     {
-        await RequirePermissionAsync(actorAccountId, ClinicPermissions.ClinicalRead,
-            "clinical.image.read", "clinical_image", patientId.ToString(), ct);
+        await RequirePatientReadAsync(actorAccountId, patientId,
+            "clinical.image.read", "clinical_image", ct);
         var rows = await repository.ListImagesAsync(patientId, ct);
         await AuditAsync(actorAccountId, "clinical.image.read", "clinical_image", patientId.ToString(), "allowed", ct);
         return rows.Select(ClinicalMappers.ToDto).ToArray();
@@ -89,6 +89,7 @@ internal sealed partial class ClinicalManagementService
         if (plan is null || plan.Steps.All(s => s.StepId != stepId))
             return await FailAsync<TreatmentPlanDto>(actor, "clinical.plan.step.update",
                 "treatment_plan", planId.ToString(), "not_found", null, ct);
+        await RequirePatientAccessAsync(actor, plan.PatientId, ct);
         if (plan.RowVersion == long.MaxValue)
             return await FailAsync<TreatmentPlanDto>(actor, "clinical.plan.step.update",
                 "treatment_plan", planId.ToString(), "conflict", null, ct);
@@ -171,6 +172,7 @@ internal sealed partial class ClinicalManagementService
         if (existing is null)
             return await FailAsync<ClinicalImageMetadataDto>(actor, "clinical.image.correct_link",
                 "clinical_image", imageId.ToString(), "not_found", null, ct);
+        await RequirePatientAccessAsync(actor, existing.PatientId, ct);
         if (!await VisitBelongsToPatientAsync(req.NewVisitId, existing.PatientId, ct))
             return await FailAsync<ClinicalImageMetadataDto>(actor, "clinical.image.correct_link",
                 "clinical_image", imageId.ToString(), "validation_failed", "visit_patient_mismatch", ct);
