@@ -85,6 +85,8 @@ public static class InfrastructureExtensions
         services.AddScoped<IPatientRepository, PostgresPatientRepository>();
         services.AddScoped<IPatientAssignmentRepository, PostgresPatientAssignmentRepository>();
         services.AddScoped<IAppointmentRepository, PostgresAppointmentRepository>();
+        services.AddScoped<IClinicalRepository, PostgresClinicalRepository>();
+        services.AddScoped<IBillingRepository, PostgresBillingRepository>();
     }
 
     private static void RegisterInMemoryAccessStores(IServiceCollection services)

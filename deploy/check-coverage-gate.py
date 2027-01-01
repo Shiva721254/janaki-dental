@@ -6,7 +6,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 THRESHOLD = 80.0
-TARGET_PACKAGES = ("Janaki.Modules.Access", "Janaki.Modules.Patients", "Janaki.Modules.Catalogue", "Janaki.Modules.Appointments")
+TARGET_PACKAGES = ("Janaki.Modules.Access", "Janaki.Modules.Patients", "Janaki.Modules.Catalogue", "Janaki.Modules.Appointments", "Janaki.Modules.Clinical", "Janaki.Modules.Billing")
 
 
 def normalize_filename(raw: str, package_name: str) -> str:

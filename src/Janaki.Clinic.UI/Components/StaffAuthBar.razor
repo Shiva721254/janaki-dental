@@ -1,0 +1,151 @@
+@using Janaki.Contracts
+
+<section class="staff-auth-bar @(IsAuthenticated ? "is-authenticated" : "is-demo")" aria-label="Clinic staff authentication">
+    <div class="staff-auth-summary">
+        <div class="staff-auth-mode">
+            @if (IsAuthenticated)
+            {
+                <span class="auth-badge is-live">Connected API Session</span>
+                <strong>@DisplayName</strong>
+                <span class="auth-roles">(@FormattedRoles)</span>
+            }
+            else
+            {
+                <span class="auth-badge is-demo">Synthetic Demo Mode</span>
+                <span class="auth-note">Synthetic Demo Mode stays active locally if no live Clinic API backend is connected.</span>
+            }
+        </div>
+        <div class="staff-auth-actions">
+            @if (IsAuthenticated)
+            {
+                <button type="button" class="auth-btn auth-btn-secondary" @onclick="HandleLogoutAsync" disabled="@IsBusy">
+                    @(IsBusy ? "Signing out…" : "Sign Out")
+                </button>
+            }
+            else
+            {
+                <button type="button"
+                        class="auth-btn auth-btn-primary"
+                        aria-expanded="@isLoginOpen.ToString().ToLowerInvariant()"
+                        aria-controls="staff-auth-login-panel"
+                        @onclick="ToggleLoginPanel"
+                        disabled="@IsBusy">
+                    @(isLoginOpen ? "Hide Staff Login" : "Staff Login (Cookie + MFA)")
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(FeedbackMessage))
+    {
+        <div class="staff-auth-feedback @(HasError ? "is-error" : "is-status")" role="status" aria-live="polite">
+            @FeedbackMessage
+        </div>
+    }
+
+    @if (isLoginOpen && !IsAuthenticated)
+    {
+        <form id="staff-auth-login-panel" class="staff-auth-form" @onsubmit="HandleLoginSubmitAsync" @onsubmit:preventDefault="true">
+            <div class="staff-auth-grid">
+                <div class="auth-field">
+                    <label for="staff-auth-username">Username</label>
+                    <input id="staff-auth-username" type="text" @bind="username" autocomplete="username" required />
+                </div>
+                <div class="auth-field">
+                    <label for="staff-auth-password">Password</label>
+                    <input id="staff-auth-password" type="password" @bind="password" autocomplete="current-password" required />
+                </div>
+                <div class="auth-field">
+                    <label for="staff-auth-mfa">6-Digit TOTP MFA Code</label>
+                    <input id="staff-auth-mfa" type="password" inputmode="numeric" maxlength="6" @bind="mfaCode" autocomplete="one-time-code" required />
+                </div>
+                <div class="auth-field">
+                    <label for="staff-auth-device-id">Device ID</label>
+                    <input id="staff-auth-device-id" type="text" @bind="deviceId" autocomplete="off" placeholder="clinic-bootstrap-01" required />
+                </div>
+                <div class="auth-field">
+                    <label for="staff-auth-device-cred">Device Credential</label>
+                    <input id="staff-auth-device-cred" type="password" @bind="deviceCredential" autocomplete="off" required />
+                </div>
+            </div>
+            <div class="staff-auth-form-actions">
+                <button type="submit" class="auth-btn auth-btn-primary" disabled="@IsBusy">
+                    @(IsBusy ? "Authenticating…" : "Sign In")
+                </button>
+                <button type="button" class="auth-btn auth-btn-secondary" @onclick="CloseLoginPanel" disabled="@IsBusy">
+                    Cancel
+                </button>
+                <span class="auth-security-hint">Secrets are cleared from form memory immediately on submit.</span>
+            </div>
+        </form>
+    }
+</section>
+
+@code {
+    [Parameter] public bool IsAuthenticated { get; set; }
+    [Parameter] public string? DisplayName { get; set; }
+    [Parameter] public string? Username { get; set; }
+    [Parameter] public IReadOnlyCollection<ClinicRole> Roles { get; set; } = [];
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public string? StatusMessage { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public EventCallback<LoginRequest> OnLogin { get; set; }
+    [Parameter] public EventCallback OnLogout { get; set; }
+
+    private bool isLoginOpen;
+    private string username = string.Empty;
+    private string password = string.Empty;
+    private string mfaCode = string.Empty;
+    private string deviceId = string.Empty;
+    private string deviceCredential = string.Empty;
+    private string? localError;
+
+    private string FormattedRoles => Roles.Count == 0 ? "Staff" : string.Join(", ", Roles);
+    private bool HasError => !string.IsNullOrWhiteSpace(localError) || !string.IsNullOrWhiteSpace(ErrorMessage);
+    private string? FeedbackMessage => !string.IsNullOrWhiteSpace(localError) ? localError : !string.IsNullOrWhiteSpace(ErrorMessage) ? ErrorMessage : StatusMessage;
+
+    protected override void OnParametersSet()
+    {
+        if (IsAuthenticated) isLoginOpen = false;
+    }
+
+    private void ToggleLoginPanel()
+    {
+        localError = null;
+        isLoginOpen = !isLoginOpen;
+        if (!isLoginOpen) ClearSecrets();
+    }
+
+    private void CloseLoginPanel()
+    {
+        localError = null;
+        isLoginOpen = false;
+        ClearSecrets();
+    }
+
+    private async Task HandleLoginSubmitAsync()
+    {
+        localError = ValidateInputs();
+        var request = new LoginRequest(username.Trim(), password, mfaCode.Trim(), deviceId.Trim(), deviceCredential);
+        ClearSecrets();
+        if (localError is not null) return;
+        await OnLogin.InvokeAsync(request);
+    }
+
+    private Task HandleLogoutAsync() => OnLogout.InvokeAsync();
+
+    private string? ValidateInputs()
+    {
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password)) return "Username and password are required.";
+        if (string.IsNullOrWhiteSpace(mfaCode) || mfaCode.Trim().Length != 6) return "Enter a 6-digit TOTP MFA code.";
+        if (string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(deviceCredential)) return "Registered Device ID and Device Credential are required.";
+        return null;
+    }
+
+    private void ClearSecrets()
+    {
+        password = string.Empty;
+        mfaCode = string.Empty;
+        deviceCredential = string.Empty;
+    }
+}
