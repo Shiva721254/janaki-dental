@@ -4,24 +4,18 @@ internal static class PasswordPolicyValidator
 {
     private const int MinimumLength = 12;
 
-    private static readonly HashSet<string> BreachedPasswords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Password12345!",
-        "JanakiDental123!",
-        "Admin123456789!",
-        "Welcome123456!",
-        "Qwerty1234567!"
-    };
+    public static string? Validate(string? password) =>
+        Validate(password, username: null);
 
-    public static string? Validate(string? password)
+    public static string? Validate(string? password, string? username)
     {
         if (string.IsNullOrWhiteSpace(password) || password.Length < MinimumLength)
         {
             return "password_too_short";
         }
-        if (BreachedPasswords.Contains(password))
+        if (BreachedPasswordList.IsCompromisedOrTrivial(password, username))
         {
-            return "password_breached";
+            throw new ArgumentException("password_breached_or_weak", nameof(password));
         }
         return HasRequiredCharacterClasses(password) ? null : "password_weak";
     }
