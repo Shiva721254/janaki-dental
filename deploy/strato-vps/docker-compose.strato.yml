@@ -20,6 +20,7 @@ services:
       - ../../src/Janaki.Modules.Appointments/Migrations/0003_appointments.sql:/docker-entrypoint-initdb.d/04-p03-appointments.sql:ro
       - ../../src/Janaki.Modules.Access/Migrations/0003_sync_operation_log.sql:/docker-entrypoint-initdb.d/05-p03-sync.sql:ro
       - ../postgres/04-clinical-and-billing.sql:/docker-entrypoint-initdb.d/06-p04-p05-clinical-and-billing.sql:ro
+      - ../postgres/05-public-request-inbox.sql:/docker-entrypoint-initdb.d/07-public-request-inbox.sql:ro
     networks:
       - clinic-net
     healthcheck:

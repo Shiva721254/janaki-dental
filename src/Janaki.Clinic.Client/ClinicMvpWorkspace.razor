@@ -13,11 +13,11 @@
             </div>
 
             <nav class="mvp-nav" aria-label="Clinic workspace sections">
-                <button type="button" class="nav-tab" aria-current="@TabCurrent("patients")" @onclick='() => activeTab = "patients"'>Patients</button>
-                <button type="button" class="nav-tab" aria-current="@TabCurrent("appointments")" @onclick='() => activeTab = "appointments"'>Schedule</button>
-                <button type="button" class="nav-tab" aria-current="@TabCurrent("clinical")" @onclick='() => activeTab = "clinical"'>Clinical</button>
-                <button type="button" class="nav-tab" aria-current="@TabCurrent("billing")" @onclick='() => activeTab = "billing"'>Billing</button>
-                <button type="button" class="nav-tab" aria-current="@TabCurrent("admin")" @onclick='() => activeTab = "admin"'>Admin</button>
+                <button type="button" class="nav-tab" title="Alt+1" aria-current="@TabCurrent("patients")" @onclick='() => activeTab = "patients"'>Patients</button>
+                <button type="button" class="nav-tab" title="Alt+2" aria-current="@TabCurrent("appointments")" @onclick='() => activeTab = "appointments"'>Schedule</button>
+                <button type="button" class="nav-tab" title="Alt+3" aria-current="@TabCurrent("clinical")" @onclick='() => activeTab = "clinical"'>Clinical</button>
+                <button type="button" class="nav-tab" title="Alt+4" aria-current="@TabCurrent("billing")" @onclick='() => activeTab = "billing"'>Billing</button>
+                <button type="button" class="nav-tab" title="Alt+5" aria-current="@TabCurrent("admin")" @onclick='() => activeTab = "admin"'>Admin</button>
             </nav>
 
             <div class="mvp-right-controls">
@@ -48,7 +48,13 @@
             <div class="mvp-drawer-inner">
                 <div class="mvp-drawer-head">
                     <div>
-                        <strong>@connectionLabel</strong>
+                        <div class="mvp-drawer-title-row">
+                            <strong>@connectionLabel</strong>
+                            <span class="mvp-net-badge @(liveMode ? "is-live" : string.Empty)" role="status">
+                                @(liveMode ? "Online · Live API" : "Offline-Safe Mode")
+                            </span>
+                            <span class="mvp-shortcut-hint">Shortcuts: Alt+1..5</span>
+                        </div>
                         <p class="mvp-drawer-note">Fictional Nepal clinic data (NPR). Live <code>/api/v1/*</code> requires an authenticated session; offline sessions fail closed.</p>
                     </div>
                     <button type="button" class="mvp-drawer-close" aria-label="Close session drawer" @onclick="ToggleSessionDrawer">✕</button>
@@ -92,7 +98,7 @@
         </div>
     }
 
-    <main class="mvp-shell">
+    <main class="mvp-shell" @onkeydown="HandleWorkspaceKeyDown">
         @if (activeTab == "patients")
         {
             <section class="tab-content" aria-label="Patients and treatment catalogue">
@@ -293,11 +299,26 @@
         await TryRestoreSessionAsync();
     }
 
+    private static readonly IReadOnlyDictionary<string, string> ShortcutTabs = new Dictionary<string, string>
+    {
+        ["1"] = "patients",
+        ["2"] = "appointments",
+        ["3"] = "clinical",
+        ["4"] = "billing",
+        ["5"] = "admin",
+    };
+
     private string? TabCurrent(string tab) => activeTab == tab ? "page" : null;
 
     private string IsPatientsSubTab(string tab) => patientsSubTab == tab ? "true" : "false";
 
     private void ToggleSessionDrawer() => showSessionDrawer = !showSessionDrawer;
+
+    private void HandleWorkspaceKeyDown(KeyboardEventArgs e)
+    {
+        if (!e.AltKey || e.CtrlKey || e.MetaKey) return;
+        if (ShortcutTabs.TryGetValue(e.Key, out var tab)) activeTab = tab;
+    }
 
     private async Task OnPatientSelectionChangedAsync(string value)
     {

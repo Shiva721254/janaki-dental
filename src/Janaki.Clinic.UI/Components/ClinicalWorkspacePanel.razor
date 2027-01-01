@@ -1,4 +1,6 @@
 @using Janaki.Contracts
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
 
 <section class="clinical-workspace" aria-labelledby="clinical-workspace-heading">
     <header class="clinical-toolbar">
@@ -9,14 +11,32 @@
                 <span class="clinical-patient-chip">@Patient.FullName · @Patient.ClinicNumber</span>
             }
         </div>
-        <div class="clinical-pills" role="tablist" aria-label="Clinical record sections">
-            <button type="button" role="tab" aria-selected="@IsTab("chart")" @onclick='() => activeTab = "chart"'>FDI Chart</button>
-            <button type="button" role="tab" aria-selected="@IsTab("history")" @onclick='() => activeTab = "history"'>History</button>
-            <button type="button" role="tab" aria-selected="@IsTab("visits")" @onclick='() => activeTab = "visits"'>Visits</button>
-            <button type="button" role="tab" aria-selected="@IsTab("plans")" @onclick='() => activeTab = "plans"'>Plans</button>
-            <button type="button" role="tab" aria-selected="@IsTab("images")" @onclick='() => activeTab = "images"'>Images</button>
+        <div class="clinical-toolbar-actions">
+            <div class="clinical-pills" role="tablist" aria-label="Clinical record sections">
+                <button type="button" role="tab" aria-selected="@IsTab("chart")" @onclick='() => activeTab = "chart"'>FDI Chart</button>
+                <button type="button" role="tab" aria-selected="@IsTab("history")" @onclick='() => activeTab = "history"'>History</button>
+                <button type="button" role="tab" aria-selected="@IsTab("visits")" @onclick='() => activeTab = "visits"'>Visits</button>
+                <button type="button" role="tab" aria-selected="@IsTab("plans")" @onclick='() => activeTab = "plans"'>Plans</button>
+                <button type="button" role="tab" aria-selected="@IsTab("images")" @onclick='() => activeTab = "images"'>Images</button>
+            </div>
+            <button type="button" class="secondary-btn print-summary-btn" @onclick="PrintSummaryAsync" disabled="@(Patient is null || IsLoading)">
+                Print Summary
+            </button>
         </div>
     </header>
+
+    @if (Patient is not null)
+    {
+        <div class="clinical-print-meta">
+            <strong>Janaki Dental Clinic — Patient Clinical &amp; Treatment Plan Summary</strong>
+            <span>Patient: @Patient.FullName · Clinic No: @Patient.ClinicNumber</span>
+            @if (ActiveAllergy is { } allergy)
+            {
+                <p class="clinical-print-allergy"><strong>Active Allergy:</strong> @allergy.Summary</p>
+            }
+            <p class="clinical-print-notice">Synthetic non-clinical-release summary — not a formal clinical release document.</p>
+        </div>
+    }
 
     @if (IsLoading)
     {
@@ -431,6 +451,17 @@
     private string imageLinkReason = string.Empty;
 
     private string IsTab(string tab) => activeTab == tab ? "true" : "false";
+
+    private MedicalHistoryEntryDto? ActiveAllergy =>
+        ClinicalDisplayHelper.LatestForCategory(MedicalHistory, ClinicalHistoryCategory.Allergies) is { Status: ClinicalHistoryStatus.Present } entry
+            ? entry
+            : null;
+
+    private async Task PrintSummaryAsync()
+    {
+        try { await JS.InvokeVoidAsync("window.print"); }
+        catch (Exception) { localValidation = "Unable to open browser print dialog."; }
+    }
 
     private async Task SubmitMedicalHistoryAsync()
     {
