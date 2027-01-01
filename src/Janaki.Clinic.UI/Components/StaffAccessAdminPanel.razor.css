@@ -1,0 +1,294 @@
+.staff-admin-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.9rem;
+  align-items: start;
+}
+
+@media (min-width: 920px) {
+  .staff-admin-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.admin-card {
+  display: grid;
+  gap: 0.85rem;
+  align-content: start;
+  padding: 1.1rem;
+  border: 1px solid #dfe7e4;
+  border-radius: 0.75rem;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 40, 35, 0.04);
+}
+
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.card-head h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: #243632;
+}
+
+.meta-line {
+  margin: 0;
+  font-size: 0.81rem;
+  color: #5c6f6a;
+}
+
+.panel-error {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #fdf0ef;
+  color: #8c1d18;
+  border: 1px solid #e5b4b1;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.device-list {
+  display: grid;
+  gap: 0.6rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.device-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid #e7eeeb;
+  border-radius: 0.6rem;
+  background: #fcfdfd;
+}
+
+.device-info {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.device-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+  color: #243632;
+}
+
+.device-id {
+  padding: 0.12rem 0.45rem;
+  border-radius: 0.35rem;
+  background: #f2f6f4;
+  color: #3d524c;
+  font-size: 0.78rem;
+}
+
+.device-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.14rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.badge-type {
+  background: #eaf1ee;
+  color: #3d524c;
+}
+
+.badge-active {
+  background: #e3f2ec;
+  color: #15574e;
+  border: 1px solid #b7dbd0;
+}
+
+.badge-blocked {
+  background: #fdf0ef;
+  color: #8c1d18;
+  border: 1px solid #e5b4b1;
+}
+
+.staff-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
+  gap: 0.75rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #3d524c;
+}
+
+.field input,
+.field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #d5e0dc;
+  border-radius: 0.5rem;
+  background: #ffffff;
+  color: #243632;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.mfa-narrow {
+  max-width: 16rem;
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.primary-btn,
+.secondary-btn,
+.danger-btn {
+  min-height: 44px;
+  padding: 0.45rem 0.95rem;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary-btn {
+  border: 1px solid #15574e;
+  background: #15574e;
+  color: #ffffff;
+}
+
+.secondary-btn {
+  border: 1px solid #d5e0dc;
+  background: #ffffff;
+  color: #243632;
+}
+
+.danger-btn {
+  border: 1px solid #d99b97;
+  background: #fdf0ef;
+  color: #8c1d18;
+}
+
+.primary-btn:disabled,
+.secondary-btn:disabled,
+.danger-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.primary-btn:focus-visible,
+.secondary-btn:focus-visible,
+.danger-btn:focus-visible,
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: 2px solid #15574e;
+  outline-offset: 2px;
+}
+
+.enrollment-card {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.9rem;
+  border: 1px solid #b7dbd0;
+  border-radius: 0.65rem;
+  background: #f4faf7;
+}
+
+.enrollment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.enrollment-head h4 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #15574e;
+}
+
+.enrollment-warning {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #8a5600;
+}
+
+.enrollment-block {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.enrollment-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #3d524c;
+}
+
+.secret-value {
+  display: inline-block;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid #cde2db;
+  border-radius: 0.45rem;
+  background: #ffffff;
+  color: #15574e;
+  font-size: 0.88rem;
+  letter-spacing: 0.08em;
+  word-break: break-all;
+}
+
+.recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.recovery-grid li code {
+  display: block;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid #dfe7e4;
+  border-radius: 0.4rem;
+  background: #ffffff;
+  color: #243632;
+  font-size: 0.82rem;
+  text-align: center;
+}

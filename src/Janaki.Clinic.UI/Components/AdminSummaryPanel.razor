@@ -12,6 +12,11 @@
         </span>
     </header>
 
+    <div role="tablist" aria-label="Admin section views" style="display:inline-flex;flex-wrap:wrap;gap:0.35rem;padding:0.25rem;border:1px solid #dfe7e4;border-radius:0.65rem;background:#ffffff;justify-self:start;">
+        <button type="button" role="tab" aria-selected="@IsSubTab("ops")" style="@PillStyle("ops")" @onclick='() => activeSubTab = "ops"'>Daily Ops &amp; Export</button>
+        <button type="button" role="tab" aria-selected="@IsSubTab("staff")" style="@PillStyle("staff")" @onclick='() => activeSubTab = "staff"'>Staff &amp; Devices</button>
+    </div>
+
     @if (!string.IsNullOrWhiteSpace(ErrorMessage))
     {
         <p class="admin-error" role="alert">@ErrorMessage</p>
@@ -25,6 +30,19 @@
         <p class="admin-error" role="alert">@localError</p>
     }
 
+    @if (activeSubTab == "staff")
+    {
+        <StaffAccessAdminPanel
+            Devices="Devices"
+            LastCreatedAccount="LastCreatedAccount"
+            IsLiveMode="IsLiveMode"
+            IsBusy="IsBusy"
+            OnBlockDevice="OnBlockDevice"
+            OnCreateStaffAccount="OnCreateStaffAccount"
+            OnDismissCreatedAccount="OnDismissCreatedAccount" />
+    }
+    else
+    {
     <section class="admin-card" aria-labelledby="daily-reconciliation-heading">
         <div class="card-head">
             <h3 id="daily-reconciliation-heading">Daily NPR Reconciliation Summary</h3>
@@ -161,6 +179,7 @@
             }
         </section>
     </div>
+    }
 </section>
 
 @code {
@@ -189,9 +208,21 @@
     [Parameter] public string? StatusMessage { get; set; }
     [Parameter] public string? ErrorMessage { get; set; }
     [Parameter] public EventCallback<string> OnGenerateExportManifest { get; set; }
+    [Parameter] public IReadOnlyList<DeviceSummaryDto> Devices { get; set; } = [];
+    [Parameter] public CreatedStaffAccountDto? LastCreatedAccount { get; set; }
+    [Parameter] public EventCallback<string> OnBlockDevice { get; set; }
+    [Parameter] public EventCallback<CreateStaffAccountRequest> OnCreateStaffAccount { get; set; }
+    [Parameter] public EventCallback OnDismissCreatedAccount { get; set; }
 
+    private string activeSubTab = "ops";
     private string mfaStepUpCode = string.Empty;
     private string? localError;
+
+    private string IsSubTab(string tab) => activeSubTab == tab ? "true" : "false";
+
+    private string PillStyle(string tab) => activeSubTab == tab
+        ? "min-height:44px;padding:0.4rem 0.9rem;border:1px solid transparent;border-radius:0.45rem;background:#15574e;color:#ffffff;font:inherit;font-size:0.88rem;font-weight:600;cursor:pointer;"
+        : "min-height:44px;padding:0.4rem 0.9rem;border:1px solid transparent;border-radius:0.45rem;background:transparent;color:#5c6f6a;font:inherit;font-size:0.88rem;font-weight:600;cursor:pointer;";
 
     private IReadOnlyList<string> ExcludedSecrets =>
         ExportManifest?.ExcludedSecretClasses is { Count: > 0 } classes ? classes : DefaultExcludedSecretClasses;

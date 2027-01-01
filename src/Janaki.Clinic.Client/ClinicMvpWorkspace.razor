@@ -187,11 +187,16 @@
                 Summary="ActiveDailySummary"
                 ExportManifest="activeExportManifest"
                 AuditTrail="auditEvents"
+                Devices="ActiveDevices"
+                LastCreatedAccount="lastCreatedStaffAccount"
                 IsLiveMode="liveMode"
                 IsBusy="isBusy"
                 StatusMessage="@adminStatus"
                 ErrorMessage="@adminError"
-                OnGenerateExportManifest="HandleGenerateExportManifestAsync" />
+                OnGenerateExportManifest="HandleGenerateExportManifestAsync"
+                OnBlockDevice="HandleBlockDeviceAsync"
+                OnCreateStaffAccount="HandleCreateStaffAccountAsync"
+                OnDismissCreatedAccount="HandleDismissCreatedAccount" />
         }
     </main>
 </div>
@@ -207,8 +212,11 @@
     private IReadOnlyList<TreatmentPlanDto> livePlans = [];
     private IReadOnlyList<ClinicalImageMetadataDto> liveImages = [];
     private IReadOnlyList<InvoiceDto> liveInvoices = [];
+    private IReadOnlyList<DeviceSummaryDto> liveDevices = [];
     private readonly List<PaymentDto> livePayments = [];
     private readonly List<BillingAdjustmentDto> liveAdjustments = [];
+    private readonly List<DeviceSummaryDto> syntheticDevices = [];
+    private CreatedStaffAccountDto? lastCreatedStaffAccount;
 
     private string activeTab = "clinical";
     private string patientsSubTab = "directory";
@@ -263,6 +271,7 @@
 
     private IReadOnlyList<PatientDetailsDto> ActivePatients => liveMode ? livePatients : store.Patients;
     private IReadOnlyList<AppointmentDto> ActiveAppointments => liveMode ? liveAppointments : store.Appointments;
+    private IReadOnlyList<DeviceSummaryDto> ActiveDevices => liveMode ? liveDevices : syntheticDevices;
 
     private PatientDetailsDto? SelectedPatient => Guid.TryParse(selectedPatientIdString, out var id)
         ? ActivePatients.FirstOrDefault(p => p.PatientId == id) ?? ActivePatients.FirstOrDefault()
@@ -363,9 +372,16 @@
         activeSession = null;
         liveMode = false;
         ClearLiveCollections();
+        ClearLiveAdminState();
         selectedPatientIdString = store.Patients.FirstOrDefault()?.PatientId.ToString() ?? string.Empty;
         connectionLabel = "Synthetic Demo Mode (Offline-Safe / Fail-Closed)";
         authStatus = message;
+    }
+
+    private void ClearLiveAdminState()
+    {
+        liveDevices = [];
+        lastCreatedStaffAccount = null;
     }
 
     private void ClearLiveCollections()
@@ -410,10 +426,22 @@
             selectedPatientIdString = livePatients.FirstOrDefault()?.PatientId.ToString() ?? string.Empty;
             connectionLabel = $"Live /api/v1/* Connected ({livePatients.Count} patients)";
             await LoadLiveAppointmentsAsync();
-            await LoadSelectedPatientLiveDataAsync();
+            await LoadLiveAuxiliaryDataAsync();
         }
         catch (Exception ex) { authError = $"Live sync warning: {ex.Message}"; }
         finally { isBusy = false; }
+    }
+
+    private async Task LoadLiveAuxiliaryDataAsync()
+    {
+        await TryLoadLiveDevicesAsync();
+        await LoadSelectedPatientLiveDataAsync();
+    }
+
+    private async Task TryLoadLiveDevicesAsync()
+    {
+        try { liveDevices = await ApiClient.ListDevicesAsync(CancellationToken.None); }
+        catch (Exception) { liveDevices = []; }
     }
 
     private async Task LoadLiveAppointmentsAsync() =>
@@ -721,7 +749,15 @@
     private void SeedAdminOperations()
     {
         SeedAuditEvents();
+        SeedSyntheticDevices();
         activeExportManifest = BuildSyntheticExportManifest();
+    }
+
+    private void SeedSyntheticDevices()
+    {
+        var t = new DateTimeOffset(2027, 1, 1, 4, 45, 0, TimeSpan.Zero);
+        syntheticDevices.Add(new("clinic-frontdesk-01", "Front Desk Reception PC", true, false, t));
+        syntheticDevices.Add(new("clinic-chair1-tablet", "Chair 1 Clinical Tablet", false, false, t.AddMinutes(12)));
     }
 
     private void SeedAuditEvents()
@@ -754,6 +790,62 @@
         auditEvents.Add(new(DateTimeOffset.UtcNow, "Billing", "Export Manifest", SessionPillLabel, adminStatus));
         return Task.CompletedTask;
     }
+
+    private async Task RunAdminAsync(Func<Task> action)
+    {
+        adminError = null;
+        adminStatus = null;
+        try { await action(); }
+        catch (Exception ex) { adminError = $"Admin action failed (fail-closed): {ex.Message}"; }
+    }
+
+    private Task HandleBlockDeviceAsync(string deviceId) => RunAdminAsync(async () =>
+    {
+        if (liveMode) await BlockLiveDeviceAsync(deviceId);
+        else BlockSyntheticDevice(deviceId);
+    });
+
+    private async Task BlockLiveDeviceAsync(string deviceId)
+    {
+        await ApiClient.BlockDeviceAsync(deviceId, CancellationToken.None);
+        liveDevices = await ApiClient.ListDevicesAsync(CancellationToken.None);
+        adminStatus = $"Blocked device {deviceId} via live API.";
+        auditEvents.Add(new(DateTimeOffset.UtcNow, "Access", "Device Blocked", SessionPillLabel, adminStatus));
+    }
+
+    private void BlockSyntheticDevice(string deviceId)
+    {
+        var idx = syntheticDevices.FindIndex(d => d.DeviceId == deviceId);
+        if (idx < 0) { adminError = $"Device {deviceId} not found."; return; }
+        syntheticDevices[idx] = syntheticDevices[idx] with { IsBlocked = true };
+        adminStatus = $"Blocked synthetic device {deviceId}.";
+        auditEvents.Add(new(DateTimeOffset.UtcNow, "Access", "Device Blocked", SessionPillLabel, adminStatus));
+    }
+
+    private Task HandleCreateStaffAccountAsync(CreateStaffAccountRequest request) => RunAdminAsync(async () =>
+    {
+        if (liveMode) await CreateLiveStaffAccountAsync(request);
+        else CreateSyntheticStaffAccount(request);
+    });
+
+    private async Task CreateLiveStaffAccountAsync(CreateStaffAccountRequest request)
+    {
+        lastCreatedStaffAccount = await ApiClient.CreateStaffAccountAsync(request, CancellationToken.None);
+        adminStatus = $"Created staff account {request.Username} via live API. Save TOTP & recovery codes now.";
+        auditEvents.Add(new(DateTimeOffset.UtcNow, "Access", "Staff Account Created", SessionPillLabel, $"Created {request.Username}."));
+    }
+
+    private void CreateSyntheticStaffAccount(CreateStaffAccountRequest request)
+    {
+        var secret = "JBSWY3DPEHPK3PXP";
+        var uri = $"otpauth://totp/JanakiDental:{Uri.EscapeDataString(request.Username)}?secret={secret}&issuer=JanakiDental";
+        string[] codes = ["JDC-4821-9034", "JDC-7192-3540", "JDC-6045-1827", "JDC-9310-6482"];
+        lastCreatedStaffAccount = new(Guid.NewGuid(), request.Username, request.DisplayName, secret, uri, codes, request.Roles);
+        adminStatus = $"Created synthetic staff account {request.Username}. Save enrollment details now.";
+        auditEvents.Add(new(DateTimeOffset.UtcNow, "Access", "Staff Account Created", SessionPillLabel, $"Created synthetic {request.Username}."));
+    }
+
+    private void HandleDismissCreatedAccount() => lastCreatedStaffAccount = null;
 
     private ProtectedExportManifestDto BuildSyntheticExportManifest()
     {

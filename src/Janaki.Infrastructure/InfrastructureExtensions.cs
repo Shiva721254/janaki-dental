@@ -19,7 +19,8 @@ public static class InfrastructureExtensions
         this IServiceCollection services,
         string? clinicConnectionString = null,
         bool allowInMemoryFallback = false,
-        string? dataProtectionKeysDirectory = null)
+        string? dataProtectionKeysDirectory = null,
+        bool enableSyntheticDemoStores = false)
     {
         ConfigureDataProtection(services, dataProtectionKeysDirectory);
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
@@ -28,7 +29,7 @@ public static class InfrastructureExtensions
         services.TryAddScoped<ISyncReceiptKeyProvider, UnavailableSyncReceiptKeyProvider>();
         services.AddScoped<ISyncReceiptSigner, SyncReceiptSigner>();
         RegisterClinicalAndBillingStores(services);
-        RegisterStores(services, clinicConnectionString, allowInMemoryFallback);
+        RegisterStores(services, clinicConnectionString, allowInMemoryFallback, enableSyntheticDemoStores);
         return services;
     }
 
@@ -53,7 +54,11 @@ public static class InfrastructureExtensions
         }
     }
 
-    private static void RegisterStores(IServiceCollection services, string? clinicConnectionString, bool allowInMemoryFallback)
+    private static void RegisterStores(
+        IServiceCollection services,
+        string? clinicConnectionString,
+        bool allowInMemoryFallback,
+        bool enableSyntheticDemoStores)
     {
         if (!string.IsNullOrWhiteSpace(clinicConnectionString))
         {
@@ -64,7 +69,7 @@ public static class InfrastructureExtensions
         {
             throw new InvalidOperationException("ConnectionStrings:ClinicDb is required when in-memory fallback is disabled.");
         }
-        RegisterInMemoryAccessStores(services);
+        RegisterInMemoryAccessStores(services, enableSyntheticDemoStores);
     }
 
     private static void RegisterPostgresAccessStores(IServiceCollection services, string connectionString)
@@ -88,15 +93,31 @@ public static class InfrastructureExtensions
         services.AddScoped<IAppointmentRepository, PostgresAppointmentRepository>();
         services.AddScoped<IClinicalRepository, PostgresClinicalRepository>();
         services.AddScoped<IBillingRepository, PostgresBillingRepository>();
+        services.AddScoped<IPublicRequestInboxRepository, PostgresPublicRequestInboxRepository>();
     }
 
-    private static void RegisterInMemoryAccessStores(IServiceCollection services)
+    private static void RegisterInMemoryAccessStores(IServiceCollection services, bool enableSyntheticDemoStores)
     {
         services.AddSingleton<IStaffAccountStore, InMemoryStaffAccountStore>();
         services.AddSingleton<ISessionStore, InMemorySessionStore>();
         services.AddSingleton<IDeviceStore, InMemoryDeviceStore>();
         services.AddSingleton<IActivityAuditStore, InMemoryActivityAuditStore>();
-        RegisterUnavailableBusinessStores(services);
+        if (enableSyntheticDemoStores)
+            RegisterSyntheticDemoBusinessStores(services);
+        else
+            RegisterUnavailableBusinessStores(services);
+    }
+
+    private static void RegisterSyntheticDemoBusinessStores(IServiceCollection services)
+    {
+        services.AddScoped<IClinicTransactionScope, InMemoryDemoTransactionScope>();
+        services.AddSingleton<InMemoryDemoAppointmentRepository>();
+        services.AddSingleton<IAppointmentRepository>(sp => sp.GetRequiredService<InMemoryDemoAppointmentRepository>());
+        services.AddSingleton<InMemoryDemoPatientRepository>();
+        services.AddSingleton<IPatientRepository>(sp => sp.GetRequiredService<InMemoryDemoPatientRepository>());
+        services.AddSingleton<IPatientAssignmentRepository>(sp => sp.GetRequiredService<InMemoryDemoPatientRepository>());
+        services.AddSingleton<ITreatmentCatalogueStore, InMemoryDemoTreatmentCatalogueStore>();
+        services.AddScoped<ISyncOperationLogStore, UnavailableSyncOperationLogStore>();
     }
 
     private static void RegisterUnavailableBusinessStores(IServiceCollection services)

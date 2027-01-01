@@ -42,13 +42,18 @@ public sealed class Program
         services.AddJanakiInfrastructure(
             configuration.GetConnectionString("ClinicDb"),
             AllowInMemoryStores(configuration, environment),
-            configuration["JANAKI_DATA_PROTECTION_KEYS_DIR"]);
+            configuration["JANAKI_DATA_PROTECTION_KEYS_DIR"],
+            EnableSyntheticDemoStores(configuration, environment));
         services.AddDevelopmentReceiptSigning(configuration, environment.EnvironmentName);
     }
 
     private static bool AllowInMemoryStores(ConfigurationManager configuration, IWebHostEnvironment environment) =>
         environment.IsEnvironment("Testing")
         || string.Equals(configuration["JANAKI_ALLOW_INMEMORY_STORES"], "true", StringComparison.OrdinalIgnoreCase);
+
+    private static bool EnableSyntheticDemoStores(ConfigurationManager configuration, IWebHostEnvironment environment) =>
+        !environment.IsProduction()
+        && string.Equals(configuration["JANAKI_SYNTHETIC_DEMO_STORES"], "true", StringComparison.OrdinalIgnoreCase);
 
     private static void RegisterClinicModules(IServiceCollection services)
     {
