@@ -1,4 +1,6 @@
 @using Janaki.Contracts
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
 
 <section class="billing-workspace" aria-labelledby="billing-workspace-heading">
     <header class="billing-toolbar">
@@ -172,7 +174,16 @@
                     </div>
 
                     <section class="billing-card receipt-preview" aria-labelledby="receipt-preview-heading">
-                        <h3 id="receipt-preview-heading">Receipt Preview</h3>
+                        <div class="receipt-header">
+                            <h3 id="receipt-preview-heading">Receipt Preview</h3>
+                            <button type="button" class="secondary-btn print-receipt-btn" @onclick="PrintReceiptAsync" disabled="@IsLoading">
+                                Print Receipt
+                            </button>
+                        </div>
+                        <div class="receipt-print-meta">
+                            <strong>Janaki Dental Clinic · Kathmandu, Nepal (NPT)</strong>
+                            <span>Patient: @Patient.FullName (@Patient.ClinicNumber)</span>
+                        </div>
                         @{
                             var isProvisional = SelectedReceipt?.IsProvisionalOnly
                                 ?? (active.Status != InvoiceStatus.Issued || active.PendingClaimedNpr > 0m || active.HasOverpaymentHold);
@@ -206,6 +217,9 @@
                             <dt>Pending Claimed</dt><dd>@BillingDisplayHelper.FormatNpr(active.PendingClaimedNpr)</dd>
                             <dt>Confirmed Due</dt><dd><strong>@BillingDisplayHelper.FormatNpr(active.ConfirmedDueNpr)</strong></dd>
                         </dl>
+                        <p class="receipt-nonfiscal-note">
+                            Synthetic non-fiscal clinic receipt (NPR) — not an IRD Nepal tax invoice.
+                        </p>
                     </section>
                 </div>
             }
@@ -498,6 +512,12 @@
     private Task DecideAdjustmentAsync(Guid adjustmentId, bool approve) =>
         OnDecideAdjustment.InvokeAsync((adjustmentId, new DecideBillingAdjustmentRequest(approve,
             string.IsNullOrWhiteSpace(decisionNote) ? (approve ? "Approved" : "Rejected") : decisionNote.Trim())));
+
+    private async Task PrintReceiptAsync()
+    {
+        try { await JS.InvokeVoidAsync("window.print"); }
+        catch (Exception) { localValidation = "Unable to open browser print dialog."; }
+    }
 
     private static string? NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

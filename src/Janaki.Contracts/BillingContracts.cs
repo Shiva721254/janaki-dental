@@ -201,6 +201,28 @@ public sealed record BillingDailySummaryDto(
     decimal PendingClaimedNpr,
     decimal ConfirmedOutstandingNpr);
 
+public sealed record BillingRangeReportDto(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    int IssuedInvoiceCount,
+    decimal TotalInvoicedNpr,
+    decimal TotalDiscountsNpr,
+    decimal AcceptedCashNpr,
+    decimal AcceptedNepalQrNpr,
+    decimal AcceptedBankTransferNpr,
+    decimal PendingClaimedNpr,
+    decimal ConfirmedOutstandingNpr);
+
+public sealed record PatientStatementDto(
+    Guid PatientId,
+    DateTimeOffset GeneratedUtc,
+    IReadOnlyList<InvoiceDto> Invoices,
+    decimal TotalBilledNpr,
+    decimal TotalAcceptedPaidNpr,
+    decimal TotalPendingClaimedNpr,
+    decimal TotalConfirmedDueNpr,
+    string Notice);
+
 public sealed record ExportArtifactEntry(string Module, string ArtifactName, int RecordCount, string Sha256Hex);
 
 public sealed record ProtectedExportManifestDto(
@@ -248,5 +270,7 @@ public interface IBillingManagementPort
 
     Task<InvoiceReceiptDto?> GetReceiptAsync(Guid actorAccountId, Guid invoiceId, CancellationToken cancellationToken);
     Task<BillingDailySummaryDto> GetDailySummaryAsync(Guid actorAccountId, DateOnly clinicDate, CancellationToken cancellationToken);
+    Task<BillingRangeReportDto> GetDateRangeReportAsync(Guid actorAccountId, DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken);
+    Task<PatientStatementDto> GetPatientStatementAsync(Guid actorAccountId, Guid patientId, CancellationToken cancellationToken);
     Task<ProtectedExportManifestDto> BuildProtectedExportManifestAsync(Guid actorAccountId, string stepUpMfaCode, CancellationToken cancellationToken);
 }

@@ -1,6 +1,8 @@
 using Janaki.Public.Web.Application;
+using Janaki.Public.Web.Configuration;
 using Janaki.Public.Web.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Options;
 
 namespace Janaki.Public.Web;
 
@@ -12,6 +14,7 @@ public sealed class Program
         builder.Services.AddRazorPages();
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddSingleton<IPublicRequestService, PublicRequestService>();
+        builder.Services.Configure<ClinicSiteOptions>(builder.Configuration.GetSection(ClinicSiteOptions.SectionName));
         PublicPersistence.Register(builder);
         var app = builder.Build();
         ConfigurePipeline(app);
@@ -26,7 +29,13 @@ public sealed class Program
         app.UseRouting();
         app.MapRazorPages();
         app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "Janaki.Public.Web" }));
+        app.MapGet("/sitemap.xml", GetSitemap);
     }
+
+    private static IResult GetSitemap(IOptions<ClinicSiteOptions> options) =>
+        options.Value.AllowSearchIndexing
+            ? Results.Content(options.Value.BuildSitemapXml(), "application/xml")
+            : Results.NotFound();
 
     private static Task ApplyPreviewHeadersAsync(HttpContext context, Func<Task> next)
     {

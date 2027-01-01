@@ -35,6 +35,13 @@
   font-weight: 500;
 }
 
+.clinical-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .clinical-pills {
   display: flex;
   flex-wrap: wrap;
@@ -352,4 +359,100 @@
   font-size: 0.79rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.clinical-print-meta {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: auto;
+    margin: 12mm;
+  }
+
+  .clinical-toolbar,
+  .clinical-pills,
+  .print-summary-btn,
+  .clinical-notice,
+  .clinical-error,
+  .clinical-success,
+  .clinical-form,
+  .inline-form,
+  .row-actions,
+  .step-actions {
+    display: none !important;
+  }
+
+  .clinical-workspace {
+    gap: 0.65rem;
+    color: #000000;
+  }
+
+  .clinical-print-meta {
+    display: grid;
+    gap: 0.25rem;
+    padding-bottom: 0.6rem;
+    border-bottom: 1.5px solid #243632;
+    font-size: 0.88rem;
+    color: #000000;
+  }
+
+  .clinical-print-meta strong {
+    font-size: 1rem;
+  }
+
+  .clinical-print-allergy {
+    margin: 0.15rem 0 0;
+    padding: 0.35rem 0.55rem;
+    border: 1px solid #8a3414;
+    border-radius: 0.3rem;
+    background: #fdece6;
+    color: #8a3414;
+    font-size: 0.84rem;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .clinical-print-notice {
+    margin: 0.15rem 0 0;
+    font-size: 0.76rem;
+    color: #3d524c;
+  }
+
+  .history-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .history-card,
+  .plan-card,
+  .ledger-section {
+    padding: 0.65rem 0.8rem;
+    border: 1px solid #999999;
+    border-radius: 0;
+    background: #ffffff;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  .record-list li,
+  .step-list li {
+    padding: 0.55rem 0.7rem;
+    border: 1px solid #bbbbbb;
+    border-radius: 0;
+    background: #ffffff;
+    break-inside: avoid;
+  }
+
+  .badge,
+  .safety-note {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .muted,
+  .meta-line {
+    color: #243632;
+  }
 }

@@ -71,6 +71,15 @@ public sealed class BillingController(IBillingManagementPort billing) : Controll
     public Task<IActionResult> GetSummaryAsync([FromQuery] DateOnly clinicDate, CancellationToken ct) =>
         HandleAsync(async () => Ok(await billing.GetDailySummaryAsync(ActorId(), clinicDate, ct)));
 
+    [HttpGet("reports/range")]
+    public Task<IActionResult> GetDateRangeReportAsync(
+        [FromQuery] DateOnly fromDate, [FromQuery] DateOnly toDate, CancellationToken ct) =>
+        HandleAsync(async () => Ok(await billing.GetDateRangeReportAsync(ActorId(), fromDate, toDate, ct)));
+
+    [HttpGet("patients/{patientId:guid}/statement")]
+    public Task<IActionResult> GetPatientStatementAsync(Guid patientId, CancellationToken ct) =>
+        HandleAsync(async () => Ok(await billing.GetPatientStatementAsync(ActorId(), patientId, ct)));
+
     [HttpPost("export-manifest")]
     [Authorize(Policy = ClinicPermissions.ExportFull)]
     [ValidateAntiForgeryToken]

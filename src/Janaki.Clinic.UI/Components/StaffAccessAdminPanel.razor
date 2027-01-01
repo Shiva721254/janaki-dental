@@ -1,0 +1,223 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+<div class="staff-admin-grid">
+    <section class="admin-card" aria-labelledby="registered-devices-heading">
+        <div class="card-head">
+            <h3 id="registered-devices-heading">Registered Devices</h3>
+            <span class="meta-line">@Devices.Count @(Devices.Count == 1 ? "device" : "devices")</span>
+        </div>
+
+        @if (Devices.Count == 0)
+        {
+            <p class="meta-line">No registered clinic devices available for the current session.</p>
+        }
+        else
+        {
+            <ul class="device-list" aria-label="Registered clinic devices">
+                @foreach (var device in Devices)
+                {
+                    <li class="device-row" @key="device.DeviceId">
+                        <div class="device-info">
+                            <div class="device-title-row">
+                                <strong>@device.Label</strong>
+                                <code class="device-id">@device.DeviceId</code>
+                            </div>
+                            <div class="device-badges">
+                                <span class="badge badge-type">
+                                    @(device.IsSharedWorkstation ? "Shared Workstation" : "Dedicated")
+                                </span>
+                                <span class="badge @(device.IsBlocked ? "badge-blocked" : "badge-active")">
+                                    @(device.IsBlocked ? "Blocked" : "Active")
+                                </span>
+                                <span class="meta-line">Last contact: @FormatNptTime(device.LastContactUtc)</span>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            class="danger-btn"
+                            disabled="@(IsBusy || device.IsBlocked)"
+                            aria-label="@($"Block device {device.DeviceId}")"
+                            @onclick="() => OnBlockDevice.InvokeAsync(device.DeviceId)">
+                            @(device.IsBlocked ? "Blocked" : "Block Device")
+                        </button>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="admin-card" aria-labelledby="create-staff-heading">
+        <div class="card-head">
+            <h3 id="create-staff-heading">Create Staff Account</h3>
+            <span class="meta-line">@(IsLiveMode ? "Requires admin permission & step-up MFA" : "Synthetic demo preview")</span>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(localError))
+        {
+            <p class="panel-error" role="alert">@localError</p>
+        }
+
+        <form class="staff-form" @onsubmit="HandleCreateAccountAsync" @onsubmit:preventDefault="true">
+            <div class="form-row">
+                <div class="field">
+                    <label for="staff-username">Username</label>
+                    <input
+                        id="staff-username"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="dr.sharma"
+                        @bind="username"
+                        disabled="@IsBusy"
+                        required />
+                </div>
+
+                <div class="field">
+                    <label for="staff-display-name">Display Name</label>
+                    <input
+                        id="staff-display-name"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="Dr. Sita Sharma"
+                        @bind="displayName"
+                        disabled="@IsBusy"
+                        required />
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="field">
+                    <label for="staff-initial-password">Initial Password</label>
+                    <input
+                        id="staff-initial-password"
+                        type="password"
+                        autocomplete="new-password"
+                        placeholder="Minimum 8 characters"
+                        @bind="initialPassword"
+                        disabled="@IsBusy"
+                        required />
+                </div>
+
+                <div class="field">
+                    <label for="staff-role">Clinic Role</label>
+                    <select id="staff-role" @bind="selectedRole" disabled="@IsBusy">
+                        <option value="@ClinicRole.Receptionist">Receptionist</option>
+                        <option value="@ClinicRole.Dentist">Dentist</option>
+                        <option value="@ClinicRole.DentalAssistant">Dental Assistant</option>
+                        <option value="@ClinicRole.Administrator">Administrator</option>
+                    </select>
+                </div>
+            </div>
+
+            @if (IsLiveMode)
+            {
+                <div class="field mfa-narrow">
+                    <label for="staff-mfa-code">Step-Up MFA Code (Optional / If Required)</label>
+                    <input
+                        id="staff-mfa-code"
+                        type="text"
+                        inputmode="numeric"
+                        autocomplete="one-time-code"
+                        maxlength="6"
+                        placeholder="123456"
+                        @bind="stepUpMfaCode"
+                        disabled="@IsBusy" />
+                </div>
+            }
+
+            <div class="form-actions">
+                <button type="submit" class="primary-btn" disabled="@IsBusy">
+                    @(IsBusy ? "Creating…" : "Create Staff Account")
+                </button>
+            </div>
+        </form>
+
+        @if (LastCreatedAccount is not null)
+        {
+            <section class="enrollment-card" aria-labelledby="enrollment-card-heading" aria-live="polite">
+                <div class="enrollment-head">
+                    <div>
+                        <h4 id="enrollment-card-heading">One-Time MFA Enrollment — @LastCreatedAccount.DisplayName (@LastCreatedAccount.Username)</h4>
+                        <p class="enrollment-warning" role="status">Save now — shown once. These credentials cannot be retrieved after dismissing this card.</p>
+                    </div>
+                    @if (OnDismissCreatedAccount.HasDelegate)
+                    {
+                        <button type="button" class="secondary-btn" @onclick="() => OnDismissCreatedAccount.InvokeAsync()">Dismiss</button>
+                    }
+                </div>
+
+                <div class="enrollment-block">
+                    <span class="enrollment-label">TOTP Secret (Base32)</span>
+                    <code class="secret-value">@LastCreatedAccount.TotpSecretBase32</code>
+                </div>
+
+                <div class="enrollment-block">
+                    <span class="enrollment-label">One-Time Recovery Codes (@LastCreatedAccount.RecoveryCodes.Count)</span>
+                    <ul class="recovery-grid">
+                        @foreach (var recoveryCode in LastCreatedAccount.RecoveryCodes)
+                        {
+                            <li @key="recoveryCode"><code>@recoveryCode</code></li>
+                        }
+                    </ul>
+                </div>
+            </section>
+        }
+    </section>
+</div>
+
+@code {
+    private static readonly TimeSpan NptOffset = TimeSpan.FromMinutes(345);
+
+    [Parameter] public IReadOnlyList<DeviceSummaryDto> Devices { get; set; } = [];
+    [Parameter] public CreatedStaffAccountDto? LastCreatedAccount { get; set; }
+    [Parameter] public bool IsLiveMode { get; set; }
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public EventCallback<string> OnBlockDevice { get; set; }
+    [Parameter] public EventCallback<CreateStaffAccountRequest> OnCreateStaffAccount { get; set; }
+    [Parameter] public EventCallback OnDismissCreatedAccount { get; set; }
+
+    private string username = string.Empty;
+    private string displayName = string.Empty;
+    private string initialPassword = string.Empty;
+    private ClinicRole selectedRole = ClinicRole.Receptionist;
+    private string stepUpMfaCode = string.Empty;
+    private string? localError;
+
+    private async Task HandleCreateAccountAsync()
+    {
+        var password = initialPassword;
+        var mfa = stepUpMfaCode.Trim();
+        initialPassword = string.Empty;
+        stepUpMfaCode = string.Empty;
+        if (!TryBuildCreateRequest(password, mfa, out var request)) return;
+        await OnCreateStaffAccount.InvokeAsync(request);
+        ClearNonSensitiveFields();
+    }
+
+    private bool TryBuildCreateRequest(string password, string mfa, out CreateStaffAccountRequest request)
+    {
+        localError = ValidateInputs(username.Trim(), displayName.Trim(), password);
+        if (localError is not null) { request = default!; return false; }
+        request = new CreateStaffAccountRequest(username.Trim(), displayName.Trim(), password, [selectedRole], IsLiveMode ? mfa : string.Empty);
+        return true;
+    }
+
+    private static string? ValidateInputs(string user, string name, string password)
+    {
+        if (string.IsNullOrWhiteSpace(user)) return "Enter a staff username.";
+        if (string.IsNullOrWhiteSpace(name)) return "Enter a staff display name.";
+        if (password.Length < 8) return "Initial password must be at least 8 characters.";
+        return null;
+    }
+
+    private void ClearNonSensitiveFields()
+    {
+        username = string.Empty;
+        displayName = string.Empty;
+        selectedRole = ClinicRole.Receptionist;
+    }
+
+    private static string FormatNptTime(DateTimeOffset utc) =>
+        utc.ToOffset(NptOffset).ToString("yyyy-MM-dd HH:mm 'NPT'", CultureInfo.InvariantCulture);
+}

@@ -20,6 +20,8 @@ services:
       - ../../src/Janaki.Modules.Appointments/Migrations/0003_appointments.sql:/docker-entrypoint-initdb.d/04-p03-appointments.sql:ro
       - ../../src/Janaki.Modules.Access/Migrations/0003_sync_operation_log.sql:/docker-entrypoint-initdb.d/05-p03-sync.sql:ro
       - ../postgres/04-clinical-and-billing.sql:/docker-entrypoint-initdb.d/06-p04-p05-clinical-and-billing.sql:ro
+      - ../postgres/05-public-request-inbox.sql:/docker-entrypoint-initdb.d/07-public-request-inbox.sql:ro
+      - ../postgres/06-recall-reminders.sql:/docker-entrypoint-initdb.d/08-recall-reminders.sql:ro
     networks:
       - clinic-net
     healthcheck:
@@ -84,6 +86,8 @@ services:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:?required}
       ASPNETCORE_URLS: http://+:8081
       ConnectionStrings__PublicDb: "Host=public-db;Database=${PUBLIC_DB_NAME:?required};Username=${PUBLIC_DB_APP_USER:?required};Password=${PUBLIC_DB_APP_PASSWORD:?required}"
+      ClinicSite__CanonicalBaseUrl: "https://${PUBLIC_DOMAIN:?required}"
+      ClinicSite__AllowSearchIndexing: "${CLINIC_SITE_ALLOW_INDEXING:-false}"
     depends_on:
       public-db:
         condition: service_healthy

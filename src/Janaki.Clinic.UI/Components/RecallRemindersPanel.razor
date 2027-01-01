@@ -1,0 +1,267 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+<section class="recalls-panel" aria-labelledby="recalls-heading">
+    <div class="rec-toolbar">
+        <div class="rec-title-group">
+            <h2 id="recalls-heading">Follow-Up &amp; Recall Reminders</h2>
+            <span class="rec-count-pill">@PendingCount pending</span>
+            @if (OverdueCount > 0)
+            {
+                <span class="rec-overdue-pill">@OverdueCount overdue</span>
+            }
+        </div>
+
+        <div class="rec-toolbar-actions">
+            <label class="rec-filter-check" for="rec-open-only">
+                <input id="rec-open-only" type="checkbox" @bind="showOpenOnly" />
+                <span>Open only</span>
+            </label>
+            <button
+                type="button"
+                class="rec-btn rec-btn-primary"
+                aria-expanded="@showAddForm"
+                aria-controls="rec-add-form"
+                @onclick="ToggleForm">
+                @(showAddForm ? "Close Form" : "+ Add Recall")
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <div class="rec-banner rec-banner-error" role="alert">@ErrorMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="rec-banner rec-banner-ok" role="status">@StatusMessage</div>
+    }
+
+    @if (showAddForm)
+    {
+        <section id="rec-add-form" class="rec-card rec-form-card" aria-label="Add recall reminder">
+            <div class="rec-card-head">
+                <h3>New Recall Reminder</h3>
+                <span class="rec-meta">
+                    @(ActivePatient is null ? "Select an active patient" : $"{ActivePatient.FullName} ({ActivePatient.ClinicNumber})")
+                </span>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(formError))
+            {
+                <div class="rec-banner rec-banner-error" role="alert">@formError</div>
+            }
+
+            <div class="rec-form-grid">
+                <div class="rec-field">
+                    <label for="rec-due-date">Due Date (NPT)</label>
+                    <input
+                        id="rec-due-date"
+                        type="date"
+                        value="@dueDateText"
+                        @onchange="HandleDueDateChanged" />
+                </div>
+                <div class="rec-field">
+                    <label for="rec-reason">Recall Reason</label>
+                    <input
+                        id="rec-reason"
+                        type="text"
+                        placeholder="e.g. 6-Month Scaling &amp; Polishing Recall"
+                        @bind="newReason" />
+                </div>
+                <div class="rec-field rec-field-wide">
+                    <label for="rec-notes">Notes (optional)</label>
+                    <input
+                        id="rec-notes"
+                        type="text"
+                        placeholder="Preferred time slot or clinical follow-up note"
+                        @bind="newNotes" />
+                </div>
+            </div>
+
+            <div class="rec-form-actions">
+                <button
+                    type="button"
+                    class="rec-btn rec-btn-primary"
+                    disabled="@(IsBusy || ActivePatient is null)"
+                    @onclick="HandleCreateAsync">
+                    Save Recall
+                </button>
+                <button type="button" class="rec-btn rec-btn-ghost" @onclick="CancelForm">
+                    Cancel
+                </button>
+            </div>
+        </section>
+    }
+
+    @if (OrderedRecalls.Count == 0)
+    {
+        <div class="rec-card">
+            <p class="rec-empty">No recall reminders match the current view.</p>
+        </div>
+    }
+    else
+    {
+        <ul class="rec-list" role="list" aria-label="Patient recall reminders">
+            @foreach (var item in OrderedRecalls)
+            {
+                var overdue = IsOverdueItem(item);
+                <li class="rec-card rec-item @(IsOpen(item) ? string.Empty : "is-closed")" @key="item.RecallId">
+                    <div class="rec-item-main">
+                        <div class="rec-badges">
+                            @if (IsOpen(item))
+                            {
+                                <span class="rec-badge @(overdue ? "is-overdue" : "is-upcoming")">
+                                    @(overdue ? "Overdue" : "Upcoming")
+                                </span>
+                            }
+                            <span class="rec-status-pill">@StatusLabel(item.Status)</span>
+                            <span class="rec-due-text">Due @item.DueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) (NPT)</span>
+                        </div>
+
+                        <h3 class="rec-reason">@item.Reason</h3>
+                        <p class="rec-patient">@ResolvePatientLabel(item.PatientId)</p>
+
+                        @if (!string.IsNullOrWhiteSpace(item.Notes))
+                        {
+                            <p class="rec-notes">@item.Notes</p>
+                        }
+                    </div>
+
+                    <div class="rec-item-actions" role="group" aria-label="Update status for @item.Reason">
+                        <button
+                            type="button"
+                            class="rec-btn rec-btn-outline"
+                            disabled="@(IsBusy || !IsOpen(item) || item.Status == RecallStatus.Contacted)"
+                            @onclick="() => UpdateStatusAsync(item.RecallId, RecallStatus.Contacted)">
+                            Mark Contacted
+                        </button>
+                        <button
+                            type="button"
+                            class="rec-btn rec-btn-primary"
+                            disabled="@(IsBusy || !IsOpen(item))"
+                            @onclick="() => UpdateStatusAsync(item.RecallId, RecallStatus.Scheduled)">
+                            Scheduled
+                        </button>
+                        <button
+                            type="button"
+                            class="rec-btn rec-btn-ghost"
+                            disabled="@(IsBusy || item.Status == RecallStatus.Dismissed)"
+                            @onclick="() => UpdateStatusAsync(item.RecallId, RecallStatus.Dismissed)">
+                            Dismiss
+                        </button>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter] public PatientDetailsDto? ActivePatient { get; set; }
+    [Parameter] public IReadOnlyList<PatientDetailsDto> Patients { get; set; } = [];
+    [Parameter] public IReadOnlyList<RecallReminderDto> Recalls { get; set; } = [];
+    [Parameter] public DateOnly ClinicDate { get; set; } = new(2027, 1, 1);
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public string? StatusMessage { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public EventCallback<CreateRecallReminderRequest> OnCreateRecall { get; set; }
+    [Parameter] public EventCallback<(Guid RecallId, UpdateRecallStatusRequest Request)> OnUpdateStatus { get; set; }
+
+    private bool showAddForm;
+    private bool showOpenOnly;
+    private string dueDateText = string.Empty;
+    private string newReason = string.Empty;
+    private string newNotes = string.Empty;
+    private string? formError;
+
+    private int PendingCount => Recalls.Count(r => r.Status == RecallStatus.Pending);
+
+    private int OverdueCount => Recalls.Count(r => IsOpen(r) && IsOverdueItem(r));
+
+    private IReadOnlyList<RecallReminderDto> OrderedRecalls => Recalls
+        .Where(r => !showOpenOnly || IsOpen(r))
+        .OrderBy(r => IsOpen(r) ? 0 : 1)
+        .ThenBy(r => IsOverdueItem(r) ? 0 : 1)
+        .ThenBy(r => r.DueDate)
+        .ToArray();
+
+    protected override void OnParametersSet()
+    {
+        if (string.IsNullOrWhiteSpace(dueDateText))
+            dueDateText = DefaultDueDateText();
+    }
+
+    private string DefaultDueDateText() =>
+        (ClinicDate == default ? new DateOnly(2027, 1, 1) : ClinicDate)
+            .AddDays(7)
+            .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private void ToggleForm()
+    {
+        showAddForm = !showAddForm;
+        formError = null;
+    }
+
+    private void CancelForm()
+    {
+        ResetForm();
+        showAddForm = false;
+    }
+
+    private void ResetForm()
+    {
+        dueDateText = DefaultDueDateText();
+        newReason = string.Empty;
+        newNotes = string.Empty;
+        formError = null;
+    }
+
+    private void HandleDueDateChanged(ChangeEventArgs e) =>
+        dueDateText = e.Value?.ToString() ?? string.Empty;
+
+    private async Task HandleCreateAsync()
+    {
+        formError = ValidateForm(out var dueDate);
+        if (formError is not null || ActivePatient is null) return;
+        var notes = string.IsNullOrWhiteSpace(newNotes) ? null : newNotes.Trim();
+        var request = new CreateRecallReminderRequest(Guid.NewGuid(), ActivePatient.PatientId, dueDate, newReason.Trim(), notes);
+        await OnCreateRecall.InvokeAsync(request);
+        ResetForm();
+        showAddForm = false;
+    }
+
+    private string? ValidateForm(out DateOnly dueDate)
+    {
+        dueDate = default;
+        if (ActivePatient is null) return "Select an active patient first.";
+        if (!DateOnly.TryParseExact(dueDateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out dueDate))
+            return "Enter a valid due date (YYYY-MM-DD).";
+        if (string.IsNullOrWhiteSpace(newReason)) return "Recall reason is required.";
+        return null;
+    }
+
+    private Task UpdateStatusAsync(Guid recallId, string status) =>
+        OnUpdateStatus.InvokeAsync((recallId, new UpdateRecallStatusRequest(status)));
+
+    private string ResolvePatientLabel(Guid patientId)
+    {
+        var patient = Patients.FirstOrDefault(p => p.PatientId == patientId);
+        return patient is null ? $"Patient {patientId.ToString()[..8]}" : $"{patient.FullName} · {patient.ClinicNumber}";
+    }
+
+    private bool IsOverdueItem(RecallReminderDto item) =>
+        item.IsOverdue || (ClinicDate != default && item.DueDate < ClinicDate);
+
+    private static bool IsOpen(RecallReminderDto item) =>
+        item.Status == RecallStatus.Pending || item.Status == RecallStatus.Contacted;
+
+    private static string StatusLabel(string status) => status switch
+    {
+        RecallStatus.Pending => "Pending",
+        RecallStatus.Contacted => "Contacted",
+        RecallStatus.Scheduled => "Scheduled",
+        RecallStatus.Dismissed => "Dismissed",
+        _ => status
+    };
+}

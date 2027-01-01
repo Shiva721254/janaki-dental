@@ -157,6 +157,20 @@ public sealed class ClinicMvpApiClient(HttpClient http)
         return await res.Content.ReadFromJsonAsync<InvoiceReceiptDto>(cancellationToken: ct);
     }
 
+    public Task<IReadOnlyList<DeviceSummaryDto>> ListDevicesAsync(CancellationToken ct) =>
+        GetListAsync<DeviceSummaryDto>("api/v1/access/devices", ct);
+
+    public async Task BlockDeviceAsync(string deviceId, CancellationToken ct)
+    {
+        var token = await FetchCsrfTokenAsync(ct) ?? throw new InvalidOperationException("Unable to fetch CSRF token from Clinic API.");
+        using var req = CreateRequest(HttpMethod.Post, $"api/v1/access/devices/{Uri.EscapeDataString(deviceId)}/block", token);
+        using var res = await http.SendAsync(req, ct);
+        if (!res.IsSuccessStatusCode) throw new HttpRequestException(await ReadErrorMessageAsync(res, ct), null, res.StatusCode);
+    }
+
+    public Task<CreatedStaffAccountDto?> CreateStaffAccountAsync(CreateStaffAccountRequest req, CancellationToken ct) =>
+        PostWithCsrfAsync<CreateStaffAccountRequest, CreatedStaffAccountDto>("api/v1/access/accounts", req, ct);
+
     private async Task<StaffLoginOutcome> SendLoginAsync(LoginRequest request, CancellationToken ct)
     {
         var token = await FetchCsrfTokenAsync(ct);

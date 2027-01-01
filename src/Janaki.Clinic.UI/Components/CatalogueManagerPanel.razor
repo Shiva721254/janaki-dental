@@ -1,0 +1,199 @@
+@using System.Globalization
+@using Janaki.Contracts
+
+<section class="catalogue-panel" aria-labelledby="catalogue-heading">
+    <div class="cat-toolbar">
+        <div class="cat-title-group">
+            <h2 id="catalogue-heading">NPR Treatment Catalogue</h2>
+            <span class="cat-count-pill">@ActiveCount active · @Treatments.Count total</span>
+        </div>
+
+        <div class="cat-toolbar-actions">
+            <label class="cat-filter-check" for="cat-active-only">
+                <input id="cat-active-only" type="checkbox" @bind="showActiveOnly" />
+                <span>Active only</span>
+            </label>
+            <button
+                type="button"
+                class="cat-btn cat-btn-primary"
+                aria-expanded="@showAddForm"
+                aria-controls="cat-add-form"
+                @onclick="ToggleForm">
+                @(showAddForm ? "Close Form" : "+ Add Treatment")
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <div class="cat-banner cat-banner-error" role="alert">@ErrorMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="cat-banner cat-banner-ok" role="status">@StatusMessage</div>
+    }
+
+    @if (showAddForm)
+    {
+        <section id="cat-add-form" class="cat-card cat-form-card" aria-label="Add treatment to catalogue">
+            <div class="cat-card-head">
+                <h3>New Treatment (NPR)</h3>
+                <span class="cat-meta">Standard clinic fee schedule</span>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(formError))
+            {
+                <div class="cat-banner cat-banner-error" role="alert">@formError</div>
+            }
+
+            <div class="cat-form-grid">
+                <div class="cat-field">
+                    <label for="cat-code">Code</label>
+                    <input id="cat-code" type="text" placeholder="e.g. JDC-CROWN" @bind="newCode" />
+                </div>
+                <div class="cat-field">
+                    <label for="cat-name">Treatment Name</label>
+                    <input id="cat-name" type="text" placeholder="e.g. Zirconia Crown" @bind="newName" />
+                </div>
+                <div class="cat-field">
+                    <label for="cat-duration">Duration (min)</label>
+                    <input id="cat-duration" type="number" min="5" max="480" step="5" @bind="newDurationMinutes" />
+                </div>
+                <div class="cat-field">
+                    <label for="cat-fee">Default Fee (NPR)</label>
+                    <input id="cat-fee" type="number" min="1" step="50" @bind="newDefaultFeeNpr" />
+                </div>
+            </div>
+
+            <div class="cat-form-actions">
+                <button type="button" class="cat-btn cat-btn-primary" disabled="@IsBusy" @onclick="HandleAddAsync">
+                    Save Treatment
+                </button>
+                <button type="button" class="cat-btn cat-btn-ghost" @onclick="CancelForm">
+                    Cancel
+                </button>
+            </div>
+        </section>
+    }
+
+    <div class="cat-card">
+        @if (VisibleTreatments.Count == 0)
+        {
+            <p class="cat-empty">No treatments match the current filter.</p>
+        }
+        else
+        {
+            <div class="cat-table-wrap">
+                <table class="cat-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Code</th>
+                            <th scope="col">Treatment</th>
+                            <th scope="col" class="num-col">Duration (min)</th>
+                            <th scope="col" class="num-col">Fee (NPR)</th>
+                            <th scope="col">Status</th>
+                            <th scope="col" class="action-col">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in VisibleTreatments)
+                        {
+                            <tr class="@(item.IsActive ? string.Empty : "is-inactive")" @key="item.TreatmentId">
+                                <td><code class="cat-code-pill">@item.Code</code></td>
+                                <td class="cat-name-cell">@item.Name</td>
+                                <td class="num-col">@item.DefaultDurationMinutes min</td>
+                                <td class="num-col cat-fee-cell">@FormatNpr(item.DefaultFeeNpr)</td>
+                                <td>
+                                    <span class="cat-status-badge @(item.IsActive ? "is-active" : "is-inactive")">
+                                        @(item.IsActive ? "Active" : "Inactive")
+                                    </span>
+                                </td>
+                                <td class="action-col">
+                                    <button
+                                        type="button"
+                                        class="cat-btn cat-btn-outline"
+                                        disabled="@IsBusy"
+                                        aria-label="@ToggleAriaLabel(item)"
+                                        @onclick="() => OnToggleActive.InvokeAsync(item.TreatmentId)">
+                                        @(item.IsActive ? "Deactivate" : "Activate")
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<TreatmentSummaryDto> Treatments { get; set; } = [];
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public string? StatusMessage { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public EventCallback<TreatmentSummaryDto> OnAddTreatment { get; set; }
+    [Parameter] public EventCallback<Guid> OnToggleActive { get; set; }
+
+    private bool showAddForm;
+    private bool showActiveOnly;
+    private string newCode = string.Empty;
+    private string newName = string.Empty;
+    private int newDurationMinutes = 30;
+    private decimal newDefaultFeeNpr = 1500m;
+    private string? formError;
+
+    private int ActiveCount => Treatments.Count(t => t.IsActive);
+
+    private IReadOnlyList<TreatmentSummaryDto> VisibleTreatments =>
+        Treatments.Where(t => !showActiveOnly || t.IsActive).ToArray();
+
+    private void ToggleForm()
+    {
+        showAddForm = !showAddForm;
+        formError = null;
+    }
+
+    private void CancelForm()
+    {
+        ResetForm();
+        showAddForm = false;
+    }
+
+    private void ResetForm()
+    {
+        newCode = string.Empty;
+        newName = string.Empty;
+        newDurationMinutes = 30;
+        newDefaultFeeNpr = 1500m;
+        formError = null;
+    }
+
+    private async Task HandleAddAsync()
+    {
+        var normalizedCode = newCode.Trim().ToUpperInvariant();
+        formError = ValidateForm(normalizedCode);
+        if (formError is not null) return;
+        var created = new TreatmentSummaryDto(Guid.NewGuid(), normalizedCode, newName.Trim(), newDurationMinutes, newDefaultFeeNpr, true);
+        await OnAddTreatment.InvokeAsync(created);
+        ResetForm();
+        showAddForm = false;
+    }
+
+    private string? ValidateForm(string normalizedCode)
+    {
+        if (string.IsNullOrWhiteSpace(normalizedCode)) return "Treatment code is required.";
+        if (Treatments.Any(t => string.Equals(t.Code, normalizedCode, StringComparison.OrdinalIgnoreCase)))
+            return $"Treatment code '{normalizedCode}' already exists.";
+        if (string.IsNullOrWhiteSpace(newName)) return "Treatment name is required.";
+        if (newDurationMinutes <= 0) return "Duration must be greater than 0 minutes.";
+        if (newDefaultFeeNpr <= 0m) return "Default fee must be greater than NPR 0.";
+        return null;
+    }
+
+    private static string ToggleAriaLabel(TreatmentSummaryDto item) =>
+        $"{(item.IsActive ? "Deactivate" : "Activate")} {item.Name}";
+
+    private static string FormatNpr(decimal amount) =>
+        $"NPR {amount.ToString("N2", CultureInfo.InvariantCulture)}";
+}

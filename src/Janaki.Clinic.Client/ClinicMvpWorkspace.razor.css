@@ -27,6 +27,7 @@
 }
 
 .mvp-header-inner {
+  width: 100%;
   max-width: 78rem;
   margin: 0 auto;
   padding: 0 clamp(0.75rem, 2vw, 1.5rem);
@@ -35,7 +36,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1.25rem;
-  min-height: 58px;
+  min-height: 60px;
+  box-sizing: border-box;
 }
 
 .mvp-brand {
@@ -185,6 +187,37 @@
   gap: 0.75rem;
 }
 
+.mvp-drawer-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mvp-net-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: #f2f5f4;
+  border: 1px solid #dfe7e4;
+  color: #5c6f6a;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.mvp-net-badge.is-live {
+  background: #e3f2ec;
+  border-color: #b7dbd0;
+  color: #15574e;
+}
+
+.mvp-shortcut-hint {
+  font-size: 0.76rem;
+  color: #5c6f6a;
+  font-weight: 500;
+}
+
 .mvp-drawer-note {
   margin: 0.2rem 0 0;
   font-size: 0.83rem;
@@ -275,16 +308,35 @@
 }
 
 .mvp-shell {
+  width: 100%;
   max-width: 78rem;
   margin: 0 auto;
   padding: clamp(0.9rem, 2.2vw, 1.5rem);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
+  box-sizing: border-box;
+}
+
+.mvp-shell > * {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .tab-content {
+  width: 100%;
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.9rem;
+  box-sizing: border-box;
+}
+
+.tab-content > * {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .mvp-subpills {

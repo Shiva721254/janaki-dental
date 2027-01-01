@@ -113,6 +113,14 @@ internal sealed class BillingManagementService(
         Guid actorAccountId, DateOnly clinicDate, CancellationToken ct) =>
         exports.GetDailySummaryAsync(actorAccountId, clinicDate, ct);
 
+    public Task<BillingRangeReportDto> GetDateRangeReportAsync(
+        Guid actorAccountId, DateOnly fromDate, DateOnly toDate, CancellationToken ct) =>
+        exports.GetDateRangeReportAsync(actorAccountId, fromDate, toDate, ct);
+
+    public Task<PatientStatementDto> GetPatientStatementAsync(
+        Guid actorAccountId, Guid patientId, CancellationToken ct) =>
+        exports.GetPatientStatementAsync(actorAccountId, patientId, ct);
+
     public Task<ProtectedExportManifestDto> BuildProtectedExportManifestAsync(
         Guid actorAccountId, string stepUpMfaCode, CancellationToken ct) =>
         exports.BuildProtectedExportManifestAsync(actorAccountId, stepUpMfaCode, ct);

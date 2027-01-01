@@ -1,0 +1,236 @@
+@using System.Globalization
+@using Janaki.Contracts
+@using Microsoft.JSInterop
+@inject IJSRuntime JsRuntime
+
+<div class="billing-reports-stack">
+    <section class="reports-card" aria-labelledby="range-revenue-heading">
+        <div class="card-head">
+            <div>
+                <h3 id="range-revenue-heading">NPR Date-Range Revenue Report</h3>
+                @if (RangeReport is not null)
+                {
+                    <span class="meta-line">@FormatDate(RangeReport.FromDate) – @FormatDate(RangeReport.ToDate) (Kathmandu NPT)</span>
+                }
+            </div>
+            <span class="mode-chip @(IsLiveMode ? "is-live" : string.Empty)">@(IsLiveMode ? "Live API" : "Synthetic")</span>
+        </div>
+
+        <form class="range-filter" @onsubmit="ApplyDateRangeAsync" @onsubmit:preventDefault="true">
+            <div class="date-field">
+                <label for="report-from-date">From (NPT)</label>
+                <input
+                    id="report-from-date"
+                    type="date"
+                    value="@fromDateStr"
+                    @onchange="e => fromDateStr = e.Value?.ToString() ?? string.Empty"
+                    disabled="@IsBusy" />
+            </div>
+            <div class="date-field">
+                <label for="report-to-date">To (NPT)</label>
+                <input
+                    id="report-to-date"
+                    type="date"
+                    value="@toDateStr"
+                    @onchange="e => toDateStr = e.Value?.ToString() ?? string.Empty"
+                    disabled="@IsBusy" />
+            </div>
+            <button type="submit" class="primary-btn" disabled="@IsBusy">Apply Range</button>
+        </form>
+
+        @if (!string.IsNullOrWhiteSpace(localError))
+        {
+            <p class="report-error" role="alert">@localError</p>
+        }
+
+        @if (RangeReport is null)
+        {
+            <p class="meta-line">No revenue report data available for the selected date range.</p>
+        }
+        else
+        {
+            <div class="kpi-grid" role="region" aria-label="Date-range NPR revenue metrics">
+                <article class="kpi-tile">
+                    <span>Issued Invoices</span>
+                    <strong>@RangeReport.IssuedInvoiceCount</strong>
+                </article>
+                <article class="kpi-tile">
+                    <span>Total Invoiced</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(RangeReport.TotalInvoicedNpr)</strong>
+                </article>
+                <article class="kpi-tile">
+                    <span>Discounts</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(RangeReport.TotalDiscountsNpr)</strong>
+                </article>
+                <article class="kpi-tile kpi-accepted">
+                    <span>Cash</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(RangeReport.AcceptedCashNpr)</strong>
+                </article>
+                <article class="kpi-tile kpi-accepted">
+                    <span>Nepal QR</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(RangeReport.AcceptedNepalQrNpr)</strong>
+                </article>
+                <article class="kpi-tile kpi-accepted">
+                    <span>Bank Transfer</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(RangeReport.AcceptedBankTransferNpr)</strong>
+                </article>
+                <article class="kpi-tile kpi-pending">
+                    <span>Pending Claimed</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(RangeReport.PendingClaimedNpr)</strong>
+                </article>
+                <article class="kpi-tile kpi-due">
+                    <span>Confirmed Outstanding</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(RangeReport.ConfirmedOutstandingNpr)</strong>
+                </article>
+            </div>
+        }
+    </section>
+
+    <section class="reports-card statement-card" aria-labelledby="patient-statement-heading">
+        <div class="card-head">
+            <div>
+                <h3 id="patient-statement-heading">Patient Account Statement</h3>
+                @if (ActivePatient is not null)
+                {
+                    <span class="meta-line">
+                        @ActivePatient.FullName (@ActivePatient.ClinicNumber)
+                        @if (PatientStatement is not null)
+                        {
+                            <span> · Generated @FormatNptTime(PatientStatement.GeneratedUtc)</span>
+                        }
+                    </span>
+                }
+            </div>
+            <button
+                type="button"
+                class="secondary-btn no-print"
+                @onclick="PrintStatementAsync"
+                disabled="@(IsBusy || PatientStatement is null)">
+                Print Statement
+            </button>
+        </div>
+
+        @if (PatientStatement is null)
+        {
+            <p class="meta-line">Select a patient in the workspace header to view their account statement.</p>
+        }
+        else
+        {
+            <div class="statement-totals" role="region" aria-label="Patient statement totals">
+                <article class="kpi-tile">
+                    <span>Total Billed</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(PatientStatement.TotalBilledNpr)</strong>
+                </article>
+                <article class="kpi-tile kpi-accepted">
+                    <span>Accepted Paid</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(PatientStatement.TotalAcceptedPaidNpr)</strong>
+                </article>
+                <article class="kpi-tile kpi-pending">
+                    <span>Pending Claimed</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(PatientStatement.TotalPendingClaimedNpr)</strong>
+                </article>
+                <article class="kpi-tile kpi-due">
+                    <span>Confirmed Due</span>
+                    <strong>@BillingDisplayHelper.FormatNpr(PatientStatement.TotalConfirmedDueNpr)</strong>
+                </article>
+            </div>
+
+            @if (PatientStatement.Invoices.Count == 0)
+            {
+                <p class="meta-line">No invoices recorded for this patient yet.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="statement-table">
+                        <thead>
+                            <tr>
+                                <th>Serial</th>
+                                <th>Status</th>
+                                <th class="num-col">Net Total</th>
+                                <th class="num-col">Accepted Paid</th>
+                                <th class="num-col">Pending</th>
+                                <th class="num-col">Confirmed Due</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var invoice in PatientStatement.Invoices)
+                            {
+                                <tr @key="invoice.InvoiceId">
+                                    <td><code>@(string.IsNullOrWhiteSpace(invoice.SerialNumber) ? "DRAFT" : invoice.SerialNumber)</code></td>
+                                    <td><span class="status-pill status-@invoice.Status">@StatusLabel(invoice.Status)</span></td>
+                                    <td class="num-col">@BillingDisplayHelper.FormatNpr(invoice.NetTotalNpr)</td>
+                                    <td class="num-col">@BillingDisplayHelper.FormatNpr(invoice.AcceptedPaidNpr)</td>
+                                    <td class="num-col">@BillingDisplayHelper.FormatNpr(invoice.PendingClaimedNpr)</td>
+                                    <td class="num-col"><strong>@BillingDisplayHelper.FormatNpr(invoice.ConfirmedDueNpr)</strong></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            <p class="non-fiscal-notice" role="note">@StatementNotice</p>
+        }
+    </section>
+</div>
+
+@code {
+    private static readonly TimeSpan NptOffset = TimeSpan.FromMinutes(345);
+    private const string DefaultNotice =
+        "Non-fiscal synthetic clinic account statement for operational reference only. Not an IRD/VAT tax invoice.";
+
+    [Parameter] public BillingRangeReportDto? RangeReport { get; set; }
+    [Parameter] public PatientStatementDto? PatientStatement { get; set; }
+    [Parameter] public PatientDetailsDto? ActivePatient { get; set; }
+    [Parameter] public bool IsLiveMode { get; set; }
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public EventCallback<(DateOnly FromDate, DateOnly ToDate)> OnRangeChanged { get; set; }
+
+    private string fromDateStr = string.Empty;
+    private string toDateStr = string.Empty;
+    private string? localError;
+
+    private string StatementNotice => string.IsNullOrWhiteSpace(PatientStatement?.Notice)
+        ? DefaultNotice
+        : PatientStatement.Notice;
+
+    protected override void OnParametersSet()
+    {
+        if (RangeReport is null) return;
+        if (string.IsNullOrWhiteSpace(fromDateStr)) fromDateStr = FormatDate(RangeReport.FromDate);
+        if (string.IsNullOrWhiteSpace(toDateStr)) toDateStr = FormatDate(RangeReport.ToDate);
+    }
+
+    private async Task ApplyDateRangeAsync()
+    {
+        localError = null;
+        if (!TryParseIsoDate(fromDateStr, out var from) || !TryParseIsoDate(toDateStr, out var to))
+        {
+            localError = "Enter valid From and To dates (YYYY-MM-DD).";
+            return;
+        }
+        if (from > to) { localError = "From date cannot be later than To date."; return; }
+        await OnRangeChanged.InvokeAsync((from, to));
+    }
+
+    private async Task PrintStatementAsync() =>
+        await JsRuntime.InvokeVoidAsync("window.print");
+
+    private static bool TryParseIsoDate(string value, out DateOnly parsed) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed);
+
+    private static string FormatDate(DateOnly value) =>
+        value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string FormatNptTime(DateTimeOffset utc) =>
+        utc.ToOffset(NptOffset).ToString("yyyy-MM-dd HH:mm 'NPT'", CultureInfo.InvariantCulture);
+
+    private static string StatusLabel(string status) => status switch
+    {
+        InvoiceStatus.Draft => "Draft",
+        InvoiceStatus.Issued => "Issued",
+        InvoiceStatus.Voided => "Voided",
+        _ => status
+    };
+}

@@ -60,3 +60,19 @@ Status: **Blueprint / Pre-Launch Readiness Only** (no live STRATO provisioning, 
 - [ ] Verified TLS certificate issuance, HTTP->HTTPS redirect, strict security headers, and `Cache-Control: no-store` on `/api/*`.
 - [ ] Confirmed direct access to `8080`, `8081`, and `5432` is blocked from the public internet (firewall + Docker internal networks).
 - [ ] All outstanding project gates in `PROJECT_STATE.md` cleared before any real patient data or production credentials are introduced.
+
+
+## Temporary Staging (`nonprofessionals.nl`) → Production Cutover (`janakidental.com`)
+
+1. **DNS in STRATO PowerWeb (temporary staging):**
+   - Point `nonprofessionals.nl` (`A`/`AAAA`) and `clinic.nonprofessionals.nl` (`A`/`AAAA`) to your STRATO Linux VPS IP.
+2. **Start staging on STRATO Linux VPS:**
+   - Copy `.env.staging-nonprofessionals.example` → `.env`, fill in strong unique passwords and `ACME_EMAIL`, keep `CLINIC_SITE_ALLOW_INDEXING=false` (ensures `noindex,nofollow` and `/sitemap.xml` 404 on the temporary domain).
+   - Copy `Caddyfile.example` → `Caddyfile`, run `./preflight-check.sh`, then `docker compose -f docker-compose.strato.yml up -d`.
+   - Caddy automatically issues Let's Encrypt HTTPS certificates for `https://nonprofessionals.nl` and `https://clinic.nonprofessionals.nl`.
+3. **Zero-code cutover when `janakidental.com` is ready:**
+   - Point `janakidental.com` and `clinic.janakidental.com` DNS in STRATO PowerWeb to the same STRATO Linux VPS IP.
+   - Update 2 lines in `.env`:
+     - `PUBLIC_DOMAIN=janakidental.com`
+     - `CLINIC_DOMAIN=clinic.janakidental.com`
+   - Set `CLINIC_SITE_ALLOW_INDEXING=true` only after real clinic content is verified, then run `docker compose -f docker-compose.strato.yml up -d --force-recreate caddy public-web`.
