@@ -27,6 +27,7 @@
 }
 
 .mvp-header-inner {
+  width: 100%;
   max-width: 78rem;
   margin: 0 auto;
   padding: 0 clamp(0.75rem, 2vw, 1.5rem);
@@ -35,7 +36,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1.25rem;
-  min-height: 58px;
+  min-height: 60px;
+  box-sizing: border-box;
 }
 
 .mvp-brand {
@@ -306,16 +308,35 @@
 }
 
 .mvp-shell {
+  width: 100%;
   max-width: 78rem;
   margin: 0 auto;
   padding: clamp(0.9rem, 2.2vw, 1.5rem);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
+  box-sizing: border-box;
+}
+
+.mvp-shell > * {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .tab-content {
+  width: 100%;
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.9rem;
+  box-sizing: border-box;
+}
+
+.tab-content > * {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .mvp-subpills {

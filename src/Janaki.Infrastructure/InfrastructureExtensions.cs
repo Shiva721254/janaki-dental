@@ -95,6 +95,7 @@ public static class InfrastructureExtensions
         services.AddScoped<IClinicalRepository, PostgresClinicalRepository>();
         services.AddScoped<IBillingRepository, PostgresBillingRepository>();
         services.AddScoped<IPublicRequestInboxRepository, PostgresPublicRequestInboxRepository>();
+        services.AddScoped<IRecallReminderRepository, PostgresRecallReminderRepository>();
     }
 
     private static void RegisterInMemoryAccessStores(IServiceCollection services, bool enableSyntheticDemoStores)

@@ -218,6 +218,9 @@
         {
             <AdminSummaryPanel
                 Summary="ActiveDailySummary"
+                RangeReport="ActiveRangeReport"
+                PatientStatement="ActivePatientStatement"
+                ActivePatient="SelectedPatient"
                 ExportManifest="activeExportManifest"
                 AuditTrail="auditEvents"
                 Devices="ActiveDevices"
@@ -229,7 +232,8 @@
                 OnGenerateExportManifest="HandleGenerateExportManifestAsync"
                 OnBlockDevice="HandleBlockDeviceAsync"
                 OnCreateStaffAccount="HandleCreateStaffAccountAsync"
-                OnDismissCreatedAccount="HandleDismissCreatedAccount" />
+                OnDismissCreatedAccount="HandleDismissCreatedAccount"
+                OnRangeChanged="HandleReportRangeChanged" />
         }
     </main>
 </div>
@@ -282,8 +286,12 @@
     private string? adminError;
     private ProtectedExportManifestDto? activeExportManifest;
     private readonly List<AdminSummaryPanel.AuditTrailEntry> auditEvents = [];
+    private DateOnly reportFromDate = ClinicMvpSyntheticStore.DefaultClinicDate.AddDays(-30);
+    private DateOnly reportToDate = ClinicMvpSyntheticStore.DefaultClinicDate;
 
     private BillingDailySummaryDto ActiveDailySummary => BuildDailySummary();
+    private BillingRangeReportDto ActiveRangeReport => BuildRangeReport();
+    private PatientStatementDto? ActivePatientStatement => BuildPatientStatement();
 
     private string SessionPillLabel => liveMode
         ? "Connected"
@@ -905,6 +913,49 @@
         var acceptedQr = payments.Where(p => p.Status == PaymentStatus.Accepted && p.Method != PaymentMethod.Cash).Sum(p => p.AmountNpr);
         var pending = payments.Where(p => p.Status == PaymentStatus.Pending).Sum(p => p.AmountNpr);
         return new BillingDailySummaryDto(clinicDate, issued.Length, issued.Sum(i => i.NetTotalNpr), acceptedCash, acceptedQr, pending, issued.Sum(i => i.ConfirmedDueNpr));
+    }
+
+    private void HandleReportRangeChanged((DateOnly FromDate, DateOnly ToDate) range)
+    {
+        reportFromDate = range.FromDate;
+        reportToDate = range.ToDate;
+    }
+
+    private BillingRangeReportDto BuildRangeReport()
+    {
+        var invoices = (liveMode ? liveInvoices : store.Invoices).Where(IsIssuedInReportRange).ToArray();
+        var ids = invoices.Select(i => i.InvoiceId).ToHashSet();
+        var payments = (liveMode ? livePayments : store.Payments).Where(p => ids.Contains(p.InvoiceId)).ToArray();
+        return new BillingRangeReportDto(
+            reportFromDate, reportToDate, invoices.Length,
+            invoices.Sum(i => i.NetTotalNpr), invoices.Sum(i => i.DiscountTotalNpr),
+            SumAcceptedByMethod(payments, PaymentMethod.Cash),
+            SumAcceptedByMethod(payments, PaymentMethod.NepalQr),
+            SumAcceptedByMethod(payments, PaymentMethod.BankTransfer),
+            payments.Where(p => p.Status == PaymentStatus.Pending).Sum(p => p.AmountNpr),
+            invoices.Sum(i => i.ConfirmedDueNpr));
+    }
+
+    private bool IsIssuedInReportRange(InvoiceDto invoice)
+    {
+        if (invoice.Status != InvoiceStatus.Issued) return false;
+        var nptDate = DateOnly.FromDateTime((invoice.IssuedUtc ?? invoice.CreatedUtc).ToOffset(TimeSpan.FromMinutes(345)).DateTime);
+        return nptDate >= reportFromDate && nptDate <= reportToDate;
+    }
+
+    private static decimal SumAcceptedByMethod(IReadOnlyList<PaymentDto> payments, string method) =>
+        payments.Where(p => p.Status == PaymentStatus.Accepted && p.Method == method).Sum(p => p.AmountNpr);
+
+    private PatientStatementDto? BuildPatientStatement()
+    {
+        if (SelectedPatient is null) return null;
+        var invoices = PatientInvoices.OrderByDescending(i => i.CreatedUtc).ToArray();
+        var active = invoices.Where(i => i.Status != InvoiceStatus.Voided).ToArray();
+        const string notice = "Non-fiscal synthetic clinic account statement for operational reference only. Not an IRD/VAT tax invoice.";
+        return new PatientStatementDto(
+            SelectedPatient.PatientId, DateTimeOffset.UtcNow, invoices,
+            active.Sum(i => i.NetTotalNpr), active.Sum(i => i.AcceptedPaidNpr),
+            active.Sum(i => i.PendingClaimedNpr), active.Sum(i => i.ConfirmedDueNpr), notice);
     }
 
     private Task HandleGenerateExportManifestAsync(string mfaStepUpCode)

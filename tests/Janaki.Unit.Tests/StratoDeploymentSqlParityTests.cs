@@ -24,6 +24,15 @@ public sealed class StratoDeploymentSqlParityTests
     }
 
     [Fact]
+    public void RecallRemindersSqlMatchesCSharpMigrationVerbatim()
+    {
+        var fileSql = ReadSqlBody("deploy/postgres/06-recall-reminders.sql");
+        var codeSql = NormalizeLineEndings(RecallReminderSchemaMigration.Sql);
+
+        Assert.Equal(codeSql, fileSql);
+    }
+
+    [Fact]
     public void StratoComposeMountsClinicalBillingAndPublicRequestInboxSql()
     {
         var composePath = Path.Combine(FindRepoRoot(), "deploy/strato-vps/docker-compose.strato.yml");
@@ -31,6 +40,7 @@ public sealed class StratoDeploymentSqlParityTests
 
         Assert.Contains("../postgres/04-clinical-and-billing.sql:/docker-entrypoint-initdb.d/06-p04-p05-clinical-and-billing.sql:ro", content, StringComparison.Ordinal);
         Assert.Contains("../postgres/05-public-request-inbox.sql:/docker-entrypoint-initdb.d/07-public-request-inbox.sql:ro", content, StringComparison.Ordinal);
+        Assert.Contains("../postgres/06-recall-reminders.sql:/docker-entrypoint-initdb.d/08-recall-reminders.sql:ro", content, StringComparison.Ordinal);
     }
 
     private static string ReadSqlBody(string relativePath)

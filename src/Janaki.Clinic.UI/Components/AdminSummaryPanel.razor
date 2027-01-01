@@ -15,6 +15,7 @@
     <div role="tablist" aria-label="Admin section views" style="display:inline-flex;flex-wrap:wrap;gap:0.35rem;padding:0.25rem;border:1px solid #dfe7e4;border-radius:0.65rem;background:#ffffff;justify-self:start;">
         <button type="button" role="tab" aria-selected="@IsSubTab("ops")" style="@PillStyle("ops")" @onclick='() => activeSubTab = "ops"'>Daily Ops &amp; Export</button>
         <button type="button" role="tab" aria-selected="@IsSubTab("staff")" style="@PillStyle("staff")" @onclick='() => activeSubTab = "staff"'>Staff &amp; Devices</button>
+        <button type="button" role="tab" aria-selected="@IsSubTab("reports")" style="@PillStyle("reports")" @onclick='() => activeSubTab = "reports"'>Revenue &amp; Statements</button>
     </div>
 
     @if (!string.IsNullOrWhiteSpace(ErrorMessage))
@@ -40,6 +41,16 @@
             OnBlockDevice="OnBlockDevice"
             OnCreateStaffAccount="OnCreateStaffAccount"
             OnDismissCreatedAccount="OnDismissCreatedAccount" />
+    }
+    else if (activeSubTab == "reports")
+    {
+        <BillingReportsPanel
+            RangeReport="RangeReport"
+            PatientStatement="PatientStatement"
+            ActivePatient="ActivePatient"
+            IsLiveMode="IsLiveMode"
+            IsBusy="IsBusy"
+            OnRangeChanged="OnRangeChanged" />
     }
     else
     {
@@ -213,6 +224,10 @@
     [Parameter] public EventCallback<string> OnBlockDevice { get; set; }
     [Parameter] public EventCallback<CreateStaffAccountRequest> OnCreateStaffAccount { get; set; }
     [Parameter] public EventCallback OnDismissCreatedAccount { get; set; }
+    [Parameter] public BillingRangeReportDto? RangeReport { get; set; }
+    [Parameter] public PatientStatementDto? PatientStatement { get; set; }
+    [Parameter] public PatientDetailsDto? ActivePatient { get; set; }
+    [Parameter] public EventCallback<(DateOnly FromDate, DateOnly ToDate)> OnRangeChanged { get; set; }
 
     private string activeSubTab = "ops";
     private string mfaStepUpCode = string.Empty;
