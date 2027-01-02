@@ -1,0 +1,36 @@
+# Public website only, for a server that already runs its own Caddy. No clinic app, no database, no host port.
+# Usage: docker compose -f docker-compose.website.yml up -d --no-build --wait
+name: janaki-website
+
+services:
+  website:
+    image: ${JANAKI_PUBLIC_IMAGE:?required}
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8081
+      ClinicSite__IsPublished: "true"
+      ClinicSite__AllowSearchIndexing: "${CLINIC_SITE_ALLOW_INDEXING:-false}"
+      ClinicSite__CanonicalBaseUrl: "https://${PUBLIC_DOMAIN:?required}"
+    networks:
+      website-proxy:
+        aliases:
+          - janaki-website
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    mem_limit: 256m
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+networks:
+  website-proxy:
+    external: true
+    name: ${WEBSITE_PROXY_NETWORK:?required}

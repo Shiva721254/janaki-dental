@@ -3,7 +3,18 @@
 @{
     ViewData["Title"] = "Home";
     ViewData["Description"] = "Synthetic Janaki Dental Clinic website preview with visit information and treatment categories.";
+    if (Site.Value.IsPublished)
+    {
+        ViewData["Title"] = "Dentist in Tripureswor, Kathmandu";
+        ViewData["Description"] = "Janaki Dental Clinic in Tripureswor, Kathmandu. See our dental services and opening hours, and call us to book a visit.";
+    }
 }
+@if (Site.Value.IsPublished)
+{
+<partial name="_LiveHome" />
+}
+else
+{
 <section class="hero home-hero" aria-labelledby="home-title">
   <div class="hero-copy">
     <p class="eyebrow">Janaki Dental Clinic · Kathmandu</p>
@@ -49,3 +60,4 @@
     <article><h3>How do I arrange a visit?</h3><p>Explore the fictional request process at your own pace. A request does not reserve a clinic chair.</p><a asp-page="/Request">See the request process <span aria-hidden="true">→</span></a></article>
   </div>
 </section>
+}

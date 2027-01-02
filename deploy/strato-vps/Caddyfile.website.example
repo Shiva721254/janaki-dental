@@ -1,0 +1,16 @@
+# Public website only. Add these blocks to the existing Caddyfile; change nothing else in that file.
+# Replace janakidental.example with the real domain. The clinic app has no block here on purpose.
+
+www.janakidental.example {
+	redir https://janakidental.example{uri} permanent
+}
+
+janakidental.example {
+	encode zstd gzip
+	header {
+		# One day at first. Raise it only after HTTPS has worked without problems for some weeks.
+		Strict-Transport-Security "max-age=86400"
+		-Server
+	}
+	reverse_proxy janaki-website:8081
+}

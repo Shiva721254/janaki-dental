@@ -4,10 +4,12 @@ namespace Janaki.Public.Web.Pages;
 public static class PublishedClinicReference
 {
     // Owner-directed reference: https://janakidentalkathmandu.com/services/ (2026-12-26).
-    // Contact details match /contact-us/; daily hours are published on the homepage.
+    // The telephone number matches /contact-us/ and the daily hours match the homepage.
+    // Owner instruction 2027-01-02: keep that telephone number, and use the email address of the new domain.
     public const string OpeningHours = "Every day, 09:00–20:00";
     public const string Telephone = "+977 9745610120";
-    public const string Email = "info@janakidentalkathmandu.com";
+    public const string TelephoneLink = "tel:+9779745610120";
+    public const string Email = "info@janakidental.com";
     public const string Location = "Tripureswor, Kathmandu";
 
     public static IReadOnlyList<ClinicServiceReference> ServiceCards { get; } = Array.AsReadOnly(new[]
