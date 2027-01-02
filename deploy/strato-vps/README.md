@@ -12,18 +12,18 @@ Status: **Blueprint / Pre-Launch Readiness Only** (no live STRATO provisioning, 
 > **Shared-host mode (`docker-compose.shared-proxy.yml`):** If the target STRATO VPS already runs a host-level containerized Caddy binding ports `80`/`443`, do **not** start a second Caddy container. Use the shared-proxy override instead:
 > - `docker compose -f docker-compose.strato.yml -f docker-compose.shared-proxy.yml up -d`
 > - `caddy` is placed in the `standalone-caddy` profile so it never starts and no service publishes a host port.
-> - `clinic-api` (alias `janaki-staging-clinic`) and `public-web` (alias `janaki-staging-public`) join the external `SHARED_PROXY_NETWORK` from `.env` (which must contain only the existing Caddy and these two services); both databases stay strictly on their internal networks.
+> - Two separate external networks keep `public-web` isolated from `clinic-api`: `public-web` (alias `janaki-staging-public`) joins only `public-net` and `SHARED_PROXY_PUBLIC_NETWORK`; `clinic-api` (alias `janaki-staging-clinic`) joins only `clinic-net` and `SHARED_PROXY_CLINIC_NETWORK`; neither stays on `clinic-proxy-net` or `public-proxy-net`. Only the existing host Caddy joins both external networks. Both databases stay strictly on their internal networks.
 > - Provisional memory limits are applied (`clinic-api: 512m`, `public-web: 256m`, `clinic-db: 384m`, `public-db: 256m`; total `1,408 MiB`, not validated production capacity).
-> - Validate `.env` with `./preflight-check.sh --shared` (requires `SHARED_PROXY_NETWORK`; does not require `CADDY_IMAGE`, `ACME_EMAIL`, or a local `Caddyfile`).
+> - Validate `.env` with `./preflight-check.sh --shared` (requires two distinct `SHARED_PROXY_PUBLIC_NETWORK` and `SHARED_PROXY_CLINIC_NETWORK` values; does not require `CADDY_IMAGE`, `ACME_EMAIL`, or a local `Caddyfile`).
 > - Use `Caddyfile.shared-proxy.example` as the route snippet for the existing Caddy, and follow `docs/STRATO-STAGING-RUNBOOK.md` for manual execution, owner approval gates, and rollback.
 
 ## Stack Isolation (`docker-compose.strato.yml`)
 
 | Service | Port(s) | Networks | Persistent Volumes | Notes |
 |---|---|---|---|---|
-| `caddy` | `80/tcp`, `443/tcp`, `443/udp` | `proxy-net` | `caddy-data`, `caddy-config` | Only host-published service; terminates TLS and adds `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. |
-| `public-web` | internal `8081` (no host port) | `public-net`, `proxy-net` | none | Razor Pages public website; cannot reach `clinic-db` or `clinic-api`. |
-| `clinic-api` | internal `8080` (no host port) | `clinic-net`, `proxy-net` | `clinic-dpkeys` | Serves Blazor WASM PWA + `/api/v1/*`; emits `Cache-Control: no-store, no-cache, must-revalidate` and `Pragma: no-cache` on `/api/*`. |
+| `caddy` | `80/tcp`, `443/tcp`, `443/udp` | `clinic-proxy-net`, `public-proxy-net` | `caddy-data`, `caddy-config` | Only host-published service and only service on both proxy networks; terminates TLS and adds `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. |
+| `public-web` | internal `8081` (no host port) | `public-net`, `public-proxy-net` | none | Razor Pages public website; cannot reach `clinic-db` or `clinic-api`. |
+| `clinic-api` | internal `8080` (no host port) | `clinic-net`, `clinic-proxy-net` | `clinic-dpkeys` | Serves Blazor WASM PWA + `/api/v1/*`; emits `Cache-Control: no-store, no-cache, must-revalidate` and `Pragma: no-cache` on `/api/*`. |
 | `public-db` | internal `5432` (no host port) | `public-net` (`internal: true`) | `public-db-data` | Separate PostgreSQL 18 instance for public website (`ADR-04`). |
 | `clinic-db` | internal `5432` (no host port) | `clinic-net` (`internal: true`) | `clinic-db-data` | Separate PostgreSQL 18 instance initialized with all 6 module schemas (`patients`, `appointments`, `clinical`, `billing`, `catalogue`, `access`) and `btree_gist`. |
 

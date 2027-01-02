@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verifies STRATO shared-proxy mode in CI using a separate temporary Caddy container that plays
-# the role of the existing host Caddy. Uses high loopback host ports (28081/28443) so it never
-# clashes with port 80/443 on the CI runner, and verifies full cleanup on exit.
+# the role of the existing host Caddy. Uses two separate external proxy networks so public-web
+# cannot reach clinic-api, uses high loopback host ports (28081/28443), proves positive controls
+# before every negative connectivity check, and verifies full cleanup on exit.
 set -euo pipefail
 
 CLINIC_IMG="${1:-janaki-clinic-api:ci}"
@@ -13,7 +14,8 @@ STACK="${WORK}/deploy/strato-vps"
 PUBLIC_HOST="strato-shared.test"
 CLINIC_HOST="clinic.strato-shared.test"
 PROJECT_NAME="janaki-strato-shared-verify"
-SHARED_NET="janaki-shared-proxy-ci-$$"
+SHARED_PUBLIC_NET="janaki-shared-public-ci-$$"
+SHARED_CLINIC_NET="janaki-shared-clinic-ci-$$"
 TEMP_CADDY="janaki-ci-existing-caddy-$$"
 CLEANED_UP=false
 
@@ -27,7 +29,8 @@ compose() {
 cleanup_resources() {
   docker rm -f "${TEMP_CADDY}" >/dev/null 2>&1 || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
-  docker network rm "${SHARED_NET}" >/dev/null 2>&1 || true
+  docker network rm "${SHARED_PUBLIC_NET}" >/dev/null 2>&1 || true
+  docker network rm "${SHARED_CLINIC_NET}" >/dev/null 2>&1 || true
 }
 
 finish() {
@@ -47,7 +50,7 @@ trap finish EXIT
 
 set_env() { sed -i "s|^$1=.*|$1=$2|" "${STACK}/.env"; }
 
-echo "1. Preparing isolated shared-proxy workspace and external proxy network..."
+echo "1. Preparing isolated shared-proxy workspace..."
 mkdir -p "${WORK}/src"
 cp -r "${ROOT}/deploy" "${WORK}/deploy"
 for module in Patients Catalogue Appointments Access; do
@@ -65,16 +68,23 @@ set_env JANAKI_PUBLIC_IMAGE "${PUBLIC_IMG}"
 sed -i '/^CADDY_IMAGE=/d; /^ACME_EMAIL=/d; /^CLINIC_DOMAIN=/d' "${STACK}/.env"
 rm -f "${STACK}/Caddyfile"
 
-echo "2. Verifying preflight-check.sh --shared (negative and positive)..."
+echo "2. Verifying preflight-check.sh --shared (missing, identical, and distinct networks)..."
 if bash "${STACK}/preflight-check.sh" --shared >/dev/null 2>&1; then
-  echo "ERROR: preflight-check.sh --shared succeeded without SHARED_PROXY_NETWORK" >&2
+  echo "ERROR: preflight-check.sh --shared succeeded without external network names" >&2
   exit 1
 fi
-printf '\nSHARED_PROXY_NETWORK=%s\n' "${SHARED_NET}" >> "${STACK}/.env"
+cp "${STACK}/.env" "${WORK}/identical.env"
+printf '\nSHARED_PROXY_PUBLIC_NETWORK=%s\nSHARED_PROXY_CLINIC_NETWORK=%s\n' "${SHARED_PUBLIC_NET}" "${SHARED_PUBLIC_NET}" >> "${WORK}/identical.env"
+if bash "${STACK}/preflight-check.sh" --shared "${WORK}/identical.env" >/dev/null 2>&1; then
+  echo "ERROR: preflight-check.sh --shared accepted identical public and clinic proxy networks" >&2
+  exit 1
+fi
+printf '\nSHARED_PROXY_PUBLIC_NETWORK=%s\nSHARED_PROXY_CLINIC_NETWORK=%s\n' "${SHARED_PUBLIC_NET}" "${SHARED_CLINIC_NET}" >> "${STACK}/.env"
 bash "${STACK}/preflight-check.sh" --shared
 
-echo "3. Creating external proxy network and validating Compose config..."
-docker network create "${SHARED_NET}" >/dev/null
+echo "3. Creating two separate external proxy networks and validating Compose config..."
+docker network create "${SHARED_PUBLIC_NET}" >/dev/null
+docker network create "${SHARED_CLINIC_NET}" >/dev/null
 compose config --quiet
 
 echo "4. Starting the four Janaki services (no project Caddy)..."
@@ -87,7 +97,7 @@ if [[ "${RUNNING_COUNT}" != "4" ]]; then
   exit 1
 fi
 
-echo "5. Verifying zero published host ports and provisional memory limits..."
+echo "5. Verifying zero published host ports, provisional memory limits, and network separation..."
 for svc in clinic-db public-db clinic-api public-web; do
   cid="$(compose ps -q "${svc}")"
   bindings="$(docker inspect --format '{{json .HostConfig.PortBindings}}' "${cid}")"
@@ -102,7 +112,22 @@ for svc in clinic-db public-db clinic-api public-web; do
   fi
 done
 
-echo "6. Starting separate temporary Caddy (simulating existing host Caddy)..."
+clinic_api_nets="$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$(compose ps -q clinic-api)")"
+public_web_nets="$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$(compose ps -q public-web)")"
+for forbidden in "${SHARED_PUBLIC_NET}" "${PROJECT_NAME}_clinic-proxy-net" "${PROJECT_NAME}_public-proxy-net"; do
+  if [[ " ${clinic_api_nets} " == *" ${forbidden} "* ]]; then
+    echo "ERROR: clinic-api unexpectedly attached to ${forbidden}" >&2
+    exit 1
+  fi
+done
+for forbidden in "${SHARED_CLINIC_NET}" "${PROJECT_NAME}_clinic-proxy-net" "${PROJECT_NAME}_public-proxy-net"; do
+  if [[ " ${public_web_nets} " == *" ${forbidden} "* ]]; then
+    echo "ERROR: public-web unexpectedly attached to ${forbidden}" >&2
+    exit 1
+  fi
+done
+
+echo "6. Starting separate temporary Caddy attached to both external proxy networks..."
 REVIEWER_PASS="$(openssl rand -hex 24)"
 REVIEWER_HASH="$(docker run --rm "${CADDY_IMG}" caddy hash-password --plaintext "${REVIEWER_PASS}")"
 python3 - "${STACK}/Caddyfile.shared-proxy.example" "${WORK}/Caddyfile.shared" "${PUBLIC_HOST}" "${CLINIC_HOST}" "${REVIEWER_HASH}" <<'PY'
@@ -117,11 +142,12 @@ PY
 
 docker run -d \
   --name "${TEMP_CADDY}" \
-  --network "${SHARED_NET}" \
+  --network "${SHARED_PUBLIC_NET}" \
   -p "127.0.0.1:28081:80" \
   -p "127.0.0.1:28443:443" \
   -v "${WORK}/Caddyfile.shared:/etc/caddy/Caddyfile:ro" \
   "${CADDY_IMG}" >/dev/null
+docker network connect "${SHARED_CLINIC_NET}" "${TEMP_CADDY}"
 
 CA="${WORK}/caddy-root.crt"
 for _ in $(seq 1 30); do
@@ -218,26 +244,48 @@ curl -fsS -b "${WORK}/jar" -c "${WORK}/jar" -o /dev/null \
   "${CLINIC_BASE_URL}/api/v1/auth/login"
 curl -fsS -b "${WORK}/jar" "${CLINIC_BASE_URL}/api/v1/auth/me" | grep -q '"username":"ci.owner"'
 
-echo "10. Verifying the temporary Caddy cannot reach either database..."
+echo "10. Verifying temporary Caddy cannot reach either database (with positive controls)..."
+caddy_can_connect() {
+  docker exec "${TEMP_CADDY}" nc -z -w 2 "$1" "$2" >/dev/null 2>&1
+}
+caddy_can_connect janaki-staging-public 8081 || { echo "ERROR: positive control failed — temporary Caddy could not reach janaki-staging-public:8081" >&2; exit 1; }
+caddy_can_connect janaki-staging-clinic 8080 || { echo "ERROR: positive control failed — temporary Caddy could not reach janaki-staging-clinic:8080" >&2; exit 1; }
+
 for db in clinic-db public-db; do
   db_cid="$(compose ps -q "${db}")"
   nets="$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "${db_cid}")"
-  if [[ " ${nets} " == *" ${SHARED_NET} "* ]]; then
-    echo "ERROR: ${db} is attached to external network ${SHARED_NET}" >&2
-    exit 1
-  fi
-  db_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${db_cid}")"
-  if docker exec "${TEMP_CADDY}" sh -c "nc -z -w 2 ${db} 5432" >/dev/null 2>&1; then
-    echo "ERROR: temporary Caddy reached ${db}:5432 by hostname" >&2
-    exit 1
-  fi
-  if [[ -n "${db_ip}" ]] && docker exec "${TEMP_CADDY}" sh -c "nc -z -w 2 ${db_ip} 5432" >/dev/null 2>&1; then
-    echo "ERROR: temporary Caddy reached ${db} (${db_ip}:5432) by IP" >&2
+  for ext_net in "${SHARED_PUBLIC_NET}" "${SHARED_CLINIC_NET}"; do
+    if [[ " ${nets} " == *" ${ext_net} "* ]]; then
+      echo "ERROR: ${db} is attached to external network ${ext_net}" >&2
+      exit 1
+    fi
+  done
+  db_ips="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "${db_cid}")"
+  for target in "${db}" ${db_ips}; do
+    if caddy_can_connect "${target}" 5432; then
+      echo "ERROR: temporary Caddy reached ${db} via ${target}:5432" >&2
+      exit 1
+    fi
+  done
+done
+
+echo "11. Verifying public-web cannot reach clinic-api (with positive control)..."
+public_can_connect() {
+  compose exec -T public-web timeout 2 bash -c "exec 3<>/dev/tcp/$1/$2" >/dev/null 2>&1
+}
+public_can_connect public-db 5432 || { echo "ERROR: positive control failed — public-web could not reach public-db:5432" >&2; exit 1; }
+
+clinic_cid="$(compose ps -q clinic-api)"
+clinic_ips="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "${clinic_cid}")"
+test -n "${clinic_ips// /}" || { echo "ERROR: could not resolve clinic-api IP addresses" >&2; exit 1; }
+for target in clinic-api janaki-staging-clinic ${clinic_ips}; do
+  if public_can_connect "${target}" 8080; then
+    echo "ERROR: public-web reached clinic-api via ${target}:8080" >&2
     exit 1
   fi
 done
 
-echo "11. Verifying cleanup removes everything the test created..."
+echo "12. Verifying cleanup removes everything the test created..."
 cleanup_resources
 CLEANED_UP=true
 
@@ -249,9 +297,11 @@ if [[ -n "$(compose ps -aq 2>/dev/null || true)" ]]; then
   echo "ERROR: Janaki Compose containers still exist after cleanup" >&2
   exit 1
 fi
-if [[ -n "$(docker network ls --filter "name=^${SHARED_NET}$" -q)" ]]; then
-  echo "ERROR: external network ${SHARED_NET} still exists after cleanup" >&2
-  exit 1
-fi
+for ext_net in "${SHARED_PUBLIC_NET}" "${SHARED_CLINIC_NET}"; do
+  if [[ -n "$(docker network ls --filter "name=^${ext_net}$" -q)" ]]; then
+    echo "ERROR: external network ${ext_net} still exists after cleanup" >&2
+    exit 1
+  fi
+done
 
-echo "PASS: STRATO shared-proxy mode verified (HTTPS, Basic Auth, owner bootstrap/sign-in, zero host ports, DB isolation, full cleanup)."
+echo "PASS: STRATO shared-proxy mode verified (HTTPS, Basic Auth, owner bootstrap/sign-in, zero host ports, public-web/clinic-api and DB isolation with positive controls, full cleanup)."

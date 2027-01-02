@@ -6,7 +6,8 @@ Scope: Running the synthetic-only Janaki Dental staging stack (`clinic-api`, `pu
 > **Important boundaries:**
 > - **Synthetic data only.** Never enter real patient records, real personal data, or production credentials.
 > - **Do not touch existing services.** Leave the existing `janaki-public-preview` Compose project (`JDC-CD-001`) and all other live containers, volumes, DNS records, and Caddy vhosts untouched.
-> - **Every step that modifies the server is marked `NEEDS OWNER APPROVAL`.** Do not execute any marked step without explicit owner approval for the change window.
+> - **Two separate external proxy networks are mandatory.** `public-web` joins only `SHARED_PROXY_PUBLIC_NETWORK` and `clinic-api` joins only `SHARED_PROXY_CLINIC_NETWORK`; only the existing host Caddy joins both. `public-web` must never be able to reach `clinic-api`.
+> - **Every step that modifies the server or DNS is marked `NEEDS OWNER APPROVAL`.** Do not execute any marked step without explicit owner approval for the change window.
 > - **No project gate is accepted by this runbook.** `E06`, `OP-02`, `WEB-01`, `R9`, `V16`, `V18`, and `P07` remain open.
 
 ---
@@ -44,28 +45,70 @@ docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}'
 # 1c. Host listening ports (confirm existing Caddy owns 80/443)
 ss -tulpn | grep -E ':(80|443|5432|8080|8081)\b' || true
 
-# 1d. Existing Docker networks (confirm no name collision with your planned proxy network)
+# 1d. Existing Docker networks (confirm no name collision with your two planned proxy networks)
 docker network ls
 
 # 1e. Existing Caddy container details (note its exact container name and Caddyfile bind-mount path)
 docker inspect <existing-caddy-container> \
   --format 'Mounts={{range .Mounts}}{{.Source}}:{{.Destination}} {{end}} Networks={{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'
+
+# 1f. Name-collision check: confirm the existing Caddyfile does NOT proxy to plain `public-web` or `clinic-api`
+# Compose also registers the plain service names `public-web` and `clinic-api` on external networks,
+# and `janaki-public-preview` also has a service named `public-web`.
+docker exec <existing-caddy-container> \
+  grep -En 'reverse_proxy[[:space:]]+(http://)?(public-web|clinic-api)\b' /etc/caddy/Caddyfile || true
 ```
 
 Verify that:
 - `80` and `443` are owned by `<existing-caddy-container>` (and will remain untouched).
 - `janaki-public-preview` and all other live containers are healthy.
 - Sufficient free memory (~1.8 GiB+ available) and disk space exist.
+- Step `1f` returns **no matches**. If any existing route proxies to plain `public-web` or `clinic-api`, **stop and report** before connecting new networks (existing routes must use unique aliases such as `janaki-public-preview`, and this staging stack uses `janaki-staging-public` and `janaki-staging-clinic`).
 
 ---
 
-## 2. Build or Transfer Approved Images and Record Digests
+## 2. Bring the Approved Commit Files and Images to the Server, and Record Digests
 
-> **NEEDS OWNER APPROVAL** (when transferring/loading images onto `<vps-host>`).
+> **NEEDS OWNER APPROVAL** (when transferring files or loading images onto `<vps-host>`).
 
-Choose **one** of the two methods below from the exact owner-approved Git commit (`<approved-commit-sha>`):
+Docker Compose needs **both** the container images **and** the Compose/SQL files from the exact owner-approved commit (`<approved-commit-sha>`): specifically `deploy/` and the four migration directories under `src/Janaki.Modules.{Patients,Catalogue,Appointments,Access}/Migrations/`.
 
-### Option A — Build on a trusted workstation and transfer archives (recommended on a 4 GB RAM VPS)
+### 2a. Place and verify the exact approved commit files on `<vps-host>`
+
+Choose **one** of the two methods:
+
+- **Method 1 — Git checkout on `<vps-host>`:**
+  ```bash
+  git fetch origin
+  git checkout --detach <approved-commit-sha>
+  git rev-parse HEAD          # must equal <approved-commit-sha> exactly
+  git status --short          # must be clean
+  ```
+
+- **Method 2 — Verified archive from your workstation (when `<vps-host>` has no Git remote access):**
+  On your workstation at `<approved-commit-sha>`:
+  ```bash
+  git rev-parse HEAD
+  git archive --format=tar.gz -o janaki-deploy-files.tar.gz <approved-commit-sha> \
+    deploy \
+    src/Janaki.Modules.Patients/Migrations \
+    src/Janaki.Modules.Catalogue/Migrations \
+    src/Janaki.Modules.Appointments/Migrations \
+    src/Janaki.Modules.Access/Migrations
+  sha256sum janaki-deploy-files.tar.gz > DEPLOY_FILES.SHA256SUMS
+  ```
+  Transfer `janaki-deploy-files.tar.gz` and `DEPLOY_FILES.SHA256SUMS` to a clean staging directory on `<vps-host>`, verify, and extract:
+  ```bash
+  sha256sum -c DEPLOY_FILES.SHA256SUMS
+  mkdir -p <staging-dir>
+  tar -xzf janaki-deploy-files.tar.gz -C <staging-dir>
+  ```
+
+### 2b. Build or transfer the exact approved images
+
+Choose **one** of the two methods from the same `<approved-commit-sha>`:
+
+#### Option A — Build on a trusted workstation and transfer archives (recommended on a 4 GB RAM VPS)
 
 On your local workstation (at `<approved-commit-sha>`):
 
@@ -81,18 +124,18 @@ docker image inspect --format '{{.RepoTags}} {{.Id}}' \
 # Export and checksum
 docker save janaki-clinic-api:<approved-tag> | gzip -n > janaki-clinic-api.tar.gz
 docker save janaki-public-web:<approved-tag> | gzip -n > janaki-public-web.tar.gz
-sha256sum janaki-clinic-api.tar.gz janaki-public-web.tar.gz > SHA256SUMS
+sha256sum janaki-clinic-api.tar.gz janaki-public-web.tar.gz > IMAGES.SHA256SUMS
 ```
 
-Transfer `janaki-clinic-api.tar.gz`, `janaki-public-web.tar.gz`, and `SHA256SUMS` to a private staging directory on `<vps-host>`, then verify and load:
+Transfer `janaki-clinic-api.tar.gz`, `janaki-public-web.tar.gz`, and `IMAGES.SHA256SUMS` to `<vps-host>`, then verify and load:
 
 ```bash
-sha256sum -c SHA256SUMS
+sha256sum -c IMAGES.SHA256SUMS
 gunzip -c janaki-clinic-api.tar.gz | docker load
 gunzip -c janaki-public-web.tar.gz | docker load
 ```
 
-### Option B — Build directly on `<vps-host>` (only if free memory/CPU allows)
+#### Option B — Build directly on `<vps-host>` (only if free memory/CPU allows)
 
 ```bash
 git rev-parse HEAD
@@ -100,7 +143,7 @@ docker build -f deploy/Dockerfile.clinic -t janaki-clinic-api:<approved-tag> .
 docker build -f deploy/Dockerfile.public -t janaki-public-web:<approved-tag> .
 ```
 
-### Record exact digests (mandatory for both options)
+### 2c. Record exact digests (mandatory for both options)
 
 ```bash
 docker image inspect --format '{{.RepoTags}} ID={{.Id}} RepoDigests={{.RepoDigests}}' \
@@ -109,22 +152,26 @@ docker image inspect --format '{{.RepoTags}} ID={{.Id}} RepoDigests={{.RepoDiges
   postgres:18-alpine
 ```
 
-Save the exact `HEAD` commit SHA, `SHA256SUMS`, and image `ID` values in your change-window log.
+Save `<approved-commit-sha>`, the checksum files, and image `ID` values in your change-window log.
 
 ---
 
-## 3. Prepare `.env` and Dedicated Proxy Network
+## 3. Prepare `.env` and Two Dedicated Proxy Networks
 
-> **NEEDS OWNER APPROVAL** (creating the Docker network, attaching `<existing-caddy-container>`, and creating `.env` on `<vps-host>`).
+> **NEEDS OWNER APPROVAL** (creating the two Docker networks, attaching `<existing-caddy-container>`, and creating `.env` on `<vps-host>`).
 
-1. Create a **dedicated** external Docker network that will contain **only** `<existing-caddy-container>`, `clinic-api`, and `public-web` (never attach any other container to this network, because `clinic-api` trusts `X-Forwarded-Proto` from it):
+1. Create **two separate** external Docker networks so `public-web` can never reach `clinic-api`:
+   - `janaki-staging-public-proxy`: contains **only** `<existing-caddy-container>` and `public-web`.
+   - `janaki-staging-clinic-proxy`: contains **only** `<existing-caddy-container>` and `clinic-api` (critical because `clinic-api` trusts `X-Forwarded-Proto` from that network).
    ```bash
-   docker network create janaki-staging-proxy
-   docker network connect janaki-staging-proxy <existing-caddy-container>
+   docker network create janaki-staging-public-proxy
+   docker network create janaki-staging-clinic-proxy
+   docker network connect janaki-staging-public-proxy <existing-caddy-container>
+   docker network connect janaki-staging-clinic-proxy <existing-caddy-container>
    ```
-   *(If the existing Caddy is managed by its own Compose file, add `janaki-staging-proxy` as an external network in that Compose file instead of an ad-hoc `network connect`, so the attachment survives container recreations.)*
+   *(If the existing Caddy is managed by its own Compose file, add both external networks to that Compose file instead of ad-hoc `network connect` commands so the attachments survive container recreations.)*
 
-2. In `deploy/strato-vps/`, create `.env` with `chmod 600`:
+2. In `<staging-dir>/deploy/strato-vps/`, create `.env` with `chmod 600`:
    ```bash
    cp .env.example .env
    chmod 600 .env
@@ -135,20 +182,37 @@ Save the exact `HEAD` commit SHA, `SHA256SUMS`, and image `ID` values in your ch
    - `JANAKI_PUBLIC_IMAGE=janaki-public-web:<approved-tag>`
    - `POSTGRES_IMAGE=postgres:18-alpine`
    - `ASPNETCORE_ENVIRONMENT=Staging`
-   - `SHARED_PROXY_NETWORK=janaki-staging-proxy`
+   - `SHARED_PROXY_PUBLIC_NETWORK=janaki-staging-public-proxy`
+   - `SHARED_PROXY_CLINIC_NETWORK=janaki-staging-clinic-proxy`
    - Four distinct high-entropy DB passwords (`openssl rand -hex 32` for each) and a one-time `JANAKI_BOOTSTRAP_TOKEN` (`openssl rand -hex 32`).
    - Do **not** set `CADDY_IMAGE`, `ACME_EMAIL`, or create a local `./Caddyfile` in `deploy/strato-vps/`.
 
 3. Run the shared-mode preflight check and Compose validation (read-only):
    ```bash
-   cd deploy/strato-vps
+   cd <staging-dir>/deploy/strato-vps
    ./preflight-check.sh --shared
    docker compose -f docker-compose.strato.yml -f docker-compose.shared-proxy.yml config --quiet
    ```
 
 ---
 
-## 4. Back Up, Validate, and Reload Existing Caddy (Without Restarting)
+## 4. Point Staging DNS to the VPS (Before Caddy Reload)
+
+> **NEEDS OWNER APPROVAL** (DNS record changes in STRATO PowerWeb).
+
+Both staging hostnames must resolve to `<vps-host>` **before** reloading Caddy; otherwise automatic Let's Encrypt certificate issuance will fail.
+
+1. In STRATO PowerWeb, add or update `A` (and `AAAA` if applicable) records for `<staging-public-domain>` and `<staging-clinic-domain>` pointing to the STRATO VPS IP.
+2. Leave all other DNS records (apex, `www`, `MX`/`TXT`, existing preview domains, and all unrelated subdomains) completely untouched.
+3. Verify DNS propagation before proceeding to Step 5:
+   ```bash
+   dig +short A <staging-public-domain>
+   dig +short A <staging-clinic-domain>
+   ```
+
+---
+
+## 5. Back Up, Verify Visibility, Validate, and Reload Existing Caddy (Without Restarting)
 
 > **NEEDS OWNER APPROVAL** (modifying and reloading the existing host Caddy configuration).
 
@@ -168,13 +232,20 @@ Save the exact `HEAD` commit SHA, `SHA256SUMS`, and image `ID` values in your ch
    - Replace `REPLACE_WITH_CADDY_BCRYPT_HASH` with the hash generated above.
    - Leave all existing site blocks (including `janaki-public-preview` and other live sites) completely unchanged.
 
-4. Validate the updated Caddyfile inside `<existing-caddy-container>` **before** reloading:
+4. **Confirm the edited Caddyfile is actually visible inside `<existing-caddy-container>`** before validating:
+   ```bash
+   docker exec <existing-caddy-container> grep -c '<staging-clinic-domain>' /etc/caddy/Caddyfile
+   ```
+   > **Why this check matters (single-file bind mount inode trap):** When a single file is bind-mounted into a container, an editor or `mv` that replaces the file creates a new inode on the host while the container keeps reading the old inode.  
+   > **If the command above prints `0`:** write the updated content in-place to the original file (e.g. `cat <updated-Caddyfile> > <path-to-existing-Caddyfile>`, never `mv`), or — if the inode was already replaced — recreate `<existing-caddy-container>` via its own Compose file (with owner approval), then re-run the `grep -c` check until it returns a non-zero count.
+
+5. Validate the updated Caddyfile inside `<existing-caddy-container>` **before** reloading:
    ```bash
    docker exec <existing-caddy-container> caddy validate --config /etc/caddy/Caddyfile
    ```
-   If validation fails, restore the backup immediately and stop.
+   If validation fails, restore the backup immediately (writing in-place if single-file mounted) and stop.
 
-5. Reload Caddy **without restarting** the container (zero-downtime reload for existing sites):
+6. Reload Caddy **without restarting** the container (zero-downtime reload for existing sites):
    ```bash
    docker exec <existing-caddy-container> caddy reload --config /etc/caddy/Caddyfile --force
    ```
@@ -184,13 +255,13 @@ Save the exact `HEAD` commit SHA, `SHA256SUMS`, and image `ID` values in your ch
 
 ---
 
-## 5. Start Stack, Bootstrap Owner, Remove Token, and Verify
+## 6. Start Stack, Bootstrap Owner, Remove Token, and Verify
 
 > **NEEDS OWNER APPROVAL** (starting containers and bootstrapping the initial synthetic owner).
 
 1. Start the four staging services (project `caddy` will **not** start):
    ```bash
-   cd deploy/strato-vps
+   cd <staging-dir>/deploy/strato-vps
    docker compose -f docker-compose.strato.yml -f docker-compose.shared-proxy.yml up -d --no-build --wait
    ```
 
@@ -239,7 +310,7 @@ Save the exact `HEAD` commit SHA, `SHA256SUMS`, and image `ID` values in your ch
 
 ---
 
-## 6. Rollback (Leaving All Other Sites Untouched)
+## 7. Rollback (Leaving All Other Sites Untouched)
 
 > **NEEDS OWNER APPROVAL** (stopping staging containers and restoring the previous Caddy configuration).
 
@@ -247,24 +318,26 @@ Save the exact `HEAD` commit SHA, `SHA256SUMS`, and image `ID` values in your ch
 > **`docker compose ... down -v` permanently deletes the staging PostgreSQL volumes (`clinic-db-data`, `public-db-data`) and Data Protection keys (`clinic-dpkeys`).**  
 > Use `down` (without `-v`) to stop containers while preserving staging databases. Only add `-v` if you explicitly intend to wipe all synthetic staging data.
 
-1. Restore the backed-up Caddyfile, validate it, and reload `<existing-caddy-container>` without restarting:
+1. Restore the backed-up Caddyfile in-place (preserving the bind-mounted inode), verify the staging domain is gone inside the container, validate, and reload `<existing-caddy-container>` without restarting:
    ```bash
-   cp -a "<path-to-existing-Caddyfile>.bak.<timestamp>" <path-to-existing-Caddyfile>
+   cat "<path-to-existing-Caddyfile>.bak.<timestamp>" > <path-to-existing-Caddyfile>
+   docker exec <existing-caddy-container> grep -c '<staging-clinic-domain>' /etc/caddy/Caddyfile || true  # expect 0
    docker exec <existing-caddy-container> caddy validate --config /etc/caddy/Caddyfile
    docker exec <existing-caddy-container> caddy reload --config /etc/caddy/Caddyfile --force
    ```
 
 2. Stop and remove only the Janaki staging containers (preserving staging volumes):
    ```bash
-   cd deploy/strato-vps
+   cd <staging-dir>/deploy/strato-vps
    docker compose -f docker-compose.strato.yml -f docker-compose.shared-proxy.yml down
    ```
    *(If wiping all synthetic staging databases is explicitly approved, run `down -v` instead.)*
 
-3. Optionally detach `<existing-caddy-container>` from `janaki-staging-proxy` and remove the empty network (only if no other container uses it):
+3. Optionally detach `<existing-caddy-container>` from both staging proxy networks and remove the empty networks (only if no other container uses them):
    ```bash
-   docker network disconnect janaki-staging-proxy <existing-caddy-container>
-   docker network rm janaki-staging-proxy
+   docker network disconnect janaki-staging-public-proxy <existing-caddy-container>
+   docker network disconnect janaki-staging-clinic-proxy <existing-caddy-container>
+   docker network rm janaki-staging-public-proxy janaki-staging-clinic-proxy
    ```
 
 4. Confirm all existing sites and containers still work:

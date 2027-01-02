@@ -5,10 +5,13 @@
 # Isolation guarantees:
 # - The project's own caddy service is assigned to the `standalone-caddy` profile so it never starts
 #   and publishes no host ports.
-# - Only clinic-api and public-web join the external SHARED_PROXY_NETWORK, under unique aliases.
-# - SHARED_PROXY_NETWORK MUST contain ONLY the existing host Caddy and these two staging services
-#   (clinic-api trusts X-Forwarded-Proto from that network).
-# - clinic-db and public-db stay strictly on their internal networks (clinic-net / public-net).
+# - `clinic-api` joins ONLY `clinic-net` and external `SHARED_PROXY_CLINIC_NETWORK` (alias `janaki-staging-clinic`).
+# - `public-web` joins ONLY `public-net` and external `SHARED_PROXY_PUBLIC_NETWORK` (alias `janaki-staging-public`).
+# - Neither service stays on `clinic-proxy-net` or `public-proxy-net` (`!override` replaces the base networks).
+# - The existing host Caddy joins both external networks; `public-web` can NEVER reach `clinic-api`.
+# - `SHARED_PROXY_CLINIC_NETWORK` MUST contain ONLY the existing host Caddy and `clinic-api`
+#   (because `clinic-api` trusts `X-Forwarded-Proto` from that network).
+# - `clinic-db` and `public-db` stay strictly on their internal networks (`clinic-net` / `public-net`).
 #
 # Provisional memory limits (synthetic staging trial only — NOT validated production capacity):
 #   clinic-api: 512m | public-web: 256m | clinic-db: 384m | public-db: 256m
@@ -24,15 +27,17 @@ services:
 
   clinic-api:
     mem_limit: 512m
-    networks:
-      shared-proxy:
+    networks: !override
+      clinic-net: {}
+      shared-proxy-clinic:
         aliases:
           - janaki-staging-clinic
 
   public-web:
     mem_limit: 256m
-    networks:
-      shared-proxy:
+    networks: !override
+      public-net: {}
+      shared-proxy-public:
         aliases:
           - janaki-staging-public
 
@@ -42,6 +47,9 @@ services:
     ports: !reset []
 
 networks:
-  shared-proxy:
+  shared-proxy-clinic:
     external: true
-    name: ${SHARED_PROXY_NETWORK:?required}
+    name: ${SHARED_PROXY_CLINIC_NETWORK:?required}
+  shared-proxy-public:
+    external: true
+    name: ${SHARED_PROXY_PUBLIC_NETWORK:?required}
