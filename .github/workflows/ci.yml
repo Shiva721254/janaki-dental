@@ -9,8 +9,13 @@ on:
 permissions:
   contents: read
 
+# Preserve both feature-push and PR evidence; never cancel or coalesce develop runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/develop' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/') }}
+
 jobs:
-  build-test-and-gates:
+  dotnet-verification:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -74,6 +79,14 @@ jobs:
           name: coverage-results
           path: TestResults/**/coverage.cobertura.xml
 
+  docker-verification:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+
       - name: Build immutable Docker images (verification only — no push/deploy)
         run: |
           docker build -f deploy/Dockerfile.clinic -t janaki-clinic-api:ci .
@@ -123,6 +136,22 @@ jobs:
           retention-days: 3
           compression-level: 0
           if-no-files-found: error
+
+  # Preserve the existing required check and fail closed for missing/cancelled jobs.
+  build-test-and-gates:
+    runs-on: ubuntu-latest
+    needs: [dotnet-verification, docker-verification]
+    if: ${{ always() }}
+    steps:
+      - name: Require both verification jobs to succeed
+        env:
+          DOTNET_RESULT: ${{ needs.dotnet-verification.result }}
+          DOCKER_RESULT: ${{ needs.docker-verification.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$DOTNET_RESULT" = success
+          test "$DOCKER_RESULT" = success
 
   isolated-root-fixtures:
     runs-on: ubuntu-latest
