@@ -1,0 +1,51 @@
+# Shared-host Caddy route snippet for the existing STRATO VPS Caddy instance.
+# Append or import these blocks into the existing Caddyfile during an approved change window.
+# Do NOT add a global { email ... } block here (keep the existing Caddyfile's global block).
+# Do NOT modify or remove existing sites (including janaki-public-preview or other live services).
+#
+# Replace:
+#   - staging-public.example.com and staging-clinic.example.com with approved staging domains
+#   - reviewer and REPLACE_WITH_CADDY_BCRYPT_HASH with a generated reviewer account and bcrypt hash
+#     (generate with: docker run --rm caddy:2.9-alpine caddy hash-password --plaintext '<password>')
+#
+# Note on Clinic PWA + Service Worker behind HTTP Basic Auth:
+#   - Standard browser tabs can load the clinic app and sign in to /api/v1/* after passing Basic Auth.
+#   - However, <link rel="manifest"> omits credentials by default (returns 401 behind basic_auth),
+#     and installed standalone PWAs / background service-worker updates (especially on mobile/WebKit)
+#     do not reliably persist HTTP Basic Auth.
+#   - For installed-PWA or offline/service-worker trials, replace basic_auth on the clinic site with
+#     either a VPN/IP allowlist or a cookie-based forward_auth gate.
+
+(janaki_staging_security_headers) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+}
+
+staging-public.example.com {
+	import janaki_staging_security_headers
+	encode zstd gzip
+	basic_auth {
+		reviewer REPLACE_WITH_CADDY_BCRYPT_HASH
+	}
+	reverse_proxy janaki-staging-public:8081 {
+		header_up -Authorization
+	}
+}
+
+# Clinic PWA + /api/v1/* endpoints.
+# Janaki.Clinic.Api emits Cache-Control: no-store, no-cache, must-revalidate and Pragma: no-cache
+# on every /api/* response per SS-STD-001.
+staging-clinic.example.com {
+	import janaki_staging_security_headers
+	encode zstd gzip
+	basic_auth {
+		reviewer REPLACE_WITH_CADDY_BCRYPT_HASH
+	}
+	reverse_proxy janaki-staging-clinic:8080 {
+		header_up -Authorization
+	}
+}

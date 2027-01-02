@@ -114,12 +114,12 @@ services:
       - ALL
 
   caddy:
-    image: ${CADDY_IMAGE:?required}
+    image: ${CADDY_IMAGE:-caddy:2.9-alpine}
     restart: unless-stopped
     environment:
       PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?required}
-      CLINIC_DOMAIN: ${CLINIC_DOMAIN:?required}
-      ACME_EMAIL: ${ACME_EMAIL:?required}
+      CLINIC_DOMAIN: ${CLINIC_DOMAIN:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
     ports:
       - "80:80"
       - "443:443"

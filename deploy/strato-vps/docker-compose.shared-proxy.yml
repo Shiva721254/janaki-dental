@@ -1,0 +1,49 @@
+# Shared-server Compose override for STRATO VPS hosts that already run their own Caddy.
+# Usage:
+#   docker compose -f docker-compose.strato.yml -f docker-compose.shared-proxy.yml up -d
+#
+# Isolation guarantees:
+# - The project's own caddy service is assigned to the `standalone-caddy` profile so it never starts
+#   and publishes no host ports.
+# - Only clinic-api and public-web join the external SHARED_PROXY_NETWORK, under unique aliases.
+# - SHARED_PROXY_NETWORK MUST contain ONLY the existing host Caddy and these two staging services
+#   (clinic-api trusts X-Forwarded-Proto from that network).
+# - clinic-db and public-db stay strictly on their internal networks (clinic-net / public-net).
+#
+# Provisional memory limits (synthetic staging trial only — NOT validated production capacity):
+#   clinic-api: 512m | public-web: 256m | clinic-db: 384m | public-db: 256m
+#   Combined cap: 1,408 MiB (~1.38 GiB), leaving ~961 MiB headroom against the 2026-12-25 snapshot
+#   (2,369 MiB available RAM, 0 swap) for the existing host services, Caddy, and OS buffers.
+
+services:
+  clinic-db:
+    mem_limit: 384m
+
+  public-db:
+    mem_limit: 256m
+
+  clinic-api:
+    mem_limit: 512m
+    networks: !reset
+      clinic-net: {}
+      shared-proxy:
+        aliases:
+          - janaki-staging-clinic
+
+  public-web:
+    mem_limit: 256m
+    networks: !reset
+      public-net: {}
+      shared-proxy:
+        aliases:
+          - janaki-staging-public
+
+  caddy:
+    profiles:
+      - standalone-caddy
+    ports: !reset []
+
+networks:
+  shared-proxy:
+    external: true
+    name: ${SHARED_PROXY_NETWORK:?required}

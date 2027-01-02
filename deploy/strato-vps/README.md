@@ -9,7 +9,13 @@ Status: **Blueprint / Pre-Launch Readiness Only** (no live STRATO provisioning, 
 | **Domain & DNS** | **STRATO PowerWeb** | Shared PHP/static hosting cannot run `.NET 10`, Docker, or PostgreSQL 18. PowerWeb is used strictly to manage **DNS records** (`A` / `AAAA` for `<domain>` and `clinic.<domain>` pointing to the VPS IP). Leave unrelated apex, `www`, and mail (`MX`/`TXT`) records untouched unless explicitly approved. |
 | **Application & Data Runtime** | **STRATO Linux VPS** | Runs Docker Compose with Caddy (automatic Let's Encrypt HTTPS on `80`/`443`), `.NET 10` containers (`public-web` Razor Pages and `clinic-api` Blazor WASM PWA + `/api/v1/*`), and two physically separate PostgreSQL 18 instances (`public-db` and `clinic-db`, preserving **ADR-04**). |
 
-> **Shared-host note (`JDC-P06-STG-001`):** If the target STRATO VPS already runs a host-level containerized Caddy binding ports `80`/`443`, do **not** start a second Caddy container from this compose file. Instead, attach `public-web` (and, when approved, `clinic-api`) to an explicitly approved dedicated internal Docker network and add the routes to the existing Caddy configuration through a controlled change window.
+> **Shared-host mode (`docker-compose.shared-proxy.yml`):** If the target STRATO VPS already runs a host-level containerized Caddy binding ports `80`/`443`, do **not** start a second Caddy container. Use the shared-proxy override instead:
+> - `docker compose -f docker-compose.strato.yml -f docker-compose.shared-proxy.yml up -d`
+> - `caddy` is placed in the `standalone-caddy` profile so it never starts and no service publishes a host port.
+> - `clinic-api` (alias `janaki-staging-clinic`) and `public-web` (alias `janaki-staging-public`) join the external `SHARED_PROXY_NETWORK` from `.env` (which must contain only the existing Caddy and these two services); both databases stay strictly on their internal networks.
+> - Provisional memory limits are applied (`clinic-api: 512m`, `public-web: 256m`, `clinic-db: 384m`, `public-db: 256m`; total `1,408 MiB`, not validated production capacity).
+> - Validate `.env` with `./preflight-check.sh --shared` (requires `SHARED_PROXY_NETWORK`; does not require `CADDY_IMAGE`, `ACME_EMAIL`, or a local `Caddyfile`).
+> - Use `Caddyfile.shared-proxy.example` as the route snippet for the existing Caddy, and follow `docs/STRATO-STAGING-RUNBOOK.md` for manual execution, owner approval gates, and rollback.
 
 ## Stack Isolation (`docker-compose.strato.yml`)
 

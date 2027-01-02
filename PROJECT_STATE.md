@@ -126,3 +126,8 @@ Exact preceding candidate `45a0eea94bbc111ec45016dd6d2830c095fb5633` fully passe
 - **Base:** `develop` `5a5600352ebcb93ab4e5075d2d93053b9d2d581e` (PR #48 merged). Owner approved this repair after the independent review of that commit; no deployment, DNS change or merge was authorized.
 - **Repaired:** PostgreSQL 18 volume path, database names in the init SQL, forwarded HTTPS headers for `clinic-api`, application role passwords from `.env`, and the bootstrap token. CI now starts `deploy/strato-vps/` with `deploy/verify-strato-stack.sh`.
 - **Open review findings (not changed here):** clinical record-level checks, billing races and reversals, staff PWA live loading, offline start, public request storage, full backups. None of the pre-production gates changed.
+
+## STRATO shared-proxy staging preparation (`feature/strato-shared-proxy` — 2 January 2027)
+
+- **Base:** `develop` `f0bddb78f397bbfbd905d22308fcc3ec4d31deba`. Preparation only — nothing deployed, no STRATO server access, no DNS change, and no project gate (`E06`, `OP-02`, `WEB-01`, `R9`, `V16`, `V18`, `P07`) accepted. Existing `janaki-public-preview` (`JDC-CD-001`) is untouched.
+- **Added:** `deploy/strato-vps/docker-compose.shared-proxy.yml` (disables project `caddy`, zero host ports, external `SHARED_PROXY_NETWORK` with `janaki-staging-clinic` / `janaki-staging-public` aliases, DBs kept internal, provisional memory limits totaling `1,408 MiB`), `deploy/strato-vps/Caddyfile.shared-proxy.example` (security headers + reviewer `basic_auth` + PWA/service-worker caveat and alternatives), `preflight-check.sh --shared`, CI verification `deploy/verify-strato-shared-proxy.sh` wired into `.github/workflows/ci.yml`, and `docs/STRATO-STAGING-RUNBOOK.md`.

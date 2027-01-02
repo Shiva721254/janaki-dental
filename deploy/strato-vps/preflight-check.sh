@@ -1,10 +1,34 @@
 #!/usr/bin/env bash
 # Fail-closed pre-launch validation for STRATO Linux VPS deployment (ADR-04 / ADR-11).
-# Validates .env completeness, rejects placeholder/dev secrets, verifies Caddyfile and SQL init scripts.
+# Validates .env completeness, rejects placeholder/dev secrets, verifies Caddyfile (standalone mode)
+# or SHARED_PROXY_NETWORK (shared-proxy mode), and checks SQL init scripts.
+# Usage:
+#   ./preflight-check.sh [path/to/.env]
+#   ./preflight-check.sh --shared [path/to/.env]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENV_FILE="${1:-${SCRIPT_DIR}/.env}"
+SHARED_MODE=false
+ENV_FILE=""
+for arg in "$@"; do
+  case "${arg}" in
+    --shared)
+      SHARED_MODE=true
+      ;;
+    -*)
+      echo "FAIL: Unknown option '${arg}' (supported: --shared)" >&2
+      exit 1
+      ;;
+    *)
+      if [[ -n "${ENV_FILE}" ]]; then
+        echo "FAIL: Unexpected extra argument '${arg}'" >&2
+        exit 1
+      fi
+      ENV_FILE="${arg}"
+      ;;
+  esac
+done
+ENV_FILE="${ENV_FILE:-${SCRIPT_DIR}/.env}"
 CADDY_FILE="${SCRIPT_DIR}/Caddyfile"
 FAILURES=0
 
@@ -42,11 +66,8 @@ else
 
   REQUIRED_VARS=(
     PUBLIC_DOMAIN
-    CLINIC_DOMAIN
-    ACME_EMAIL
     JANAKI_CLINIC_IMAGE
     JANAKI_PUBLIC_IMAGE
-    CADDY_IMAGE
     POSTGRES_IMAGE
     ASPNETCORE_ENVIRONMENT
     CLINIC_DB_NAME
@@ -60,6 +81,12 @@ else
     PUBLIC_DB_APP_USER
     PUBLIC_DB_APP_PASSWORD
   )
+
+  if [[ "${SHARED_MODE}" == "true" ]]; then
+    REQUIRED_VARS+=(SHARED_PROXY_NETWORK)
+  else
+    REQUIRED_VARS+=(CLINIC_DOMAIN ACME_EMAIL CADDY_IMAGE)
+  fi
 
   PLACEHOLDER_REGEX='(CHANGE_ME|REPLACE_WITH|placeholder|example\.com|synthetic-dev-|disposable-drill|changeme|password123|secret123|TODO)'
 
@@ -109,9 +136,13 @@ else
   fi
 fi
 
-check_file "${CADDY_FILE}" "Caddyfile"
-if [[ -f "${CADDY_FILE}" ]] && grep -qi 'example\.com' "${CADDY_FILE}"; then
-  fail "Caddyfile still references placeholder domain 'example.com'"
+if [[ "${SHARED_MODE}" == "true" ]]; then
+  check_file "${SCRIPT_DIR}/docker-compose.shared-proxy.yml" "docker-compose.shared-proxy.yml"
+else
+  check_file "${CADDY_FILE}" "Caddyfile"
+  if [[ -f "${CADDY_FILE}" ]] && grep -qi 'example\.com' "${CADDY_FILE}"; then
+    fail "Caddyfile still references placeholder domain 'example.com'"
+  fi
 fi
 
 SQL_INIT_FILES=(
@@ -136,4 +167,8 @@ if [[ "${FAILURES}" -gt 0 ]]; then
   exit 1
 fi
 
-echo "PASS: STRATO VPS preflight checks succeeded."
+if [[ "${SHARED_MODE}" == "true" ]]; then
+  echo "PASS: STRATO VPS shared-proxy preflight checks succeeded."
+else
+  echo "PASS: STRATO VPS preflight checks succeeded."
+fi
