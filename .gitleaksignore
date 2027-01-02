@@ -1,0 +1,2 @@
+# False-positive placeholder `<reviewer-password>` in earlier commit of docs/STRATO-STAGING-RUNBOOK.md (fixed in follow-up commit to `-u reviewer`).
+c2a910306c9848fb281c02cb5c886c40759d790f:docs/STRATO-STAGING-RUNBOOK.md:curl-auth-user:204

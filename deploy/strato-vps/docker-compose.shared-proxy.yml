@@ -24,16 +24,14 @@ services:
 
   clinic-api:
     mem_limit: 512m
-    networks: !reset
-      clinic-net: {}
+    networks:
       shared-proxy:
         aliases:
           - janaki-staging-clinic
 
   public-web:
     mem_limit: 256m
-    networks: !reset
-      public-net: {}
+    networks:
       shared-proxy:
         aliases:
           - janaki-staging-public

@@ -199,12 +199,12 @@ Save the exact `HEAD` commit SHA, `SHA256SUMS`, and image `ID` values in your ch
    docker compose -f docker-compose.strato.yml -f docker-compose.shared-proxy.yml ps
    ```
 
-3. Verify unauthenticated access is refused (`401`) and authenticated HTTPS works (`200`):
+3. Verify unauthenticated access is refused (`401`) and authenticated HTTPS works (`200`; `-u reviewer` prompts interactively so the password never appears on the command line):
    ```bash
    curl -sS -o /dev/null -w '%{http_code}\n' "https://<staging-public-domain>/health"   # expect 401
    curl -sS -o /dev/null -w '%{http_code}\n' "https://<staging-clinic-domain>/health"   # expect 401
-   curl -fsS -u "reviewer:<reviewer-password>" "https://<staging-public-domain>/health"
-   curl -fsS -u "reviewer:<reviewer-password>" "https://<staging-clinic-domain>/health"
+   curl -fsS -u reviewer "https://<staging-public-domain>/health"
+   curl -fsS -u reviewer "https://<staging-clinic-domain>/health"
    ```
 
 4. Create the first synthetic owner once using `bootstrap-owner.sh` (pass Basic Auth via a temporary `chmod 600` `.curlrc` so the reviewer password is not on the command line):
