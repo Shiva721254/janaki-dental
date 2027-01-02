@@ -91,6 +91,10 @@ jobs:
         shell: bash
         run: bash deploy/verify-strato-stack.sh janaki-clinic-api:ci janaki-public-web:ci
 
+      - name: Verify STRATO shared-proxy mode with temporary Caddy (synthetic only)
+        shell: bash
+        run: bash deploy/verify-strato-shared-proxy.sh janaki-clinic-api:ci janaki-public-web:ci
+
       - name: Package exact verified public image (no deployment)
         shell: bash
         run: |
