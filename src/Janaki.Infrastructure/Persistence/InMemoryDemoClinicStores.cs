@@ -65,9 +65,8 @@ internal sealed class InMemoryDemoPatientRepository(InMemoryDemoAppointmentRepos
 
     public Task<IReadOnlyCollection<Guid>> GetAssignedPatientIdsAsync(
         Guid dentistAccountId,
-        DateTimeOffset utcNow,
         CancellationToken cancellationToken) =>
-        appointments.GetAssignedPatientIdsAsync(dentistAccountId, utcNow, cancellationToken);
+        appointments.GetAssignedPatientIdsAsync(dentistAccountId, cancellationToken);
 
     private bool InsertLocked(PatientRecord patient)
     {
@@ -133,11 +132,10 @@ internal sealed class InMemoryDemoAppointmentRepository : IAppointmentRepository
 
     internal Task<IReadOnlyCollection<Guid>> GetAssignedPatientIdsAsync(
         Guid dentistAccountId,
-        DateTimeOffset utcNow,
         CancellationToken cancellationToken) =>
         ExecuteLocked<IReadOnlyCollection<Guid>>(() =>
             _appointments.Values
-                .Where(a => a.DentistAccountId == dentistAccountId && a.EndUtc >= utcNow && IsActiveChairStatus(a.Status))
+                .Where(a => a.DentistAccountId == dentistAccountId && IsActiveChairStatus(a.Status))
                 .Select(a => a.PatientId)
                 .Distinct()
                 .ToArray(), cancellationToken);

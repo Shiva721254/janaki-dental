@@ -2,8 +2,8 @@ using Janaki.Contracts;
 
 namespace Janaki.Modules.Appointments;
 
-internal sealed class PatientAssignmentService(IPatientAssignmentRepository repository, IClinicClock clock) : IPatientAssignmentPort
+internal sealed class PatientAssignmentService(IPatientAssignmentRepository repository) : IPatientAssignmentPort
 {
     public Task<IReadOnlyCollection<Guid>> GetAssignedPatientIdsAsync(Guid dentistAccountId, CancellationToken cancellationToken) =>
-        repository.GetAssignedPatientIdsAsync(dentistAccountId, clock.UtcNow, cancellationToken);
+        repository.GetAssignedPatientIdsAsync(dentistAccountId, cancellationToken);
 }

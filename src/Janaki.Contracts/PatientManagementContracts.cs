@@ -52,6 +52,7 @@ public interface IPatientRepository
     Task<bool> TryUpdateAsync(PatientRecord patient, long expectedRowVersion, CancellationToken cancellationToken);
 }
 
+// A dentist is responsible for every patient they have treated or will treat; cancelled and missed visits do not count.
 public interface IPatientAssignmentPort
 {
     Task<IReadOnlyCollection<Guid>> GetAssignedPatientIdsAsync(Guid dentistAccountId, CancellationToken cancellationToken);
@@ -59,7 +60,7 @@ public interface IPatientAssignmentPort
 
 public interface IPatientAssignmentRepository
 {
-    Task<IReadOnlyCollection<Guid>> GetAssignedPatientIdsAsync(Guid dentistAccountId, DateTimeOffset utcNow, CancellationToken cancellationToken);
+    Task<IReadOnlyCollection<Guid>> GetAssignedPatientIdsAsync(Guid dentistAccountId, CancellationToken cancellationToken);
 }
 
 public interface IPatientManagementPort

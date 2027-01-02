@@ -113,14 +113,13 @@ internal sealed class PostgresPatientAssignmentRepository(PostgresClinicTransact
 {
     private const string AssignedSql = """
         SELECT DISTINCT patient_id FROM appointments.appointment
-        WHERE dentist_account_id=@dentist AND end_utc>=@now AND status NOT IN ('cancelled','no_show');
+        WHERE dentist_account_id=@dentist AND status NOT IN ('cancelled','no_show');
         """;
 
-    public async Task<IReadOnlyCollection<Guid>> GetAssignedPatientIdsAsync(Guid dentistAccountId, DateTimeOffset utcNow, CancellationToken ct)
+    public async Task<IReadOnlyCollection<Guid>> GetAssignedPatientIdsAsync(Guid dentistAccountId, CancellationToken ct)
     {
         await using var cmd = scope.CreateCommand(AssignedSql);
         cmd.Parameters.AddWithValue("dentist", dentistAccountId);
-        cmd.Parameters.AddWithValue("now", utcNow);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var ids = new List<Guid>();
         while (await reader.ReadAsync(ct)) ids.Add(reader.GetGuid(0));

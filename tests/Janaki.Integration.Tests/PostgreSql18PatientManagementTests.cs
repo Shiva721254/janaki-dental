@@ -29,7 +29,7 @@ public sealed class PostgreSql18PatientManagementTests : IAsyncLifetime
 
     private const string AssignmentSql = """
         INSERT INTO appointments.appointment (appointment_id, patient_id, dentist_account_id, chair_number, start_utc, end_utc, status)
-        VALUES (@id, @patient, @dentist, 1, @start, @end, 'scheduled');
+        VALUES (@id, @patient, @dentist, 1, @start, @end, @status);
         """;
 
     public async Task InitializeAsync()
@@ -116,7 +116,7 @@ public sealed class PostgreSql18PatientManagementTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DentistReadsOnlyPatientsWithCurrentOrUpcomingAssignment()
+    public async Task DentistReadsOnlyAssignedPatients()
     {
         using var provider = BuildProvider();
         using var scope = provider.CreateScope();
@@ -127,6 +127,23 @@ public sealed class PostgreSql18PatientManagementTests : IAsyncLifetime
         var other = await CreateAcceptedAsync(patients, receptionist, Sample() with { ConfirmDuplicate = true });
         await AssignAsync(assigned.PatientId, dentist);
         await AssertDentistRestrictionsAsync(patients, dentist, assigned.PatientId, other.PatientId);
+    }
+
+    [Theory]
+    [InlineData("completed", true)]
+    [InlineData("scheduled", true)]
+    [InlineData("cancelled", false)]
+    [InlineData("no_show", false)]
+    public async Task DentistKeepsAccessAfterAVisitThatTookPlace(string status, bool allowed)
+    {
+        using var provider = BuildProvider();
+        using var scope = provider.CreateScope();
+        var receptionist = await SeedStaffAsync(scope.ServiceProvider, ClinicRole.Receptionist);
+        var dentist = await SeedStaffAsync(scope.ServiceProvider, ClinicRole.Dentist);
+        var patients = scope.ServiceProvider.GetRequiredService<IPatientManagementPort>();
+        var patient = await CreateAcceptedAsync(patients, receptionist, Sample());
+        await AssignAsync(patient.PatientId, dentist, startsInHours: -24 * 400, status);
+        Assert.Equal(allowed ? 1 : 0, (await patients.SearchAsync(dentist, "", CancellationToken.None)).Count);
     }
 
     private static async Task AssertDentistRestrictionsAsync(IPatientManagementPort patients, Guid dentist, Guid assigned, Guid other)
@@ -289,18 +306,19 @@ public sealed class PostgreSql18PatientManagementTests : IAsyncLifetime
         return services.BuildServiceProvider();
     }
 
-    private async Task AssignAsync(Guid patient, Guid dentist)
+    private async Task AssignAsync(Guid patient, Guid dentist, int startsInHours = 1, string status = "scheduled")
     {
         await using var connection = new NpgsqlConnection(RuntimeConnectionString());
         await connection.OpenAsync();
         await using var cmd = new NpgsqlCommand(AssignmentSql, connection);
-        AddAssignmentParameters(cmd, patient, dentist);
+        AddAssignmentParameters(cmd, patient, dentist, startsInHours);
+        cmd.Parameters.AddWithValue("status", status);
         await cmd.ExecuteNonQueryAsync();
     }
 
-    private static void AddAssignmentParameters(NpgsqlCommand cmd, Guid patient, Guid dentist)
+    private static void AddAssignmentParameters(NpgsqlCommand cmd, Guid patient, Guid dentist, int startsInHours)
     {
-        var start = DateTimeOffset.UtcNow.AddHours(1);
+        var start = DateTimeOffset.UtcNow.AddHours(startsInHours);
         cmd.Parameters.AddWithValue("id", Guid.NewGuid());
         cmd.Parameters.AddWithValue("patient", patient);
         cmd.Parameters.AddWithValue("dentist", dentist);
