@@ -83,7 +83,7 @@ else
   )
 
   if [[ "${SHARED_MODE}" == "true" ]]; then
-    REQUIRED_VARS+=(SHARED_PROXY_NETWORK)
+    REQUIRED_VARS+=(SHARED_PROXY_PUBLIC_NETWORK SHARED_PROXY_CLINIC_NETWORK)
   else
     REQUIRED_VARS+=(CLINIC_DOMAIN ACME_EMAIL CADDY_IMAGE)
   fi
@@ -126,6 +126,10 @@ else
       fail "Password variable '${pvar}' may contain only letters, digits, '-' and '_' (try: openssl rand -hex 32)"
     fi
   done
+
+  if [[ "${SHARED_MODE}" == "true" && -n "${ENV_MAP[SHARED_PROXY_PUBLIC_NETWORK]:-}" && "${ENV_MAP[SHARED_PROXY_PUBLIC_NETWORK]}" == "${ENV_MAP[SHARED_PROXY_CLINIC_NETWORK]:-}" ]]; then
+    fail "SHARED_PROXY_PUBLIC_NETWORK and SHARED_PROXY_CLINIC_NETWORK must be distinct (public website must not share a network with clinic-api)"
+  fi
 
   if [[ -n "${ENV_MAP[CLINIC_DB_APP_PASSWORD]:-}" && "${ENV_MAP[CLINIC_DB_APP_PASSWORD]}" == "${ENV_MAP[PUBLIC_DB_APP_PASSWORD]:-}" ]]; then
     fail "CLINIC_DB_APP_PASSWORD and PUBLIC_DB_APP_PASSWORD must be distinct (ADR-04 isolation)"

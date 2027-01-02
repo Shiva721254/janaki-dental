@@ -106,4 +106,19 @@ for db in clinic public; do
   done
 done
 
-echo "PASS: the STRATO stack starts, creates an owner and accepts a sign-in."
+echo "8. Checking public-web cannot reach clinic-api (with positive control)..."
+public_can_connect() {
+  compose exec -T public-web timeout 2 bash -c "exec 3<>/dev/tcp/$1/$2" >/dev/null 2>&1
+}
+public_can_connect public-db 5432 || { echo "ERROR: positive control failed — public-web could not reach public-db:5432" >&2; exit 1; }
+clinic_cid="$(compose ps -q clinic-api)"
+clinic_ips="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "${clinic_cid}")"
+test -n "${clinic_ips// /}" || { echo "ERROR: could not resolve clinic-api IP addresses" >&2; exit 1; }
+for target in clinic-api janaki-staging-clinic ${clinic_ips}; do
+  if public_can_connect "${target}" 8080; then
+    echo "ERROR: public-web reached clinic-api via ${target}:8080" >&2
+    exit 1
+  fi
+done
+
+echo "PASS: the STRATO stack starts, creates an owner, isolates public-web from clinic-api and accepts a sign-in."

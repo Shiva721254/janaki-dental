@@ -84,7 +84,7 @@ services:
         condition: service_healthy
     networks:
       - clinic-net
-      - proxy-net
+      - clinic-proxy-net
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -107,7 +107,7 @@ services:
         condition: service_healthy
     networks:
       - public-net
-      - proxy-net
+      - public-proxy-net
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -132,7 +132,8 @@ services:
       - clinic-api
       - public-web
     networks:
-      - proxy-net
+      - clinic-proxy-net
+      - public-proxy-net
     security_opt:
       - no-new-privileges:true
 
@@ -150,5 +151,7 @@ networks:
   public-net:
     driver: bridge
     internal: true
-  proxy-net:
+  clinic-proxy-net:
+    driver: bridge
+  public-proxy-net:
     driver: bridge
