@@ -2,7 +2,18 @@
 @{
     ViewData["Title"] = "Contact";
     ViewData["Description"] = "Synthetic contact and opening-hours placeholders for Janaki Dental Clinic.";
+    if (Site.Value.IsPublished)
+    {
+        ViewData["Title"] = "Contact and opening hours";
+        ViewData["Description"] = "Phone number, email address, location and opening hours of Janaki Dental Clinic in Tripureswor, Kathmandu.";
+    }
 }
+@if (Site.Value.IsPublished)
+{
+<partial name="_LiveContact" />
+}
+else
+{
 <header class="page-intro">
   <h1>Contact and opening hours</h1>
   <p class="lede">Details from the clinic’s existing website; confirmation is required before publication.</p>
@@ -17,3 +28,4 @@
   <div><h2>Visit request preview</h2><p>Explore the request journey with fictional information only.</p></div>
   <a class="button" asp-page="/Request">Try a synthetic visit request</a>
 </section>
+}

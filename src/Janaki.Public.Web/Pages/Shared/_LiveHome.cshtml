@@ -1,0 +1,25 @@
+<section class="hero home-hero" aria-labelledby="home-title">
+  <div class="hero-copy">
+    <p class="eyebrow">Janaki Dental Clinic · @PublishedClinicReference.Location</p>
+    <h1 id="home-title">Your smile deserves care.</h1>
+    <p class="lede">Do you have a question, or would you like to plan a visit? Call us, and we will find a time together.</p>
+    <div class="actions">
+      <a class="button" href="@PublishedClinicReference.TelephoneLink">Call @PublishedClinicReference.Telephone</a>
+      <a asp-page="/Treatments" class="secondary">See our treatments</a>
+    </div>
+    <p class="hero-note">Open: @PublishedClinicReference.OpeningHours</p>
+  </div>
+  <figure class="hero-media">
+    <img src="/images/dental-room-concept.jpg" width="1200" height="800" alt="Illustration of a bright dental treatment room with a cream dental chair" fetchpriority="high" />
+    <figcaption>Computer-made illustration, not a photo of our clinic.</figcaption>
+  </figure>
+</section>
+<partial name="_ServiceCards" />
+<section class="visit-guide" aria-labelledby="visit-title">
+  <div>
+    <h2 id="visit-title" class="section-title">Visit us</h2>
+    <p>Please call before you come, so that we can reserve time for you.</p>
+    <div class="actions"><a asp-page="/Contact" class="secondary">Contact and opening hours</a></div>
+  </div>
+  <partial name="_LiveContactDetails" />
+</section>

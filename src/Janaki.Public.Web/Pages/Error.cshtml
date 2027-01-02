@@ -3,5 +3,5 @@
     ViewData["Title"] = "Unavailable";
 }
 <h1>Something went wrong</h1>
-<p role="alert">This preview is temporarily unavailable. No appointment has been confirmed.</p>
+<p role="alert">@(Site.Value.IsPublished ? "This page is temporarily unavailable. Please try again, or call the clinic." : "This preview is temporarily unavailable. No appointment has been confirmed.")</p>
 <a asp-page="/Index">Return home</a>

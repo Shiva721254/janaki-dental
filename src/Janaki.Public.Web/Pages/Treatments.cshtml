@@ -2,7 +2,18 @@
 @{
     ViewData["Title"] = "Treatments";
     ViewData["Description"] = "Synthetic treatment catalogue and pricing placeholders for Janaki Dental Clinic.";
+    if (Site.Value.IsPublished)
+    {
+        ViewData["Title"] = "Treatments";
+        ViewData["Description"] = "Dental treatments at Janaki Dental Clinic in Kathmandu, from root canal treatment to orthodontics and implants.";
+    }
 }
+@if (Site.Value.IsPublished)
+{
+<partial name="_LiveTreatments" />
+}
+else
+{
 <header class="page-intro">
   <h1>Treatments and pricing</h1>
   <p class="lede">Service categories from the clinic’s existing website. Availability, descriptions and prices require confirmation before publication.</p>
@@ -12,3 +23,4 @@
   <div><h2>Planning a visit?</h2><p>Final prices are subject to examination. No medical advice or confirmed pricing is provided in this preview.</p></div>
   <a class="button" asp-page="/Request">Request a visit</a>
 </section>
+}

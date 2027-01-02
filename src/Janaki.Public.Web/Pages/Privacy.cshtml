@@ -3,7 +3,18 @@
 @{
     ViewData["Title"] = "Privacy";
     ViewData["Description"] = "Privacy boundaries for fictional visit requests and the synthetic website preview.";
+    if (Site.Value.IsPublished)
+    {
+        ViewData["Title"] = "Privacy";
+        ViewData["Description"] = "What the Janaki Dental Clinic website does and does not do with your information.";
+    }
 }
+@if (Site.Value.IsPublished)
+{
+<partial name="_LivePrivacy" />
+}
+else
+{
 <article class="prose">
   <header class="page-intro">
     <h1>Privacy in this preview</h1>
@@ -14,3 +25,4 @@
   <h2>What this preview does not do</h2>
   <p>It does not access clinic records, send messages, track visitors, confirm appointments or collect real patient data. The real retention policy and contact details require owner and privacy review before publication.</p>
 </article>
+}

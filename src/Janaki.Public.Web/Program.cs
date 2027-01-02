@@ -24,7 +24,8 @@ public sealed class Program
     private static void ConfigurePipeline(WebApplication app)
     {
         app.UseExceptionHandler("/Error");
-        app.Use(ApplyPreviewHeadersAsync);
+        app.Use(ApplySecurityHeadersAsync);
+        app.Use(PublishedSite.ApplyAsync);
         app.UseStaticFiles();
         app.UseRouting();
         app.MapRazorPages();
@@ -37,10 +38,8 @@ public sealed class Program
             ? Results.Content(options.Value.BuildSitemapXml(), "application/xml")
             : Results.NotFound();
 
-    private static Task ApplyPreviewHeadersAsync(HttpContext context, Func<Task> next)
+    private static Task ApplySecurityHeadersAsync(HttpContext context, Func<Task> next)
     {
-        context.Response.Headers.CacheControl = "no-store";
-        context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
