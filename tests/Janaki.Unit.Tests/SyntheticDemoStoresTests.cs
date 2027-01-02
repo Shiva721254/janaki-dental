@@ -85,7 +85,7 @@ public sealed class SyntheticDemoStoresTests
 
         await appointments.TryInsertAsync(active, CancellationToken.None);
         await appointments.TryInsertAsync(CreateAppointment(2, now.AddMinutes(10), now.AddMinutes(40), dentistId, AppointmentStatus.Cancelled), CancellationToken.None);
-        var assigned = await assignments.GetAssignedPatientIdsAsync(dentistId, now, CancellationToken.None);
+        var assigned = await assignments.GetAssignedPatientIdsAsync(dentistId, CancellationToken.None);
         Assert.Equal([active.PatientId], assigned);
     }
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts deploy/strato-vps/ exactly as the README describes, with random secrets and invented domains.
-# Then creates the first owner and signs in over HTTPS. Uses a temporary copy and host ports 80/443.
+# Then creates the first owner and signs in over HTTPS. Uses a temporary copy. Host ports are 18081/18443,
+# because 443 can already be taken on a shared CI machine; the real server file keeps 80/443.
 set -euo pipefail
 
 CLINIC_IMG="${1:-janaki-clinic-api:ci}"
@@ -44,6 +45,9 @@ set_env JANAKI_PUBLIC_IMAGE "${PUBLIC_IMG}"
 # Only difference from the real server: Caddy signs its own certificates instead of asking Let's Encrypt.
 sed 's|^\temail .*|\tlocal_certs|' "${STACK}/Caddyfile.example" > "${STACK}/Caddyfile"
 
+sed -i -e 's|"80:80"|"127.0.0.1:18081:80"|' -e 's|"443:443"|"127.0.0.1:18443:443"|' -e '/"443:443\/udp"/d' "${STACK}/docker-compose.strato.yml"
+grep -q '127.0.0.1:18443:443' "${STACK}/docker-compose.strato.yml"
+
 echo "2. Running the preflight check..."
 bash "${STACK}/preflight-check.sh"
 
@@ -58,8 +62,8 @@ for _ in $(seq 1 30); do
 done
 cat > "${WORK}/.curlrc" <<EOF
 cacert = "${CA}"
-resolve = "strato.test:443:127.0.0.1"
-resolve = "${CLINIC_HOST}:443:127.0.0.1"
+connect-to = "strato.test:443:127.0.0.1:18443"
+connect-to = "${CLINIC_HOST}:443:127.0.0.1:18443"
 noproxy = "strato.test,${CLINIC_HOST}"
 max-time = 20
 EOF

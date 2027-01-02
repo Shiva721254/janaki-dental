@@ -85,7 +85,7 @@ extend the window. This default remains fixed pending V18.
 Schedule spans today in Asia/Kathmandu through the following six calendar days
 (half-open overlap); Dentist-only users see their own appointments. Receptionist
 and Administrator receive patient demographics/contact fields for the included
-noncancelled/non-no-show schedule patients, Dentist only those currently assigned,
+noncancelled/non-no-show schedule patients, Dentist only those with a booked or past visit (not cancelled or missed),
 and DentalAssistant/Owner no patient demographics absent another authorized role.
 No unrestricted patient registry export or clinical data. Treatment definitions
 include inactive historical references. Row versions and exact NPR fees are

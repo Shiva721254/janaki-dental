@@ -20,7 +20,7 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
     }
 
     [Fact]
-    public async Task JdcV13ExpiredCompletedVisitPreservesAppointmentReviewWithoutPatientAssignment()
+    public async Task JdcV13PastCompletedVisitKeepsAppointmentReviewAndPatientAccess()
     {
         using var provider = BuildProvider();
         using var scope = provider.CreateScope();
@@ -28,7 +28,7 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
         var request = JdcV13BookingAt(setup, DateTimeOffset.UtcNow.AddHours(-2), 30);
         var completed = await JdcV13CompleteAsync(AppointmentService(scope), setup.Reception, request);
         await JdcV13AssertCompletedReviewAsync(AppointmentService(scope), setup, request, completed);
-        await JdcV13AssertUnassignedReadAsync(scope, setup.Dentist, setup.Patient);
+        await JdcV13AssertAssignedReadAsync(scope, setup.Dentist, setup.Patient);
         await JdcV13AssertAssignedReadAsync(scope, setup.Reception, setup.Patient);
     }
 
