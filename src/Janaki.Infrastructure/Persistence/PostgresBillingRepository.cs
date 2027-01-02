@@ -10,6 +10,19 @@ internal sealed class PostgresBillingRepository(PostgresClinicTransactionScope s
 {
     private const string InvoiceColumns = "invoice_id, patient_id, visit_id, serial_number, status, lines_json, subtotal_npr, discount_total_npr, net_total_npr, notes, created_by_account_id, created_utc, issued_utc, row_version";
     private const string PaymentColumns = "payment_id, operation_id, payload_hash, invoice_id, patient_id, method, amount_npr, status, is_overpayment_hold, reference, destination_label, evidence_note, recorded_by_account_id, recorded_utc, reconciled_by_account_id, reconciled_utc";
+    private const string PaymentSelect = $"""
+        SELECT {PaymentColumns},
+            (SELECT COALESCE(SUM(a.amount_npr), 0) FROM billing.billing_adjustment a
+             WHERE a.target_payment_id = p.payment_id AND a.adjustment_type = 'reversal' AND a.status = 'approved') AS reversed_npr
+        FROM billing.payment p
+        """;
+    private const string ListPaymentsByInvoicesSql = $"{PaymentSelect} WHERE p.invoice_id = ANY(@ids) ORDER BY p.recorded_utc, p.payment_id;";
+    private const string ListPaymentsByRecordedDateSql = $"""
+        {PaymentSelect}
+        WHERE p.recorded_utc >= @start AND p.recorded_utc < @end
+            AND EXISTS (SELECT 1 FROM billing.invoice i WHERE i.invoice_id = p.invoice_id AND i.status = 'issued')
+        ORDER BY p.recorded_utc, p.payment_id;
+        """;
     private const string AdjustmentColumns = "adjustment_id, invoice_id, target_payment_id, adjustment_type, amount_npr, reason, status, requested_by_account_id, requested_utc, decided_by_account_id, decided_utc, decision_note";
 
     private const string ListInvoicesByDateSql = """
@@ -68,6 +81,13 @@ internal sealed class PostgresBillingRepository(PostgresClinicTransactionScope s
     public Task<InvoiceRecord?> FindInvoiceAsync(Guid invoiceId, CancellationToken ct) =>
         ReadSingleAsync($"SELECT {InvoiceColumns} FROM billing.invoice WHERE invoice_id=@id;", invoiceId, MapInvoice, ct);
 
+    public async Task<InvoiceRecord?> FindInvoiceForUpdateAsync(Guid invoiceId, CancellationToken ct)
+    {
+        await using var cmd = scope.CreateRequiredCommand($"SELECT {InvoiceColumns} FROM billing.invoice WHERE invoice_id=@id FOR UPDATE;");
+        cmd.Parameters.AddWithValue("id", invoiceId);
+        return (await ReadRowsAsync(cmd, MapInvoice, ct)).SingleOrDefault();
+    }
+
     public Task<IReadOnlyList<InvoiceRecord>> ListInvoicesByPatientAsync(Guid patientId, CancellationToken ct) =>
         ReadListAsync($"SELECT {InvoiceColumns} FROM billing.invoice WHERE patient_id=@id ORDER BY created_utc, invoice_id;", patientId, MapInvoice, ct);
 
@@ -76,10 +96,7 @@ internal sealed class PostgresBillingRepository(PostgresClinicTransactionScope s
         await using var cmd = scope.CreateCommand(ListInvoicesByDateSql);
         cmd.Parameters.AddWithValue("start", startUtc);
         cmd.Parameters.AddWithValue("end", endUtc);
-        await using var reader = await cmd.ExecuteReaderAsync(ct);
-        var rows = new List<InvoiceRecord>();
-        while (await reader.ReadAsync(ct)) rows.Add(MapInvoice(reader));
-        return rows;
+        return await ReadRowsAsync(cmd, MapInvoice, ct);
     }
 
     public async Task<string> AllocateNextInvoiceSerialAsync(DateOnly clinicDate, CancellationToken ct)
@@ -107,13 +124,28 @@ internal sealed class PostgresBillingRepository(PostgresClinicTransactionScope s
     }
 
     public Task<PaymentRecord?> FindPaymentAsync(Guid paymentId, CancellationToken ct) =>
-        ReadSingleAsync($"SELECT {PaymentColumns} FROM billing.payment WHERE payment_id=@id;", paymentId, MapPayment, ct);
+        ReadSingleAsync($"{PaymentSelect} WHERE p.payment_id=@id;", paymentId, MapPayment, ct);
 
     public Task<PaymentRecord?> FindPaymentByOperationIdAsync(Guid operationId, CancellationToken ct) =>
-        ReadSingleAsync($"SELECT {PaymentColumns} FROM billing.payment WHERE operation_id=@id;", operationId, MapPayment, ct);
+        ReadSingleAsync($"{PaymentSelect} WHERE p.operation_id=@id;", operationId, MapPayment, ct);
 
     public Task<IReadOnlyList<PaymentRecord>> ListPaymentsByInvoiceAsync(Guid invoiceId, CancellationToken ct) =>
-        ReadListAsync($"SELECT {PaymentColumns} FROM billing.payment WHERE invoice_id=@id ORDER BY recorded_utc, payment_id;", invoiceId, MapPayment, ct);
+        ReadListAsync($"{PaymentSelect} WHERE p.invoice_id=@id ORDER BY p.recorded_utc, p.payment_id;", invoiceId, MapPayment, ct);
+
+    public async Task<IReadOnlyList<PaymentRecord>> ListPaymentsByInvoicesAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken ct)
+    {
+        await using var cmd = scope.CreateCommand(ListPaymentsByInvoicesSql);
+        cmd.Parameters.AddWithValue("ids", invoiceIds.ToArray());
+        return await ReadRowsAsync(cmd, MapPayment, ct);
+    }
+
+    public async Task<IReadOnlyList<PaymentRecord>> ListPaymentsByRecordedDateAsync(DateTimeOffset startUtc, DateTimeOffset endUtc, CancellationToken ct)
+    {
+        await using var cmd = scope.CreateCommand(ListPaymentsByRecordedDateSql);
+        cmd.Parameters.AddWithValue("start", startUtc);
+        cmd.Parameters.AddWithValue("end", endUtc);
+        return await ReadRowsAsync(cmd, MapPayment, ct);
+    }
 
     public async Task<bool> TryInsertPaymentAsync(PaymentRecord payment, CancellationToken ct)
     {
@@ -167,6 +199,11 @@ internal sealed class PostgresBillingRepository(PostgresClinicTransactionScope s
     {
         await using var cmd = scope.CreateCommand(sql);
         cmd.Parameters.AddWithValue("id", id);
+        return await ReadRowsAsync(cmd, map, ct);
+    }
+
+    private static async Task<IReadOnlyList<T>> ReadRowsAsync<T>(NpgsqlCommand cmd, Func<NpgsqlDataReader, T> map, CancellationToken ct)
+    {
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var rows = new List<T>();
         while (await reader.ReadAsync(ct)) rows.Add(map(reader));
@@ -272,7 +309,10 @@ internal sealed class PostgresBillingRepository(PostgresClinicTransactionScope s
         r.GetDecimal(6), r.GetString(7), r.GetBoolean(8), r.IsDBNull(9) ? null : r.GetString(9),
         r.IsDBNull(10) ? null : r.GetString(10), r.IsDBNull(11) ? null : r.GetString(11),
         r.GetGuid(12), r.GetFieldValue<DateTimeOffset>(13), r.IsDBNull(14) ? null : r.GetGuid(14),
-        r.IsDBNull(15) ? null : r.GetFieldValue<DateTimeOffset>(15));
+        r.IsDBNull(15) ? null : r.GetFieldValue<DateTimeOffset>(15))
+    {
+        ReversedNpr = r.GetDecimal(16)
+    };
 
     private static BillingAdjustmentRecord MapAdjustment(NpgsqlDataReader r) => new(
         r.GetGuid(0), r.GetGuid(1), r.IsDBNull(2) ? null : r.GetGuid(2), r.GetString(3), r.GetDecimal(4),

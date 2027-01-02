@@ -3,21 +3,24 @@
 @using System.Text
 @using Janaki.Contracts
 @inject ClinicMvpApiClient ApiClient
+@inject NavigationManager Navigation
+@implements IDisposable
 
 <div class="mvp-page">
+    <h1 class="sr-only">Janaki Dental Clinic staff workspace</h1>
     <header class="mvp-header">
         <div class="mvp-header-inner">
             <div class="mvp-brand">
                 <img class="mvp-logo" src="images/brand/website-header.svg" width="120" height="41" alt="Janaki Dental Clinic" />
-                <span class="mvp-env-badge @(liveMode ? "is-live" : string.Empty)">@(liveMode ? "Live" : "Synthetic")</span>
+                <span class="mvp-env-badge @(liveMode ? "is-live" : string.Empty)">@(liveMode ? "Live" : "Practice")</span>
             </div>
 
             <nav class="mvp-nav" aria-label="Clinic workspace sections">
-                <button type="button" class="nav-tab" title="Alt+1" aria-current="@TabCurrent("patients")" @onclick='() => activeTab = "patients"'>Patients</button>
-                <button type="button" class="nav-tab" title="Alt+2" aria-current="@TabCurrent("appointments")" @onclick='() => activeTab = "appointments"'>Schedule</button>
-                <button type="button" class="nav-tab" title="Alt+3" aria-current="@TabCurrent("clinical")" @onclick='() => activeTab = "clinical"'>Clinical</button>
-                <button type="button" class="nav-tab" title="Alt+4" aria-current="@TabCurrent("billing")" @onclick='() => activeTab = "billing"'>Billing</button>
-                <button type="button" class="nav-tab" title="Alt+5" aria-current="@TabCurrent("admin")" @onclick='() => activeTab = "admin"'>Admin</button>
+                <button type="button" class="nav-tab" title="Alt+1" aria-current="@TabCurrent("patients")" @onclick='() => OpenSection("patients")'>Patients</button>
+                <button type="button" class="nav-tab" title="Alt+2" aria-current="@TabCurrent("appointments")" @onclick='() => OpenSection("appointments")'>Schedule</button>
+                <button type="button" class="nav-tab" title="Alt+3" aria-current="@TabCurrent("clinical")" @onclick='() => OpenSection("clinical")'>Clinical</button>
+                <button type="button" class="nav-tab" title="Alt+4" aria-current="@TabCurrent("billing")" @onclick='() => OpenSection("billing")'>Billing</button>
+                <button type="button" class="nav-tab" title="Alt+5" aria-current="@TabCurrent("admin")" @onclick='() => OpenSection("admin")'>Admin</button>
             </nav>
 
             <div class="mvp-right-controls">
@@ -32,8 +35,8 @@
                 <button
                     type="button"
                     class="mvp-session-pill @(liveMode ? "is-live" : string.Empty)"
-                    aria-expanded="@showSessionDrawer"
-                    aria-controls="mvp-session-drawer"
+                    aria-expanded="@(showSessionDrawer ? "true" : "false")"
+                    aria-controls="@(showSessionDrawer ? "mvp-session-drawer" : null)"
                     @onclick="ToggleSessionDrawer">
                     <span class="mvp-pill-dot" aria-hidden="true"></span>
                     <span>@SessionPillLabel</span>
@@ -51,11 +54,11 @@
                         <div class="mvp-drawer-title-row">
                             <strong>@connectionLabel</strong>
                             <span class="mvp-net-badge @(liveMode ? "is-live" : string.Empty)" role="status">
-                                @(liveMode ? "Online · Live API" : "Offline-Safe Mode")
+                                @(liveMode ? "Signed in" : "Not signed in")
                             </span>
                             <span class="mvp-shortcut-hint">Shortcuts: Alt+1..5</span>
                         </div>
-                        <p class="mvp-drawer-note">Fictional Nepal clinic data (NPR). Live <code>/api/v1/*</code> requires an authenticated session; offline sessions fail closed.</p>
+                        <p class="mvp-drawer-note">Sign in to open clinic records. Until then this screen shows invented patients for practice.</p>
                     </div>
                     <button type="button" class="mvp-drawer-close" aria-label="Close session drawer" @onclick="ToggleSessionDrawer">✕</button>
                 </div>
@@ -68,6 +71,8 @@
                     IsBusy="@isAuthBusy"
                     StatusMessage="@authStatus"
                     ErrorMessage="@authError"
+                    RememberedDeviceId="@rememberedDeviceId"
+                    OnForgetDevice="HandleForgetDeviceAsync"
                     OnLogin="HandleLoginAsync"
                     OnLogout="HandleLogoutAsync" />
 
@@ -80,27 +85,46 @@
                         </select>
                     </div>
                     <button type="button" class="sync-btn" @onclick="TrySyncLiveApiAsync" disabled="@(isBusy || isAuthBusy)">
-                        @(isBusy ? "Checking API…" : "Sync Live /api/v1/*")
+                        @(isBusy ? "Loading…" : "Reload clinic data")
                     </button>
                 </div>
             </div>
         </section>
     }
 
-    @if (!string.IsNullOrWhiteSpace(ActiveAllergySummary))
+    @if (!liveMode)
     {
-        <div class="mvp-allergy-strip" role="alert">
-            <div class="mvp-allergy-inner">
-                <span class="mvp-allergy-dot" aria-hidden="true"></span>
-                <strong>Allergy Alert:</strong>
-                <span>@ActiveAllergySummary</span>
+        <div class="mvp-notice-strip" role="status">
+            <div class="mvp-notice-inner">
+                <strong>@(authUnavailable ? "No connection to the clinic server." : "Practice mode.")</strong>
+                <span>These patients are invented and nothing you enter is kept. @(authUnavailable ? "Reconnect, then sign in to open clinic records." : "Sign in to work with clinic records.")</span>
+            </div>
+        </div>
+    }
+    else if (loadWarnings.Count > 0)
+    {
+        <div class="mvp-notice-strip is-warning" role="alert">
+            <div class="mvp-notice-inner">
+                <strong>Some information is not shown.</strong>
+                <span>@string.Join(" ", loadWarnings.Select(w => $"{w.Key}: {w.Value}"))</span>
+                <button type="button" class="mvp-retry-btn" @onclick="TrySyncLiveApiAsync" disabled="@isBusy">Try again</button>
             </div>
         </div>
     }
 
-    <main class="mvp-shell" @onkeydown="HandleWorkspaceKeyDown">
-        @if (activeTab == "patients")
-        {
+    @if (ActiveAllergy is { } allergy)
+    {
+        <div class="mvp-allergy-strip @AllergyCss(allergy.State)" role="@(allergy.State == AllergyState.Present ? "alert" : "status")">
+            <div class="mvp-allergy-inner">
+                <span class="mvp-allergy-dot" aria-hidden="true"></span>
+                <strong>Allergies — @SelectedPatient?.FullName:</strong>
+                <span>@allergy.Text</span>
+            </div>
+        </div>
+    }
+
+    <main class="mvp-shell" @key="CurrentSessionKey" @onkeydown="HandleWorkspaceKeyDown">
+        <div class="mvp-section" hidden="@IsHidden("patients")">
             <section class="tab-content" aria-label="Patients and treatment catalogue">
                 <div class="mvp-subpills" role="tablist" aria-label="Patients section views">
                     <button type="button" role="tab" aria-selected="@IsPatientsSubTab("directory")" @onclick='() => patientsSubTab = "directory"'>Patients</button>
@@ -118,23 +142,24 @@
                         OnCreatePatient="HandleCreatePatientAsync"
                         OnUpdatePatient="HandleUpdatePatientAsync"
                         OnSelectPatient="HandleSelectPatientAsync"
+                        OnSearchRegister="HandleSearchRegisterAsync"
+                        CanSearchRegister="liveMode"
                         OnOpenClinical="HandleOpenClinicalAsync"
                         OnOpenBilling="HandleOpenBillingAsync" />
                 }
                 else
                 {
                     <CatalogueManagerPanel
-                        Treatments="catalogueTreatments"
+                        Treatments="ActiveTreatments"
                         IsBusy="isBusy"
                         StatusMessage="@catalogueStatus"
                         ErrorMessage="@catalogueError"
-                        OnAddTreatment="HandleAddTreatment"
-                        OnToggleActive="HandleToggleTreatmentActive" />
+                        OnAddTreatment="HandleAddTreatmentAsync"
+                        OnToggleActive="HandleToggleTreatmentAsync" />
                 }
             </section>
-        }
-        else if (activeTab == "appointments")
-        {
+        </div>
+        <div class="mvp-section" hidden="@IsHidden("appointments")">
             <section class="tab-content" aria-label="Clinic schedule and recalls">
                 <div class="mvp-subpills" role="tablist" aria-label="Schedule section views">
                     <button type="button" role="tab" aria-selected="@IsScheduleSubTab("day")" @onclick='() => scheduleSubTab = "day"'>Day Schedule</button>
@@ -147,10 +172,11 @@
                         ActivePatient="SelectedPatient"
                         Patients="ActivePatients"
                         Appointments="ActiveAppointments"
-                        VisitRequests="store.VisitRequests"
+                        VisitRequests="ActiveVisitRequests"
+                        Dentists="liveDentists"
+                        Treatments="BookableTreatments"
+                        RequireDentist="liveMode"
                         ClinicDate="clinicDate"
-                        BaseClinicDate="ClinicMvpSyntheticStore.DefaultClinicDate"
-                        SelectedDayKey="@selectedDayKey"
                         OnDayChanged="OnDayChangedAsync"
                         CurrentActorId="CurrentActorId"
                         IsBusy="isBusy"
@@ -165,19 +191,25 @@
                     <RecallRemindersPanel
                         ActivePatient="SelectedPatient"
                         Patients="ActivePatients"
-                        Recalls="recalls"
+                        Recalls="ActiveRecalls"
                         ClinicDate="clinicDate"
                         IsBusy="isBusy"
                         StatusMessage="@recallStatus"
                         ErrorMessage="@recallError"
-                        OnCreateRecall="HandleCreateRecall"
-                        OnUpdateStatus="HandleUpdateRecallStatus" />
+                        OnCreateRecall="HandleCreateRecallAsync"
+                        OnUpdateStatus="HandleUpdateRecallStatusAsync" />
                 }
             </section>
-        }
-        else if (activeTab == "clinical")
-        {
+        </div>
+        <div class="mvp-section" hidden="@IsHidden("clinical")">
+            @if (!Can(ClinicPermissions.ClinicalRead))
+            {
+                <p class="mvp-role-note" role="status">Your role does not include medical records.</p>
+            }
+            else
+            {
             <ClinicalWorkspacePanel
+                @key="SelectedPatient?.PatientId"
                 Patient="SelectedPatient"
                 MedicalHistory="PatientHistory"
                 DentalChart="PatientChart"
@@ -195,10 +227,17 @@
                 OnCreateTreatmentPlan="HandleCreatePlanAsync"
                 OnUpdatePlanStep="HandleUpdatePlanStepAsync"
                 OnCorrectImageLink="HandleCorrectImageLinkAsync" />
-        }
-        else if (activeTab == "billing")
-        {
+            }
+        </div>
+        <div class="mvp-section" hidden="@IsHidden("billing")">
+            @if (!CanUseBilling)
+            {
+                <p class="mvp-role-note" role="status">Your role does not include billing.</p>
+            }
+            else
+            {
             <BillingWorkspacePanel
+                @key="SelectedPatient?.PatientId"
                 Patient="SelectedPatient"
                 Invoices="PatientInvoices"
                 Payments="PatientPayments"
@@ -213,16 +252,16 @@
                 OnReconcilePayment="HandleReconcilePaymentAsync"
                 OnRequestAdjustment="HandleRequestAdjustmentAsync"
                 OnDecideAdjustment="HandleDecideAdjustmentAsync" />
-        }
-        else if (activeTab == "admin")
-        {
+            }
+        </div>
+        <div class="mvp-section" hidden="@IsHidden("admin")">
             <AdminSummaryPanel
                 Summary="ActiveDailySummary"
                 RangeReport="ActiveRangeReport"
                 PatientStatement="ActivePatientStatement"
                 ActivePatient="SelectedPatient"
-                ExportManifest="activeExportManifest"
-                AuditTrail="auditEvents"
+                ExportManifest="ActiveExportManifest"
+                AuditTrail="ActiveAuditTrail"
                 Devices="ActiveDevices"
                 LastCreatedAccount="lastCreatedStaffAccount"
                 IsLiveMode="liveMode"
@@ -233,8 +272,8 @@
                 OnBlockDevice="HandleBlockDeviceAsync"
                 OnCreateStaffAccount="HandleCreateStaffAccountAsync"
                 OnDismissCreatedAccount="HandleDismissCreatedAccount"
-                OnRangeChanged="HandleReportRangeChanged" />
-        }
+                OnRangeChanged="HandleReportRangeChangedAsync" />
+        </div>
     </main>
 </div>
 
@@ -250,8 +289,8 @@
     private IReadOnlyList<ClinicalImageMetadataDto> liveImages = [];
     private IReadOnlyList<InvoiceDto> liveInvoices = [];
     private IReadOnlyList<DeviceSummaryDto> liveDevices = [];
-    private readonly List<PaymentDto> livePayments = [];
-    private readonly List<BillingAdjustmentDto> liveAdjustments = [];
+    private IReadOnlyList<PaymentDto> livePayments = [];
+    private IReadOnlyList<BillingAdjustmentDto> liveAdjustments = [];
     private readonly List<DeviceSummaryDto> syntheticDevices = [];
     private CreatedStaffAccountDto? lastCreatedStaffAccount;
 
@@ -263,11 +302,12 @@
     private bool showSessionDrawer;
     private string selectedPatientIdString = string.Empty;
     private string actorRole = "maker";
-    private string selectedDayKey = "day1";
+    private DateOnly clinicDate = ClinicMvpSyntheticStore.DefaultClinicDate;
     private bool liveMode;
     private bool isBusy;
     private bool isAuthBusy;
-    private string connectionLabel = "Synthetic Demo Mode (Offline-Safe / Fail-Closed)";
+    private const string PracticeLabel = "Practice mode (invented patients)";
+    private string connectionLabel = PracticeLabel;
     private string? authStatus;
     private string? authError;
     private string? patientStatus;
@@ -289,29 +329,13 @@
     private DateOnly reportFromDate = ClinicMvpSyntheticStore.DefaultClinicDate.AddDays(-30);
     private DateOnly reportToDate = ClinicMvpSyntheticStore.DefaultClinicDate;
 
-    private BillingDailySummaryDto ActiveDailySummary => BuildDailySummary();
-    private BillingRangeReportDto ActiveRangeReport => BuildRangeReport();
+    private BillingDailySummaryDto? ActiveDailySummary => liveMode ? liveDailySummary : BuildDailySummary();
+    private BillingRangeReportDto? ActiveRangeReport => liveMode ? liveRangeReport : BuildRangeReport();
     private PatientStatementDto? ActivePatientStatement => BuildPatientStatement();
 
     private string SessionPillLabel => liveMode
-        ? "Connected"
-        : actorRole == "checker" ? "Demo · Checker" : "Demo · Maker";
-
-    private string? ActiveAllergySummary
-    {
-        get
-        {
-            var latest = PatientHistory
-                .Where(e => e.Category == ClinicalHistoryCategory.Allergies)
-                .OrderByDescending(e => e.RecordedUtc)
-                .FirstOrDefault();
-            return latest?.Status == ClinicalHistoryStatus.Present ? latest.Summary : null;
-        }
-    }
-
-    private DateOnly clinicDate => selectedDayKey == "day2"
-        ? ClinicMvpSyntheticStore.DefaultClinicDate.AddDays(1)
-        : ClinicMvpSyntheticStore.DefaultClinicDate;
+        ? "Signed in"
+        : actorRole == "checker" ? "Practice · Checker" : "Practice · Maker";
 
     private Guid CurrentActorId => activeSession?.AccountId ?? (actorRole == "checker"
         ? ClinicMvpSyntheticStore.CheckerActorId
@@ -325,12 +349,12 @@
         ? ActivePatients.FirstOrDefault(p => p.PatientId == id) ?? ActivePatients.FirstOrDefault()
         : ActivePatients.FirstOrDefault();
 
-    private IReadOnlyList<MedicalHistoryEntryDto> PatientHistory => SelectedPatient is null ? [] : liveMode ? liveHistory : store.MedicalHistory.Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
-    private IReadOnlyList<DentalChartEntryDto> PatientChart => SelectedPatient is null ? [] : liveMode ? liveChart : store.DentalChart.Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
-    private IReadOnlyList<ClinicalVisitDto> PatientVisits => SelectedPatient is null ? [] : liveMode ? liveVisits : store.Visits.Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
-    private IReadOnlyList<TreatmentPlanDto> PatientPlans => SelectedPatient is null ? [] : liveMode ? livePlans : store.TreatmentPlans.Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
-    private IReadOnlyList<ClinicalImageMetadataDto> PatientImages => SelectedPatient is null ? [] : liveMode ? liveImages : store.Images.Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
-    private IReadOnlyList<InvoiceDto> PatientInvoices => SelectedPatient is null ? [] : liveMode ? liveInvoices : store.Invoices.Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
+    private IReadOnlyList<MedicalHistoryEntryDto> PatientHistory => SelectedPatient is null ? [] : (liveMode ? liveHistory : store.MedicalHistory).Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
+    private IReadOnlyList<DentalChartEntryDto> PatientChart => SelectedPatient is null ? [] : (liveMode ? liveChart : store.DentalChart).Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
+    private IReadOnlyList<ClinicalVisitDto> PatientVisits => SelectedPatient is null ? [] : (liveMode ? liveVisits : store.Visits).Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
+    private IReadOnlyList<TreatmentPlanDto> PatientPlans => SelectedPatient is null ? [] : (liveMode ? livePlans : store.TreatmentPlans).Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
+    private IReadOnlyList<ClinicalImageMetadataDto> PatientImages => SelectedPatient is null ? [] : (liveMode ? liveImages : store.Images).Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
+    private IReadOnlyList<InvoiceDto> PatientInvoices => SelectedPatient is null ? [] : (liveMode ? liveInvoices : store.Invoices).Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
     private IReadOnlyList<PaymentDto> PatientPayments => SelectedPatient is null ? [] : liveMode ? livePayments.Where(x => x.PatientId == SelectedPatient.PatientId).ToArray() : store.Payments.Where(x => x.PatientId == SelectedPatient.PatientId).ToArray();
     private IReadOnlyList<BillingAdjustmentDto> PatientAdjustments => SelectedPatient is null ? [] : (liveMode ? liveAdjustments : store.Adjustments).Where(a => PatientInvoices.Any(i => i.InvoiceId == a.InvoiceId)).ToArray();
 
@@ -339,6 +363,8 @@
         selectedPatientIdString = store.Patients.FirstOrDefault()?.PatientId.ToString() ?? string.Empty;
         SeedAdminOperations();
         SeedCatalogueAndRecalls();
+        ListenForSectionLinks();
+        await LoadRememberedDeviceAsync();
         await TryRestoreSessionAsync();
     }
 
@@ -357,19 +383,20 @@
 
     private string IsScheduleSubTab(string tab) => scheduleSubTab == tab ? "true" : "false";
 
-    private int PendingRecallCount => recalls.Count(r => r.Status == RecallStatus.Pending);
+    private int PendingRecallCount => ActiveRecalls.Count(r => r.Status == RecallStatus.Pending);
 
     private void ToggleSessionDrawer() => showSessionDrawer = !showSessionDrawer;
 
     private void HandleWorkspaceKeyDown(KeyboardEventArgs e)
     {
         if (!e.AltKey || e.CtrlKey || e.MetaKey) return;
-        if (ShortcutTabs.TryGetValue(e.Key, out var tab)) activeTab = tab;
+        if (ShortcutTabs.TryGetValue(e.Key, out var tab)) OpenSection(tab);
     }
 
     private async Task OnPatientSelectionChangedAsync(string value)
     {
         selectedPatientIdString = value;
+        ClearSelectedPatientState();
         if (liveMode) await LoadSelectedPatientLiveDataAsync();
     }
 
@@ -378,26 +405,30 @@
     private async Task HandleOpenClinicalAsync(Guid patientId)
     {
         await OnPatientSelectionChangedAsync(patientId.ToString());
-        activeTab = "clinical";
+        OpenSection("clinical");
     }
 
     private async Task HandleOpenBillingAsync(Guid patientId)
     {
         await OnPatientSelectionChangedAsync(patientId.ToString());
-        activeTab = "billing";
+        OpenSection("billing");
     }
 
-    private async Task OnDayChangedAsync(string value)
+    private async Task OnDayChangedAsync(DateOnly value)
     {
-        selectedDayKey = value;
-        if (liveMode) await LoadLiveAppointmentsAsync();
+        clinicDate = value;
+        if (!liveMode) return;
+        await LoadLiveAppointmentsAsync();
+        await LoadLiveReportsAsync();
     }
 
     private async Task TryRestoreSessionAsync()
     {
-        var session = await ApiClient.GetCurrentSessionAsync(CancellationToken.None);
+        StaffSessionView? session;
+        try { session = await ApiClient.GetCurrentSessionAsync(CancellationToken.None); }
+        catch (HttpRequestException) { authUnavailable = true; return; }
         if (session is null) return;
-        await ApplyAuthenticatedSessionAsync(session, "Restored active clinic API session.");
+        await ApplyAuthenticatedSessionAsync(session, "Your earlier sign-in is still active.");
     }
 
     private async Task HandleLoginAsync(LoginRequest request)
@@ -408,6 +439,7 @@
         try
         {
             var outcome = await ApiClient.LoginAsync(request, CancellationToken.None);
+            await LoadRememberedDeviceAsync();
             if (outcome.Session is null) { authError = outcome.ErrorMessage ?? "Login failed."; return; }
             await ApplyAuthenticatedSessionAsync(outcome.Session, $"Signed in as {outcome.Session.DisplayName}.");
         }
@@ -418,8 +450,10 @@
     {
         activeSession = session;
         liveMode = true;
+        authUnavailable = false;
         authStatus = message;
-        connectionLabel = $"Connected API Session: {session.DisplayName}";
+        StartLiveDates();
+        connectionLabel = $"Signed in: {session.DisplayName}";
         await LoadLiveWorkspaceDataAsync();
     }
 
@@ -429,8 +463,9 @@
         authError = null;
         try
         {
-            await ApiClient.LogoutAsync(CancellationToken.None);
-            ResetToSyntheticMode("Signed out. Synthetic Demo Mode is active.");
+            var ended = await ApiClient.LogoutAsync(CancellationToken.None);
+            if (!ended) { authError = "Sign-out did not reach the server. Try again before you leave this computer."; return; }
+            ResetToSyntheticMode("Signed out. Practice mode is active.");
         }
         finally { isAuthBusy = false; }
     }
@@ -441,8 +476,10 @@
         liveMode = false;
         ClearLiveCollections();
         ClearLiveAdminState();
+        ClearSelectedPatientState();
+        clinicDate = ClinicMvpSyntheticStore.DefaultClinicDate;
         selectedPatientIdString = store.Patients.FirstOrDefault()?.PatientId.ToString() ?? string.Empty;
-        connectionLabel = "Synthetic Demo Mode (Offline-Safe / Fail-Closed)";
+        connectionLabel = PracticeLabel;
         authStatus = message;
     }
 
@@ -450,28 +487,29 @@
     {
         liveDevices = [];
         lastCreatedStaffAccount = null;
+        ClearLiveReferenceData();
     }
 
     private void ClearLiveCollections()
     {
         livePatients = [];
         liveAppointments = [];
-        liveHistory = [];
-        liveChart = [];
-        liveVisits = [];
-        livePlans = [];
-        liveImages = [];
-        liveInvoices = [];
-        livePayments.Clear();
-        liveAdjustments.Clear();
+        ClearLivePatientRecords();
     }
 
     private async Task TrySyncLiveApiAsync()
     {
         isBusy = true;
         try { await SyncLiveSessionOrFallbackAsync(); }
-        catch (Exception) { ResetToSyntheticMode("Fail-Closed Offline / Unauthenticated — Using Synthetic Demo Store."); }
+        catch (HttpRequestException ex) { ReportUnreachable(ex); }
         finally { isBusy = false; }
+    }
+
+    /// <summary>A short network failure must not sign staff out of their screen or discard typed text.</summary>
+    private void ReportUnreachable(HttpRequestException ex)
+    {
+        if (liveMode) loadWarnings["Connection"] = DescribeFailure(ex);
+        else authError = DescribeFailure(ex);
     }
 
     private async Task SyncLiveSessionOrFallbackAsync()
@@ -479,60 +517,11 @@
         var session = await ApiClient.GetCurrentSessionAsync(CancellationToken.None);
         if (session is null)
         {
-            ResetToSyntheticMode("No active API session — Synthetic Demo Mode remains active.");
+            ResetToSyntheticMode("You are not signed in. Practice mode is active.");
             return;
         }
-        await ApplyAuthenticatedSessionAsync(session, "Synced live /api/v1/* workspace data.");
+        await ApplyAuthenticatedSessionAsync(session, "Clinic data reloaded.");
     }
-
-    private async Task LoadLiveWorkspaceDataAsync()
-    {
-        isBusy = true;
-        try
-        {
-            livePatients = await ApiClient.SearchPatientsAsync(string.Empty, CancellationToken.None);
-            selectedPatientIdString = livePatients.FirstOrDefault()?.PatientId.ToString() ?? string.Empty;
-            connectionLabel = $"Live /api/v1/* Connected ({livePatients.Count} patients)";
-            await LoadLiveAppointmentsAsync();
-            await LoadLiveAuxiliaryDataAsync();
-        }
-        catch (Exception ex) { authError = $"Live sync warning: {ex.Message}"; }
-        finally { isBusy = false; }
-    }
-
-    private async Task LoadLiveAuxiliaryDataAsync()
-    {
-        await TryLoadLiveDevicesAsync();
-        await LoadSelectedPatientLiveDataAsync();
-    }
-
-    private async Task TryLoadLiveDevicesAsync()
-    {
-        try { liveDevices = await ApiClient.ListDevicesAsync(CancellationToken.None); }
-        catch (Exception) { liveDevices = []; }
-    }
-
-    private async Task LoadLiveAppointmentsAsync() =>
-        liveAppointments = await ApiClient.ListAppointmentsAsync(clinicDate, CancellationToken.None);
-
-    private async Task LoadSelectedPatientLiveDataAsync()
-    {
-        if (SelectedPatient is null) return;
-        await LoadSelectedPatientClinicalAsync(SelectedPatient.PatientId);
-        await LoadSelectedPatientBillingAsync(SelectedPatient.PatientId);
-    }
-
-    private async Task LoadSelectedPatientClinicalAsync(Guid patientId)
-    {
-        liveHistory = await ApiClient.ListMedicalHistoryAsync(patientId, CancellationToken.None);
-        liveChart = await ApiClient.ListDentalChartAsync(patientId, CancellationToken.None);
-        liveVisits = await ApiClient.ListVisitsAsync(patientId, CancellationToken.None);
-        livePlans = await ApiClient.ListTreatmentPlansAsync(patientId, CancellationToken.None);
-        liveImages = await ApiClient.ListImagesAsync(patientId, CancellationToken.None);
-    }
-
-    private async Task LoadSelectedPatientBillingAsync(Guid patientId) =>
-        liveInvoices = await ApiClient.ListInvoicesAsync(patientId, CancellationToken.None);
 
     private Task HandleCreatePatientAsync(CreatePatientRequest req) => RunPatientAsync(async () =>
     {
@@ -543,9 +532,9 @@
     private async Task CreateLivePatientAsync(CreatePatientRequest req)
     {
         var saved = await ApiClient.CreatePatientAsync(req, CancellationToken.None);
-        livePatients = await ApiClient.SearchPatientsAsync(string.Empty, CancellationToken.None);
+        await LoadLivePatientsAsync();
         if (saved is not null) await OnPatientSelectionChangedAsync(saved.PatientId.ToString());
-        patientStatus = $"Registered patient {req.Demographics.FullName} ({req.ClinicNumber}) via live API.";
+        patientStatus = $"Registered patient {req.Demographics.FullName} ({req.ClinicNumber}).";
     }
 
     private void CreateSyntheticPatient(CreatePatientRequest req)
@@ -565,8 +554,8 @@
     private async Task UpdateLivePatientAsync(Guid patientId, UpdatePatientRequest req)
     {
         await ApiClient.UpdatePatientAsync(patientId, req, CancellationToken.None);
-        livePatients = await ApiClient.SearchPatientsAsync(string.Empty, CancellationToken.None);
-        patientStatus = $"Updated demographics for {req.Demographics.FullName} via live API.";
+        await LoadLivePatientsAsync();
+        patientStatus = $"Updated demographics for {req.Demographics.FullName}.";
     }
 
     private void UpdateSyntheticPatient(Guid patientId, UpdatePatientRequest req)
@@ -586,7 +575,7 @@
     {
         await ApiClient.CreateAppointmentAsync(req, CancellationToken.None);
         await LoadLiveAppointmentsAsync();
-        appointmentStatus = $"Booked Chair {req.Slot.ChairNumber} appointment via live API.";
+        appointmentStatus = $"Booked Chair {req.Slot.ChairNumber} appointment.";
     }
 
     private void CreateSyntheticAppointment(CreateAppointmentRequest req)
@@ -606,7 +595,7 @@
     {
         await ApiClient.RescheduleAppointmentAsync(appointmentId, req, CancellationToken.None);
         await LoadLiveAppointmentsAsync();
-        appointmentStatus = $"Rescheduled appointment to Chair {req.Slot.ChairNumber} via live API.";
+        appointmentStatus = $"Rescheduled appointment to Chair {req.Slot.ChairNumber}.";
     }
 
     private void RescheduleSyntheticAppointment(Guid appointmentId, RescheduleAppointmentRequest req)
@@ -626,7 +615,7 @@
     {
         await ApiClient.ChangeAppointmentStatusAsync(appointmentId, req, CancellationToken.None);
         await LoadLiveAppointmentsAsync();
-        appointmentStatus = $"Updated appointment status to {req.Status} via live API.";
+        appointmentStatus = $"Updated appointment status to {req.Status}.";
     }
 
     private void ChangeSyntheticAppointmentStatus(Guid appointmentId, ChangeAppointmentStatusRequest req)
@@ -641,7 +630,7 @@
         patientError = null;
         patientStatus = null;
         try { await action(); }
-        catch (Exception ex) { patientError = $"Patient action failed (fail-closed): {ex.Message}"; }
+        catch (Exception ex) { patientError = $"Not saved. {DescribeFailure(ex)}"; }
     }
 
     private async Task RunAppointmentAsync(Func<Task> action)
@@ -649,7 +638,7 @@
         appointmentError = null;
         appointmentStatus = null;
         try { await action(); }
-        catch (Exception ex) { appointmentError = $"Appointment action failed (fail-closed): {ex.Message}"; }
+        catch (Exception ex) { appointmentError = $"Not saved. {DescribeFailure(ex)}"; }
     }
 
     private Task HandleRecordHistoryAsync(RecordMedicalHistoryRequest req) => RunClinicalAsync(async () =>
@@ -731,8 +720,7 @@
 
     private async Task RecordLivePaymentAsync(RecordPaymentRequest req)
     {
-        var saved = await ApiClient.RecordPaymentAsync(req, CancellationToken.None);
-        if (saved is not null) UpsertLivePayment(saved);
+        await ApiClient.RecordPaymentAsync(req, CancellationToken.None);
         await LoadSelectedPatientLiveDataAsync();
     }
 
@@ -745,8 +733,7 @@
 
     private async Task ReconcileLivePaymentAsync(Guid paymentId, ReconcilePaymentRequest req)
     {
-        var saved = await ApiClient.ReconcilePaymentAsync(paymentId, req, CancellationToken.None);
-        if (saved is not null) UpsertLivePayment(saved);
+        await ApiClient.ReconcilePaymentAsync(paymentId, req, CancellationToken.None);
         await LoadSelectedPatientLiveDataAsync();
     }
 
@@ -759,8 +746,7 @@
 
     private async Task RequestLiveAdjustmentAsync(RequestBillingAdjustmentRequest req)
     {
-        var saved = await ApiClient.RequestAdjustmentAsync(req, CancellationToken.None);
-        if (saved is not null) UpsertLiveAdjustment(saved);
+        await ApiClient.RequestAdjustmentAsync(req, CancellationToken.None);
         await LoadSelectedPatientLiveDataAsync();
     }
 
@@ -781,37 +767,24 @@
 
     private async Task DecideLiveAdjustmentAsync(Guid adjustmentId, DecideBillingAdjustmentRequest req)
     {
-        var saved = await ApiClient.DecideAdjustmentAsync(adjustmentId, req, CancellationToken.None);
-        if (saved is not null) UpsertLiveAdjustment(saved);
+        await ApiClient.DecideAdjustmentAsync(adjustmentId, req, CancellationToken.None);
         await LoadSelectedPatientLiveDataAsync();
-    }
-
-    private void UpsertLivePayment(PaymentDto item)
-    {
-        var idx = livePayments.FindIndex(p => p.PaymentId == item.PaymentId);
-        if (idx >= 0) { livePayments[idx] = item; return; }
-        livePayments.Add(item);
-    }
-
-    private void UpsertLiveAdjustment(BillingAdjustmentDto item)
-    {
-        var idx = liveAdjustments.FindIndex(a => a.AdjustmentId == item.AdjustmentId);
-        if (idx >= 0) { liveAdjustments[idx] = item; return; }
-        liveAdjustments.Add(item);
     }
 
     private async Task RunClinicalAsync(Func<Task> action)
     {
         clinicalError = null;
+        clinicalStatus = null;
         try { await action(); }
-        catch (Exception ex) { clinicalError = $"Action failed (fail-closed): {ex.Message}"; }
+        catch (Exception ex) { clinicalError = $"Not saved. {DescribeFailure(ex)}"; }
     }
 
     private async Task RunBillingAsync(Func<Task> action)
     {
         billingError = null;
+        billingStatus = null;
         try { await action(); }
-        catch (Exception ex) { billingError = $"Billing action failed (fail-closed): {ex.Message}"; }
+        catch (Exception ex) { billingError = $"Not saved. {DescribeFailure(ex)}"; }
     }
 
     private void SeedCatalogueAndRecalls()
@@ -840,7 +813,7 @@
         recalls.Add(new(Guid.Parse("20000000-0003-4000-8000-000000000003"), p3, new(2027, 1, 15), false, "Pediatric Fluoride & Molar Pit Follow-Up", RecallStatus.Pending, "Confirm guardian accompaniment for afternoon NPT slot.", ClinicMvpSyntheticStore.CheckerActorId, t.AddDays(12), null, null));
     }
 
-    private void HandleAddTreatment(TreatmentSummaryDto item)
+    private void AddPracticeTreatment(TreatmentSummaryDto item)
     {
         catalogueError = null;
         if (catalogueTreatments.Any(t => string.Equals(t.Code, item.Code, StringComparison.OrdinalIgnoreCase)))
@@ -852,7 +825,7 @@
         catalogueStatus = $"Added {item.Name} ({item.Code}) — NPR {item.DefaultFeeNpr.ToString("N2", CultureInfo.InvariantCulture)}.";
     }
 
-    private void HandleToggleTreatmentActive(Guid treatmentId)
+    private void TogglePracticeTreatment(Guid treatmentId)
     {
         catalogueError = null;
         var idx = catalogueTreatments.FindIndex(t => t.TreatmentId == treatmentId);
@@ -862,7 +835,7 @@
         catalogueStatus = $"{updated.Name} marked {(updated.IsActive ? "Active" : "Inactive")}.";
     }
 
-    private void HandleCreateRecall(CreateRecallReminderRequest req)
+    private void AddPracticeRecall(CreateRecallReminderRequest req)
     {
         recallError = null;
         var now = DateTimeOffset.UtcNow;
@@ -871,7 +844,7 @@
         recallStatus = $"Scheduled recall '{req.Reason}' for {req.DueDate:yyyy-MM-dd} (NPT).";
     }
 
-    private void HandleUpdateRecallStatus((Guid RecallId, UpdateRecallStatusRequest Request) arg)
+    private void UpdatePracticeRecall((Guid RecallId, UpdateRecallStatusRequest Request) arg)
     {
         recallError = null;
         var idx = recalls.FindIndex(r => r.RecallId == arg.RecallId);
@@ -906,8 +879,8 @@
 
     private BillingDailySummaryDto BuildDailySummary()
     {
-        var invoices = liveMode ? liveInvoices : store.Invoices;
-        var payments = liveMode ? livePayments : store.Payments;
+        var invoices = store.Invoices;
+        var payments = store.Payments;
         var issued = invoices.Where(i => i.Status == InvoiceStatus.Issued).ToArray();
         var acceptedCash = payments.Where(p => p.Status == PaymentStatus.Accepted && p.Method == PaymentMethod.Cash).Sum(p => p.AmountNpr);
         var acceptedQr = payments.Where(p => p.Status == PaymentStatus.Accepted && p.Method != PaymentMethod.Cash).Sum(p => p.AmountNpr);
@@ -915,17 +888,18 @@
         return new BillingDailySummaryDto(clinicDate, issued.Length, issued.Sum(i => i.NetTotalNpr), acceptedCash, acceptedQr, pending, issued.Sum(i => i.ConfirmedDueNpr));
     }
 
-    private void HandleReportRangeChanged((DateOnly FromDate, DateOnly ToDate) range)
+    private async Task HandleReportRangeChangedAsync((DateOnly FromDate, DateOnly ToDate) range)
     {
         reportFromDate = range.FromDate;
         reportToDate = range.ToDate;
+        if (liveMode) await LoadLiveReportsAsync();
     }
 
     private BillingRangeReportDto BuildRangeReport()
     {
-        var invoices = (liveMode ? liveInvoices : store.Invoices).Where(IsIssuedInReportRange).ToArray();
+        var invoices = store.Invoices.Where(IsIssuedInReportRange).ToArray();
         var ids = invoices.Select(i => i.InvoiceId).ToHashSet();
-        var payments = (liveMode ? livePayments : store.Payments).Where(p => ids.Contains(p.InvoiceId)).ToArray();
+        var payments = store.Payments.Where(p => ids.Contains(p.InvoiceId)).ToArray();
         return new BillingRangeReportDto(
             reportFromDate, reportToDate, invoices.Length,
             invoices.Sum(i => i.NetTotalNpr), invoices.Sum(i => i.DiscountTotalNpr),
@@ -958,14 +932,17 @@
             active.Sum(i => i.PendingClaimedNpr), active.Sum(i => i.ConfirmedDueNpr), notice);
     }
 
-    private Task HandleGenerateExportManifestAsync(string mfaStepUpCode)
+    private Task HandleGenerateExportManifestAsync(string mfaStepUpCode) => RunAdminAsync(async () =>
     {
-        adminError = null;
+        if (liveMode) await BuildLiveExportManifestAsync(mfaStepUpCode);
+        else BuildPracticeExportManifest();
+    });
+
+    private void BuildPracticeExportManifest()
+    {
         activeExportManifest = BuildSyntheticExportManifest();
-        var modeNote = liveMode ? $"step-up MFA verified ({mfaStepUpCode[^2..]})" : "instant synthetic demo preview";
-        adminStatus = $"Generated protected export manifest ({activeExportManifest.Artifacts.Count} modules, {modeNote}).";
+        adminStatus = $"Created a practice export list ({activeExportManifest.Artifacts.Count} modules). Nothing was exported.";
         auditEvents.Add(new(DateTimeOffset.UtcNow, "Billing", "Export Manifest", SessionPillLabel, adminStatus));
-        return Task.CompletedTask;
     }
 
     private async Task RunAdminAsync(Func<Task> action)
@@ -973,7 +950,7 @@
         adminError = null;
         adminStatus = null;
         try { await action(); }
-        catch (Exception ex) { adminError = $"Admin action failed (fail-closed): {ex.Message}"; }
+        catch (Exception ex) { adminError = $"Not done. {DescribeFailure(ex)}"; }
     }
 
     private Task HandleBlockDeviceAsync(string deviceId) => RunAdminAsync(async () =>
@@ -986,8 +963,8 @@
     {
         await ApiClient.BlockDeviceAsync(deviceId, CancellationToken.None);
         liveDevices = await ApiClient.ListDevicesAsync(CancellationToken.None);
-        adminStatus = $"Blocked device {deviceId} via live API.";
-        auditEvents.Add(new(DateTimeOffset.UtcNow, "Access", "Device Blocked", SessionPillLabel, adminStatus));
+        adminStatus = $"Blocked device {deviceId}.";
+        await LoadLiveActivityAsync();
     }
 
     private void BlockSyntheticDevice(string deviceId)
@@ -1008,8 +985,8 @@
     private async Task CreateLiveStaffAccountAsync(CreateStaffAccountRequest request)
     {
         lastCreatedStaffAccount = await ApiClient.CreateStaffAccountAsync(request, CancellationToken.None);
-        adminStatus = $"Created staff account {request.Username} via live API. Save TOTP & recovery codes now.";
-        auditEvents.Add(new(DateTimeOffset.UtcNow, "Access", "Staff Account Created", SessionPillLabel, $"Created {request.Username}."));
+        adminStatus = $"Created staff account {request.Username}. Save TOTP & recovery codes now.";
+        await LoadLiveActivityAsync();
     }
 
     private void CreateSyntheticStaffAccount(CreateStaffAccountRequest request)

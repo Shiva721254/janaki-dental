@@ -30,7 +30,8 @@ Status: **Blueprint / Pre-Launch Readiness Only** (no live STRATO provisioning, 
    cp Caddyfile.example Caddyfile
    ```
 2. Populate `.env` with approved domain names (`PUBLIC_DOMAIN`, `CLINIC_DOMAIN`), `ACME_EMAIL`, pinned image digests, and freshly generated high-entropy passwords for all four database roles (`CLINIC_DB_MIGRATOR_PASSWORD`, `CLINIC_DB_APP_PASSWORD`, `PUBLIC_DB_MIGRATOR_PASSWORD`, `PUBLIC_DB_APP_PASSWORD`).
-3. Because `deploy/postgres/init-clinic-db.sql` and `deploy/postgres/init-public-db.sql` are synthetic dev/CI foundation scripts (referencing `janaki_clinic_dev` / `janaki_public_dev` and placeholder app-role passwords), rotate the application role passwords via `ALTER ROLE janaki_clinic_app WITH PASSWORD '...'` and `ALTER ROLE janaki_public_app WITH PASSWORD '...'` (or substitute dedicated production init SQL) before any non-synthetic activation.
+3. Generate each password with `openssl rand -hex 32`. On the first start, `set-app-role-password.sh` gives the two application roles the passwords from `.env` and disables the synthetic dev passwords. This happens only on an empty volume; to change a password later, use `ALTER ROLE` and update `.env`.
+4. If a first start fails halfway, the database volume is incomplete even when the container later reports healthy. With synthetic data only, remove it with `docker compose -f docker-compose.strato.yml down -v` before trying again. **This deletes all data in the stack.**
 
 ### 2. Immutable Image Build & Compose Validation
 1. Build and tag images from the approved commit (or pull signed/digest-pinned artifacts from the approved registry):
@@ -67,9 +68,10 @@ Status: **Blueprint / Pre-Launch Readiness Only** (no live STRATO provisioning, 
 1. **DNS in STRATO PowerWeb (temporary staging):**
    - Point `nonprofessionals.nl` (`A`/`AAAA`) and `clinic.nonprofessionals.nl` (`A`/`AAAA`) to your STRATO Linux VPS IP.
 2. **Start staging on STRATO Linux VPS:**
-   - Copy `.env.staging-nonprofessionals.example` → `.env`, fill in strong unique passwords and `ACME_EMAIL`, keep `CLINIC_SITE_ALLOW_INDEXING=false` (ensures `noindex,nofollow` and `/sitemap.xml` 404 on the temporary domain).
+   - Copy `staging-nonprofessionals.env.example` → `.env`, fill in strong unique passwords and `ACME_EMAIL`, keep `CLINIC_SITE_ALLOW_INDEXING=false` (ensures `noindex,nofollow` and `/sitemap.xml` 404 on the temporary domain).
    - Copy `Caddyfile.example` → `Caddyfile`, run `./preflight-check.sh`, then `docker compose -f docker-compose.strato.yml up -d`.
    - Caddy automatically issues Let's Encrypt HTTPS certificates for `https://nonprofessionals.nl` and `https://clinic.nonprofessionals.nl`.
+   - Create the first owner once with `./bootstrap-owner.sh`. Then remove `JANAKI_BOOTSTRAP_TOKEN` from `.env` and run `docker compose -f docker-compose.strato.yml up -d clinic-api`.
 3. **Zero-code cutover when `janakidental.com` is ready:**
    - Point `janakidental.com` and `clinic.janakidental.com` DNS in STRATO PowerWeb to the same STRATO Linux VPS IP.
    - Update 2 lines in `.env`:

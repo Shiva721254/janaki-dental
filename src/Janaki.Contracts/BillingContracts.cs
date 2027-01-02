@@ -94,7 +94,11 @@ public sealed record InvoiceDto(
     Guid CreatedByAccountId,
     DateTimeOffset CreatedUtc,
     DateTimeOffset? IssuedUtc,
-    long RowVersion);
+    long RowVersion)
+{
+    // Money received above the net total, for example after a discount on a paid bill.
+    public decimal CreditNpr { get; init; }
+}
 
 public sealed record RecordPaymentRequest(
     Guid PaymentId,
@@ -128,7 +132,11 @@ public sealed record PaymentRecord(
     Guid RecordedByAccountId,
     DateTimeOffset RecordedUtc,
     Guid? ReconciledByAccountId,
-    DateTimeOffset? ReconciledUtc);
+    DateTimeOffset? ReconciledUtc)
+{
+    // Read-only total of approved reversals of this payment; derived by the repository.
+    public decimal ReversedNpr { get; init; }
+}
 
 public sealed record PaymentDto(
     Guid PaymentId,
@@ -145,7 +153,10 @@ public sealed record PaymentDto(
     Guid RecordedByAccountId,
     DateTimeOffset RecordedUtc,
     Guid? ReconciledByAccountId,
-    DateTimeOffset? ReconciledUtc);
+    DateTimeOffset? ReconciledUtc)
+{
+    public decimal ReversedNpr { get; init; }
+}
 
 public sealed record RequestBillingAdjustmentRequest(
     Guid AdjustmentId,
@@ -221,7 +232,10 @@ public sealed record PatientStatementDto(
     decimal TotalAcceptedPaidNpr,
     decimal TotalPendingClaimedNpr,
     decimal TotalConfirmedDueNpr,
-    string Notice);
+    string Notice)
+{
+    public decimal TotalCreditNpr { get; init; }
+}
 
 public sealed record ExportArtifactEntry(string Module, string ArtifactName, int RecordCount, string Sha256Hex);
 
@@ -237,6 +251,8 @@ public sealed record BillingMutationResult<T>(string Outcome, T? Data = default,
 public interface IBillingRepository
 {
     Task<InvoiceRecord?> FindInvoiceAsync(Guid invoiceId, CancellationToken cancellationToken);
+    // Locks the invoice until the surrounding transaction ends. Every change to its money goes through this lock.
+    Task<InvoiceRecord?> FindInvoiceForUpdateAsync(Guid invoiceId, CancellationToken cancellationToken);
     Task<IReadOnlyList<InvoiceRecord>> ListInvoicesByPatientAsync(Guid patientId, CancellationToken cancellationToken);
     Task<IReadOnlyList<InvoiceRecord>> ListInvoicesByDateAsync(DateTimeOffset startUtc, DateTimeOffset endUtc, CancellationToken cancellationToken);
     Task<string> AllocateNextInvoiceSerialAsync(DateOnly clinicDate, CancellationToken cancellationToken);
@@ -246,6 +262,9 @@ public interface IBillingRepository
     Task<PaymentRecord?> FindPaymentAsync(Guid paymentId, CancellationToken cancellationToken);
     Task<PaymentRecord?> FindPaymentByOperationIdAsync(Guid operationId, CancellationToken cancellationToken);
     Task<IReadOnlyList<PaymentRecord>> ListPaymentsByInvoiceAsync(Guid invoiceId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<PaymentRecord>> ListPaymentsByInvoicesAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken);
+    // Payments on issued invoices, by the moment they were recorded.
+    Task<IReadOnlyList<PaymentRecord>> ListPaymentsByRecordedDateAsync(DateTimeOffset startUtc, DateTimeOffset endUtc, CancellationToken cancellationToken);
     Task<bool> TryInsertPaymentAsync(PaymentRecord payment, CancellationToken cancellationToken);
     Task<bool> TryUpdatePaymentStatusAsync(Guid paymentId, string expectedStatus, string newStatus, Guid actorId, DateTimeOffset utcNow, string? note, CancellationToken cancellationToken);
 

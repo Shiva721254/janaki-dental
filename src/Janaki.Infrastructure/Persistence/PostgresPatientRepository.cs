@@ -10,7 +10,7 @@ internal sealed class PostgresPatientRepository(PostgresClinicTransactionScope s
     private const string SearchSql = """
         SELECT patient_id, clinic_number, full_name, phone, date_of_birth, notes_non_clinical, is_active, row_version, created_utc, updated_utc
         FROM patients.patient
-        WHERE ((@name IS NOT NULL AND lower(full_name) = lower(@name)) OR (@phone IS NOT NULL AND phone = @phone))
+        WHERE (@list OR (@name IS NOT NULL AND lower(full_name) = lower(@name)) OR (@phone IS NOT NULL AND phone = @phone))
           AND (@all OR patient_id = ANY(@ids))
         ORDER BY lower(full_name), patient_id LIMIT @limit;
         """;
@@ -81,6 +81,7 @@ internal sealed class PostgresPatientRepository(PostgresClinicTransactionScope s
 
     private static void AddSearchParameters(NpgsqlCommand cmd, PatientSearchCriteria criteria, IReadOnlyCollection<Guid>? assignedIds, int limit)
     {
+        cmd.Parameters.AddWithValue("list", criteria.IsListAll);
         cmd.Parameters.AddWithValue("name", NpgsqlDbType.Text, (object?)criteria.NormalizedName ?? DBNull.Value);
         cmd.Parameters.AddWithValue("phone", NpgsqlDbType.Text, (object?)criteria.NormalizedPhone ?? DBNull.Value);
         cmd.Parameters.AddWithValue("all", assignedIds is null);

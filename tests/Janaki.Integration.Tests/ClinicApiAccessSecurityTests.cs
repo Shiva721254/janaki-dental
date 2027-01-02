@@ -111,6 +111,47 @@ public sealed class ClinicApiAccessSecurityTests
         Assert.Equal(HttpStatusCode.Conflict, (await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/access/devices", dupDev)).StatusCode);
     }
 
+    [Fact]
+    public async Task RememberedDeviceReplacesTypedCredentialButNotPasswordOrMfa()
+    {
+        await using var factory = CreateTestingFactory();
+        using var client = CreateHttpsClient(factory);
+        var boot = await BootstrapOwnerViaHttpAsync(client);
+        var first = await TryLoginAsync(factory, client, boot, boot.InitialDevice.DeviceCredential, "StrongPass#2026");
+        AssertDeviceCookieIsProtected(first, boot.InitialDevice.DeviceCredential);
+        Assert.Equal(HttpStatusCode.OK, (await TryLoginAsync(factory, client, boot, string.Empty, "StrongPass#2026")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await TryLoginAsync(factory, client, boot, string.Empty, "WrongPassword#1")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ForgottenDeviceMustBeTypedAgain()
+    {
+        await using var factory = CreateTestingFactory();
+        using var client = CreateHttpsClient(factory);
+        var boot = await BootstrapOwnerViaHttpAsync(client);
+        await TryLoginAsync(factory, client, boot, boot.InitialDevice.DeviceCredential, "StrongPass#2026");
+        Assert.Contains("ws-01", await client.GetStringAsync("/api/v1/auth/device"), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NoContent, (await SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/auth/device/forget", null)).StatusCode);
+        Assert.DoesNotContain("ws-01", await client.GetStringAsync("/api/v1/auth/device"), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Forbidden, (await TryLoginAsync(factory, client, boot, string.Empty, "StrongPass#2026")).StatusCode);
+    }
+
+    private static Task<HttpResponseMessage> TryLoginAsync(
+        WebApplicationFactory<Janaki.Clinic.Api.Program> factory, HttpClient client, BootstrapCompletedDto boot, string credential, string password)
+    {
+        var request = new LoginRequest(boot.Owner.Username, password, NextTotp(factory, boot.Owner), boot.InitialDevice.DeviceId, credential, RememberDevice: true);
+        return SendWithCsrfAsync(client, HttpMethod.Post, "/api/v1/auth/login", request);
+    }
+
+    private static void AssertDeviceCookieIsProtected(HttpResponseMessage response, string credential)
+    {
+        var cookie = response.Headers.GetValues("Set-Cookie").First(c => c.StartsWith("janaki_device=", StringComparison.Ordinal));
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(credential, cookie, StringComparison.Ordinal);
+    }
+
     private static WebApplicationFactory<Janaki.Clinic.Api.Program> CreateTestingFactory() =>
         new WebApplicationFactory<Janaki.Clinic.Api.Program>().WithWebHostBuilder(b =>
         {

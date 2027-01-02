@@ -7,8 +7,8 @@ internal sealed partial class ClinicalManagementService
     public async Task<IReadOnlyList<ClinicalVisitDto>> ListVisitsAsync(
         Guid actorAccountId, Guid patientId, CancellationToken ct)
     {
-        await RequirePermissionAsync(actorAccountId, ClinicPermissions.ClinicalRead,
-            "clinical.visit.read", "clinical_visit", patientId.ToString(), ct);
+        await RequirePatientReadAsync(actorAccountId, patientId,
+            "clinical.visit.read", "clinical_visit", ct);
         var rows = await repository.ListVisitsAsync(patientId, ct);
         await AuditAsync(actorAccountId, "clinical.visit.read", "clinical_visit", patientId.ToString(), "allowed", ct);
         return rows.Select(ClinicalMappers.ToDto).ToArray();
@@ -34,6 +34,7 @@ internal sealed partial class ClinicalManagementService
         if (existing is null)
             return await FailAsync<ClinicalVisitDto>(actorAccountId, "clinical.visit.update",
                 "clinical_visit", visitId.ToString(), "not_found", null, ct);
+        await RequirePatientAccessAsync(actorAccountId, existing.PatientId, ct);
         return await UpdateVisitDraftCoreAsync(actorAccountId, existing, request, ct);
     }
 
@@ -46,6 +47,7 @@ internal sealed partial class ClinicalManagementService
         if (existing is null)
             return await FailAsync<ClinicalVisitDto>(actorAccountId, "clinical.visit.finalize",
                 "clinical_visit", visitId.ToString(), "not_found", null, ct);
+        await RequirePatientAccessAsync(actorAccountId, existing.PatientId, ct);
         return await FinalizeVisitCoreAsync(actorAccountId, existing, request.ExpectedRowVersion, ct);
     }
 
@@ -114,6 +116,7 @@ internal sealed partial class ClinicalManagementService
         if (original is null)
             return await FailAsync<ClinicalVisitDto>(actor, "clinical.visit.amend",
                 "clinical_visit", visitId.ToString(), "not_found", null, ct);
+        await RequirePatientAccessAsync(actor, original.PatientId, ct);
         if (original.Status != ClinicalVisitStatus.Finalized)
             return await FailAsync<ClinicalVisitDto>(actor, "clinical.visit.amend",
                 "clinical_visit", visitId.ToString(), "visit_not_finalized", null, ct);

@@ -41,6 +41,16 @@ internal sealed class InMemoryStaffAccountStore(IDeviceStore deviceStore, IActiv
         lock (_sync) return Task.FromResult(_accounts.GetValueOrDefault(accountId));
     }
 
+    public Task<IReadOnlyList<BookableDentistDto>> ListActiveDentistsAsync(CancellationToken cancellationToken)
+    {
+        lock (_sync)
+        {
+            var dentists = _accounts.Values.Where(a => a.IsActive && a.Roles.Contains(ClinicRole.Dentist));
+            return Task.FromResult<IReadOnlyList<BookableDentistDto>>(
+                dentists.OrderBy(a => a.DisplayName).Select(a => new BookableDentistDto(a.AccountId, a.DisplayName)).ToArray());
+        }
+    }
+
     public Task CreateAsync(StaffAccountRecord account, IReadOnlyCollection<RecoveryCodeRecord> recoveryCodes, CancellationToken cancellationToken)
     {
         lock (_sync)

@@ -1,4 +1,6 @@
 -- Idempotent P01 PostgreSQL 18 Clinic Database Foundation (synthetic dev/CI only; no production credentials)
+-- Run with psql: :"DBNAME" is the connected database, so dev, staging and production names all work.
+-- The role passwords below are dev/CI only; the STRATO stack replaces them (set-app-role-password.sh).
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
 CREATE SCHEMA IF NOT EXISTS patients;
@@ -23,7 +25,7 @@ CREATE TABLE IF NOT EXISTS appointments.chair_reservation (
         WHERE (is_active = TRUE)
 );
 
-REVOKE CONNECT ON DATABASE janaki_clinic_dev FROM PUBLIC;
+REVOKE CONNECT ON DATABASE :"DBNAME" FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
 DO $$
@@ -36,8 +38,8 @@ BEGIN
     END IF;
 END $$;
 
-GRANT CONNECT ON DATABASE janaki_clinic_dev TO janaki_clinic_app;
-REVOKE CONNECT ON DATABASE janaki_clinic_dev FROM janaki_public_app;
+GRANT CONNECT ON DATABASE :"DBNAME" TO janaki_clinic_app;
+REVOKE CONNECT ON DATABASE :"DBNAME" FROM janaki_public_app;
 GRANT USAGE ON SCHEMA patients, appointments, clinical, billing, catalogue, access TO janaki_clinic_app;
 REVOKE CREATE ON SCHEMA patients, appointments, clinical, billing, catalogue, access FROM janaki_clinic_app;
 GRANT SELECT, INSERT, UPDATE ON TABLE appointments.chair_reservation TO janaki_clinic_app;

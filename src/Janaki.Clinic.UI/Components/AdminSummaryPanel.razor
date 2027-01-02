@@ -5,10 +5,10 @@
     <header class="admin-toolbar">
         <div class="admin-title-group">
             <h2 id="admin-workspace-heading">Admin &amp; Operations</h2>
-            <span class="admin-date-chip">@Summary.ClinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) · Kathmandu NPT (UTC+05:45)</span>
+            <span class="admin-date-chip">@(Summary?.ClinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "Totals not shown") · Kathmandu NPT (UTC+05:45)</span>
         </div>
         <span class="admin-mode-badge @(IsLiveMode ? "is-live" : string.Empty)">
-            @(IsLiveMode ? "Live API Mode" : "Synthetic Demo Mode")
+            @(IsLiveMode ? "Clinic data" : "Practice data")
         </span>
     </header>
 
@@ -54,6 +54,12 @@
     }
     else
     {
+    @if (Summary is null)
+    {
+        <p class="meta-line" role="status">Daily totals are not available: your role does not include them, or they could not be loaded.</p>
+    }
+    else
+    {
     <section class="admin-card" aria-labelledby="daily-reconciliation-heading">
         <div class="card-head">
             <h3 id="daily-reconciliation-heading">Daily NPR Reconciliation Summary</h3>
@@ -83,6 +89,7 @@
             </article>
         </div>
     </section>
+    }
 
     <div class="admin-two-col">
         <section class="admin-card" aria-labelledby="export-manifest-heading">
@@ -211,7 +218,7 @@
         "signing_keys"
     ];
 
-    [Parameter, EditorRequired] public BillingDailySummaryDto Summary { get; set; } = default!;
+    [Parameter, EditorRequired] public BillingDailySummaryDto? Summary { get; set; }
     [Parameter] public ProtectedExportManifestDto? ExportManifest { get; set; }
     [Parameter] public IReadOnlyList<AuditTrailEntry> AuditTrail { get; set; } = [];
     [Parameter] public bool IsLiveMode { get; set; }

@@ -19,6 +19,7 @@ internal sealed class ClinicalTestHarness
     public IModuleDescriptor Descriptor { get; }
 
     public Guid DentistId { get; }
+    public Guid UnassignedDentistId { get; }
     public Guid AssistantId { get; }
     public Guid ReceptionistId { get; }
     public Guid InactiveDentistId { get; }
@@ -28,14 +29,21 @@ internal sealed class ClinicalTestHarness
     public ClinicalTestHarness()
     {
         DentistId = AddStaff("dentist", true, ClinicRole.Dentist);
+        UnassignedDentistId = AddStaff("unassigned", true, ClinicRole.Dentist);
         AssistantId = AddStaff("assistant", true, ClinicRole.DentalAssistant);
         ReceptionistId = AddStaff("receptionist", true, ClinicRole.Receptionist);
         InactiveDentistId = AddStaff("inactive", false, ClinicRole.Dentist);
-        Patients.Add(PatientId, "JDC-001", "Synthetic Patient A");
-        Patients.Add(OtherPatientId, "JDC-002", "Synthetic Patient B");
+        SeedPatients();
         var provider = BuildProvider();
         Sut = provider.GetRequiredService<IClinicalManagementPort>();
         Descriptor = provider.GetRequiredService<IModuleDescriptor>();
+    }
+
+    private void SeedPatients()
+    {
+        Patients.Add(PatientId, "JDC-001", "Synthetic Patient A");
+        Patients.Add(OtherPatientId, "JDC-002", "Synthetic Patient B");
+        Patients.Refused.Add((UnassignedDentistId, PatientId));
     }
 
     private ServiceProvider BuildProvider()
@@ -99,10 +107,15 @@ internal sealed class FakePatientSummaryPort : IPatientSummaryPort
 {
     private readonly Dictionary<Guid, PatientSummaryDto> _items = [];
 
+    // Mirrors the Patients module, which refuses a dentist who is not assigned to the patient.
+    public HashSet<(Guid Actor, Guid Patient)> Refused { get; } = [];
+
     public void Add(Guid id, string number, string name) => _items[id] = new(id, number, name, true);
 
     public Task<PatientSummaryDto?> FindAsync(Guid actorAccountId, Guid patientId, CancellationToken ct) =>
-        Task.FromResult(_items.GetValueOrDefault(patientId));
+        Refused.Contains((actorAccountId, patientId))
+            ? throw new UnauthorizedAccessException("patient_access_denied")
+            : Task.FromResult(_items.GetValueOrDefault(patientId));
 
     public Task<PatientSummaryDto?> FindForBookingAsync(Guid actorAccountId, Guid patientId, CancellationToken ct) =>
         FindAsync(actorAccountId, patientId, ct);
@@ -124,6 +137,8 @@ internal sealed class FakeStaffAccountStore : IStaffAccountStore
 
     public Task<StaffAccountRecord?> FindByIdAsync(Guid accountId, CancellationToken ct) =>
         Task.FromResult(_accounts.GetValueOrDefault(accountId));
+
+    public Task<IReadOnlyList<BookableDentistDto>> ListActiveDentistsAsync(CancellationToken ct) => throw new NotSupportedException();
 
     public Task<StaffAccountRecord?> FindByUsernameAsync(string username, CancellationToken ct) =>
         Task.FromResult(_accounts.Values.FirstOrDefault(a => a.Username == username));

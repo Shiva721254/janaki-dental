@@ -87,6 +87,10 @@ jobs:
         shell: bash
         run: bash deploy/verify-compose-db.sh
 
+      - name: Start the real STRATO stack, create an owner and sign in (synthetic only)
+        shell: bash
+        run: bash deploy/verify-strato-stack.sh janaki-clinic-api:ci janaki-public-web:ci
+
       - name: Package exact verified public image (no deployment)
         shell: bash
         run: |

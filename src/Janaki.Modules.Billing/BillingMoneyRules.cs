@@ -24,23 +24,28 @@ internal static class BillingMoneyRules
 
     public static InvoiceDto BuildInvoiceDto(InvoiceRecord invoice, IReadOnlyList<PaymentRecord> payments)
     {
-        var accepted = RoundNpr(payments.Where(p => p.Status == PaymentStatus.Accepted).Sum(p => p.AmountNpr));
+        var accepted = SumAccepted(payments);
         var pending = RoundNpr(payments.Where(p => p.Status == PaymentStatus.Pending).Sum(p => p.AmountNpr));
         var due = Math.Max(0m, RoundNpr(invoice.NetTotalNpr - accepted));
         var hold = payments.Any(p => p.IsOverpaymentHold && p.Status == PaymentStatus.Pending);
-        return CreateInvoiceDto(invoice, accepted, pending, due, hold);
+        var credit = Math.Max(0m, RoundNpr(accepted - invoice.NetTotalNpr));
+        return CreateInvoiceDto(invoice, accepted, pending, due, hold) with { CreditNpr = credit };
     }
 
-    public static decimal ComputeConfirmedDue(InvoiceRecord invoice, IReadOnlyList<PaymentRecord> payments)
-    {
-        var accepted = RoundNpr(payments.Where(p => p.Status == PaymentStatus.Accepted).Sum(p => p.AmountNpr));
-        return Math.Max(0m, RoundNpr(invoice.NetTotalNpr - accepted));
-    }
+    // What the clinic still holds: accepted payments minus their approved reversals.
+    public static decimal SumAccepted(IEnumerable<PaymentRecord> payments) =>
+        RoundNpr(payments.Where(p => p.Status == PaymentStatus.Accepted).Sum(p => p.AmountNpr - p.ReversedNpr));
+
+    public static decimal ComputeConfirmedDue(InvoiceRecord invoice, IEnumerable<PaymentRecord> payments) =>
+        Math.Max(0m, RoundNpr(invoice.NetTotalNpr - SumAccepted(payments)));
 
     public static PaymentDto ToPaymentDto(PaymentRecord p) =>
         new(p.PaymentId, p.OperationId, p.InvoiceId, p.PatientId, p.Method, p.AmountNpr, p.Status,
             p.IsOverpaymentHold, p.Reference, p.DestinationLabel, p.EvidenceNote,
-            p.RecordedByAccountId, p.RecordedUtc, p.ReconciledByAccountId, p.ReconciledUtc);
+            p.RecordedByAccountId, p.RecordedUtc, p.ReconciledByAccountId, p.ReconciledUtc)
+        {
+            ReversedNpr = p.ReversedNpr
+        };
 
     public static BillingAdjustmentDto ToAdjustmentDto(BillingAdjustmentRecord a) =>
         new(a.AdjustmentId, a.InvoiceId, a.TargetPaymentId, a.AdjustmentType, a.AmountNpr, a.Reason,

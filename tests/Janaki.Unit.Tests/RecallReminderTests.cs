@@ -131,12 +131,26 @@ public sealed class RecallReminderTests
         Assert.Equal(4, h.Audit.Entries.Count(e => e.Outcome == "denied"));
     }
 
+    [Fact]
+    public async Task DentistSeesRecallsOfAssignedPatientsOnly()
+    {
+        var h = new RecallHarness();
+        var unassigned = h.AddPatient("JDC-003", "Synthetic Patient Three");
+        var due = new DateOnly(2027, 1, 5);
+        await h.Sut.CreateAsync(h.ReceptionistId, new(Guid.NewGuid(), h.PatientId, due, "Own"), CancellationToken.None);
+        await h.Sut.CreateAsync(h.ReceptionistId, new(Guid.NewGuid(), unassigned, due, "Other"), CancellationToken.None);
+        Assert.Equal(h.PatientId, Assert.Single(await h.Sut.ListDueAsync(h.DentistId, due, CancellationToken.None)).PatientId);
+        Assert.Empty(await h.Sut.ListByPatientAsync(h.DentistId, unassigned, CancellationToken.None));
+        Assert.Equal(2, (await h.Sut.ListDueAsync(h.ReceptionistId, due, CancellationToken.None)).Count);
+    }
+
     private sealed class RecallHarness
     {
         public FakeStaffAccountStore Staff { get; } = new();
         public FakeAuditPort Audit { get; } = new();
         public FakeClinicalClock Clock { get; } = new(FixedUtc);
         public FakePatientSummaryPort Patients { get; } = new();
+        public FakeAssignments Assignments { get; } = new();
         public IRecallReminderPort Sut { get; }
         public Guid ReceptionistId { get; }
         public Guid DentistId { get; }
@@ -149,6 +163,7 @@ public sealed class RecallReminderTests
             DentistId = AddStaff("dentist", true, ClinicRole.Dentist);
             InactiveId = AddStaff("inactive", false, ClinicRole.Receptionist);
             PatientId = AddPatient("JDC-001", "Synthetic Patient One");
+            Assignments.PatientIds.Add(PatientId);
             Sut = BuildProvider().GetRequiredService<IRecallReminderPort>();
         }
 
@@ -165,6 +180,7 @@ public sealed class RecallReminderTests
             services.AddJanakiInfrastructure(allowInMemoryFallback: true);
             services.AddAppointmentsModule();
             services.AddSingleton<IPatientSummaryPort>(Patients);
+            services.AddSingleton<IPatientAssignmentPort>(Assignments);
             services.AddSingleton<IStaffAccountStore>(Staff);
             services.AddSingleton<IAuthorizationPort>(new RecallAuthPort());
             services.AddSingleton<IActivityAuditPort>(Audit);
@@ -178,6 +194,14 @@ public sealed class RecallReminderTests
             Staff.Add(new(id, username, username, "hash", "stamp", "secret", 0, isActive, 0, null, roles));
             return id;
         }
+    }
+
+    private sealed class FakeAssignments : IPatientAssignmentPort
+    {
+        public HashSet<Guid> PatientIds { get; } = [];
+
+        public Task<IReadOnlyCollection<Guid>> GetAssignedPatientIdsAsync(Guid dentistAccountId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyCollection<Guid>>(PatientIds);
     }
 
     private sealed class FakePatientSummaryPort : IPatientSummaryPort

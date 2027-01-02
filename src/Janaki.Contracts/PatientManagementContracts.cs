@@ -29,6 +29,11 @@ public sealed record PatientRecord(Guid PatientId, string ClinicNumber, string F
 
 public sealed record PatientSearchCriteria(string? NormalizedName, string? NormalizedPhone)
 {
+    /// <summary>No search text: list the first records the actor may read, up to the service limit.</summary>
+    public static PatientSearchCriteria ListAll { get; } = new(null, null);
+
+    public bool IsListAll => NormalizedName is null && NormalizedPhone is null;
+
     public override string ToString() => "PatientSearchCriteria { [REDACTED] }";
 }
 

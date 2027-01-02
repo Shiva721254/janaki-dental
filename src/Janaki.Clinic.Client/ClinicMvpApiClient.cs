@@ -18,6 +18,7 @@ public sealed class ClinicMvpApiClient(HttpClient http)
 {
     private const string CsrfHeaderName = "X-CSRF-TOKEN";
 
+    private sealed record RememberedDevicePayload(string? DeviceId);
     private sealed record CsrfTokenPayload(string? Token);
     private sealed record ApiErrorPayload(string? Error, string? Detail);
     private sealed record LoginResponsePayload(
@@ -36,22 +37,28 @@ public sealed class ClinicMvpApiClient(HttpClient http)
 
     public async Task<StaffSessionView?> GetCurrentSessionAsync(CancellationToken ct)
     {
-        try
-        {
-            using var req = CreateRequest(HttpMethod.Get, "api/v1/auth/me");
-            using var res = await http.SendAsync(req, ct);
-            if (!IsJsonResponse(res)) return null;
-            return await res.Content.ReadFromJsonAsync<StaffSessionView>(cancellationToken: ct);
-        }
-        catch (HttpRequestException) { return null; }
+        using var req = CreateRequest(HttpMethod.Get, "api/v1/auth/me");
+        using var res = await http.SendAsync(req, ct);
+        if (!IsJsonResponse(res)) return null;
+        return await res.Content.ReadFromJsonAsync<StaffSessionView>(cancellationToken: ct);
     }
+
+    public async Task<string?> GetRememberedDeviceIdAsync(CancellationToken ct)
+    {
+        using var req = CreateRequest(HttpMethod.Get, "api/v1/auth/device");
+        using var res = await http.SendAsync(req, ct);
+        if (!IsJsonResponse(res)) return null;
+        return (await res.Content.ReadFromJsonAsync<RememberedDevicePayload>(cancellationToken: ct))?.DeviceId;
+    }
+
+    public Task ForgetDeviceAsync(CancellationToken ct) => PostEmptyAsync("api/v1/auth/device/forget", ct);
 
     public async Task<StaffLoginOutcome> LoginAsync(LoginRequest request, CancellationToken ct)
     {
         try { return await SendLoginAsync(request, ct); }
         catch (HttpRequestException)
         {
-            return new StaffLoginOutcome(null, "Clinic API is unreachable. Synthetic Demo Mode remains active.");
+            return new StaffLoginOutcome(null, "The clinic server cannot be reached. Check the internet connection and try again.");
         }
     }
 
@@ -78,7 +85,7 @@ public sealed class ClinicMvpApiClient(HttpClient http)
         PutWithCsrfAsync<UpdatePatientRequest, PatientDetailsDto>($"api/v1/patients/{patientId}", req, ct);
 
     public Task<IReadOnlyList<AppointmentDto>> ListAppointmentsAsync(DateOnly clinicDate, CancellationToken ct) =>
-        GetListAsync<AppointmentDto>($"api/v1/appointments?clinicDate={clinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}", ct);
+        GetListAsync<AppointmentDto>($"api/v1/appointments?clinicDate={IsoDate(clinicDate)}", ct);
 
     public Task<AppointmentDto?> CreateAppointmentAsync(CreateAppointmentRequest req, CancellationToken ct) =>
         PostWithCsrfAsync<CreateAppointmentRequest, AppointmentDto>("api/v1/appointments", req, ct);
@@ -149,24 +156,52 @@ public sealed class ClinicMvpApiClient(HttpClient http)
     public Task<BillingAdjustmentDto?> DecideAdjustmentAsync(Guid adjustmentId, DecideBillingAdjustmentRequest req, CancellationToken ct) =>
         PostWithCsrfAsync<DecideBillingAdjustmentRequest, BillingAdjustmentDto>($"api/v1/billing/adjustments/{adjustmentId}/decide", req, ct);
 
-    public async Task<InvoiceReceiptDto?> GetReceiptAsync(Guid invoiceId, CancellationToken ct)
-    {
-        using var req = CreateRequest(HttpMethod.Get, $"api/v1/billing/invoices/{invoiceId}/receipt");
-        using var res = await http.SendAsync(req, ct);
-        await EnsureSuccessAsync(res, ct);
-        return await res.Content.ReadFromJsonAsync<InvoiceReceiptDto>(cancellationToken: ct);
-    }
+    public Task<InvoiceReceiptDto?> GetReceiptAsync(Guid invoiceId, CancellationToken ct) =>
+        GetOneAsync<InvoiceReceiptDto>($"api/v1/billing/invoices/{invoiceId}/receipt", ct);
 
     public Task<IReadOnlyList<DeviceSummaryDto>> ListDevicesAsync(CancellationToken ct) =>
         GetListAsync<DeviceSummaryDto>("api/v1/access/devices", ct);
 
-    public async Task BlockDeviceAsync(string deviceId, CancellationToken ct)
-    {
-        var token = await FetchCsrfTokenAsync(ct) ?? throw new InvalidOperationException("Unable to fetch CSRF token from Clinic API.");
-        using var req = CreateRequest(HttpMethod.Post, $"api/v1/access/devices/{Uri.EscapeDataString(deviceId)}/block", token);
-        using var res = await http.SendAsync(req, ct);
-        if (!res.IsSuccessStatusCode) throw new HttpRequestException(await ReadErrorMessageAsync(res, ct), null, res.StatusCode);
-    }
+    public Task BlockDeviceAsync(string deviceId, CancellationToken ct) =>
+        PostEmptyAsync($"api/v1/access/devices/{Uri.EscapeDataString(deviceId)}/block", ct);
+
+    public Task<IReadOnlyList<BookableDentistDto>> ListDentistsAsync(CancellationToken ct) =>
+        GetListAsync<BookableDentistDto>("api/v1/appointments/dentists", ct);
+
+    public Task<IReadOnlyList<ActivityAuditEntry>> ListActivityAsync(CancellationToken ct) =>
+        GetListAsync<ActivityAuditEntry>("api/v1/access/activity?limit=50", ct);
+
+    public Task<IReadOnlyList<PulledPublicRequestDto>> ListVisitRequestsAsync(CancellationToken ct) =>
+        GetListAsync<PulledPublicRequestDto>("api/v1/appointments/public-requests", ct);
+
+    public Task<IReadOnlyList<RecallReminderDto>> ListRecallsAsync(DateOnly upTo, CancellationToken ct) =>
+        GetListAsync<RecallReminderDto>($"api/v1/appointments/recalls?upToDate={IsoDate(upTo)}", ct);
+
+    public Task<RecallReminderDto?> CreateRecallAsync(CreateRecallReminderRequest req, CancellationToken ct) =>
+        PostWithCsrfAsync<CreateRecallReminderRequest, RecallReminderDto>("api/v1/appointments/recalls", req, ct);
+
+    public Task<RecallReminderDto?> UpdateRecallStatusAsync(Guid recallId, UpdateRecallStatusRequest req, CancellationToken ct) =>
+        PutWithCsrfAsync<UpdateRecallStatusRequest, RecallReminderDto>($"api/v1/appointments/recalls/{recallId}/status", req, ct);
+
+    public Task<IReadOnlyList<TreatmentDetailDto>> ListTreatmentsAsync(bool includeInactive, CancellationToken ct) =>
+        GetListAsync<TreatmentDetailDto>($"api/v1/catalogue/treatments?includeInactive={(includeInactive ? "true" : "false")}", ct);
+
+    public Task<TreatmentDetailDto?> CreateTreatmentAsync(CreateTreatmentRequest req, CancellationToken ct) =>
+        PostWithCsrfAsync<CreateTreatmentRequest, TreatmentDetailDto>("api/v1/catalogue/treatments", req, ct);
+
+    public Task<TreatmentDetailDto?> SetTreatmentActiveAsync(TreatmentDetailDto current, bool active, CancellationToken ct) =>
+        PostWithCsrfAsync<TreatmentLifecycleRequest, TreatmentDetailDto>(
+            $"api/v1/catalogue/treatments/{current.TreatmentId}/{(active ? "reactivate" : "deactivate")}",
+            new TreatmentLifecycleRequest(current.RowVersion), ct);
+
+    public Task<BillingDailySummaryDto?> GetDailySummaryAsync(DateOnly day, CancellationToken ct) =>
+        GetOneAsync<BillingDailySummaryDto>($"api/v1/billing/summary?clinicDate={IsoDate(day)}", ct);
+
+    public Task<BillingRangeReportDto?> GetRangeReportAsync(DateOnly from, DateOnly to, CancellationToken ct) =>
+        GetOneAsync<BillingRangeReportDto>($"api/v1/billing/reports/range?fromDate={IsoDate(from)}&toDate={IsoDate(to)}", ct);
+
+    public Task<ProtectedExportManifestDto?> BuildExportManifestAsync(string stepUpMfaCode, CancellationToken ct) =>
+        PostWithCsrfAsync<object, ProtectedExportManifestDto>("api/v1/billing/export-manifest", new { stepUpMfaCode }, ct);
 
     public Task<CreatedStaffAccountDto?> CreateStaffAccountAsync(CreateStaffAccountRequest req, CancellationToken ct) =>
         PostWithCsrfAsync<CreateStaffAccountRequest, CreatedStaffAccountDto>("api/v1/access/accounts", req, ct);
@@ -174,7 +209,7 @@ public sealed class ClinicMvpApiClient(HttpClient http)
     private async Task<StaffLoginOutcome> SendLoginAsync(LoginRequest request, CancellationToken ct)
     {
         var token = await FetchCsrfTokenAsync(ct);
-        if (token is null) return new StaffLoginOutcome(null, "Unable to fetch CSRF token from Clinic API. Synthetic Demo Mode remains active.");
+        if (token is null) return new StaffLoginOutcome(null, "The clinic server did not answer correctly. Try again.");
         using var req = CreateJsonRequest(HttpMethod.Post, "api/v1/auth/login", request, token);
         using var res = await http.SendAsync(req, ct);
         if (!res.IsSuccessStatusCode) return new StaffLoginOutcome(null, await ReadErrorMessageAsync(res, ct));
@@ -198,6 +233,24 @@ public sealed class ClinicMvpApiClient(HttpClient http)
         return await res.Content.ReadFromJsonAsync<T[]>(cancellationToken: ct) ?? [];
     }
 
+    private async Task<T?> GetOneAsync<T>(string uri, CancellationToken ct)
+    {
+        using var req = CreateRequest(HttpMethod.Get, uri);
+        using var res = await http.SendAsync(req, ct);
+        await EnsureSuccessAsync(res, ct);
+        return await res.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
+    }
+
+    private async Task PostEmptyAsync(string uri, CancellationToken ct)
+    {
+        var token = await FetchCsrfTokenAsync(ct) ?? throw new InvalidOperationException("The clinic server did not answer correctly. Try again.");
+        using var req = CreateRequest(HttpMethod.Post, uri, token);
+        using var res = await http.SendAsync(req, ct);
+        if (!res.IsSuccessStatusCode) throw new HttpRequestException(await ReadErrorMessageAsync(res, ct), null, res.StatusCode);
+    }
+
+    private static string IsoDate(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     private Task<TOut?> PostWithCsrfAsync<TIn, TOut>(string uri, TIn payload, CancellationToken ct) =>
         SendWithCsrfAsync<TIn, TOut>(HttpMethod.Post, uri, payload, ct);
 
@@ -206,7 +259,7 @@ public sealed class ClinicMvpApiClient(HttpClient http)
 
     private async Task<TOut?> SendWithCsrfAsync<TIn, TOut>(HttpMethod method, string uri, TIn payload, CancellationToken ct)
     {
-        var token = await FetchCsrfTokenAsync(ct) ?? throw new InvalidOperationException("Unable to fetch CSRF token from Clinic API.");
+        var token = await FetchCsrfTokenAsync(ct) ?? throw new InvalidOperationException("The clinic server did not answer correctly. Try again.");
         using var req = CreateJsonRequest(method, uri, payload, token);
         using var res = await http.SendAsync(req, ct);
         await EnsureSuccessAsync(res, ct);

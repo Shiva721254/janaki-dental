@@ -14,8 +14,8 @@ internal sealed partial class ClinicalManagementService(
     public async Task<IReadOnlyList<MedicalHistoryEntryDto>> ListMedicalHistoryAsync(
         Guid actorAccountId, Guid patientId, CancellationToken ct)
     {
-        await RequirePermissionAsync(actorAccountId, ClinicPermissions.ClinicalRead,
-            "clinical.history.read", "medical_history", patientId.ToString(), ct);
+        await RequirePatientReadAsync(actorAccountId, patientId,
+            "clinical.history.read", "medical_history", ct);
         var rows = await repository.ListMedicalHistoryAsync(patientId, ct);
         await AuditAsync(actorAccountId, "clinical.history.read", "medical_history", patientId.ToString(), "allowed", ct);
         return rows.Select(ClinicalMappers.ToDto).ToArray();
@@ -35,8 +35,8 @@ internal sealed partial class ClinicalManagementService(
     public async Task<IReadOnlyList<DentalChartEntryDto>> ListDentalChartAsync(
         Guid actorAccountId, Guid patientId, CancellationToken ct)
     {
-        await RequirePermissionAsync(actorAccountId, ClinicPermissions.ClinicalRead,
-            "clinical.chart.read", "dental_chart", patientId.ToString(), ct);
+        await RequirePatientReadAsync(actorAccountId, patientId,
+            "clinical.chart.read", "dental_chart", ct);
         var rows = await repository.ListDentalChartAsync(patientId, ct);
         await AuditAsync(actorAccountId, "clinical.chart.read", "dental_chart", patientId.ToString(), "allowed", ct);
         return rows.Select(ClinicalMappers.ToDto).ToArray();
@@ -135,6 +135,20 @@ internal sealed partial class ClinicalManagementService(
         if (allowed) return;
         await AuditAsync(actorId, action, resourceType, resourceId, "denied", ct);
         throw new UnauthorizedAccessException("clinical_access_denied");
+    }
+
+    private async Task RequirePatientReadAsync(
+        Guid actorId, Guid patientId, string action, string resourceType, CancellationToken ct)
+    {
+        await RequirePermissionAsync(actorId, ClinicPermissions.ClinicalRead, action, resourceType, patientId.ToString(), ct);
+        await RequirePatientAccessAsync(actorId, patientId, ct);
+    }
+
+    // The Patients module decides who may open this patient, and audits a refusal.
+    private async Task RequirePatientAccessAsync(Guid actorId, Guid patientId, CancellationToken ct)
+    {
+        if (!await PatientExistsAsync(actorId, patientId, ct))
+            throw new UnauthorizedAccessException("patient_access_denied");
     }
 
     private async Task<bool> PatientExistsAsync(Guid actorId, Guid patientId, CancellationToken ct) =>

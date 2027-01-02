@@ -6,7 +6,6 @@
     var scheduledCount = dayRows.Count(a => a.Status == AppointmentStatus.Scheduled);
     var completedCount = dayRows.Count(a => a.Status == AppointmentStatus.Completed);
     var bookingConflict = FindChairConflict(bookChair, bookDateString, bookStartTimeString, bookDurationMinutes, null);
-    var baseDate = BaseClinicDate ?? ClinicDate;
 }
 
 <section class="appt-manager" aria-labelledby="appt-manager-heading">
@@ -31,10 +30,7 @@
             @if (OnDayChanged.HasDelegate)
             {
                 <label class="sr-only" for="mvp-clinic-date">Clinic Date (Kathmandu, NPT)</label>
-                <select id="mvp-clinic-date" class="am-date-select" @bind:get="SelectedDayKey" @bind:set="HandleDayChangedAsync">
-                    <option value="day1">@baseDate.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) · NPT</option>
-                    <option value="day2">@baseDate.AddDays(1).ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture) · NPT</option>
-                </select>
+                <input id="mvp-clinic-date" type="date" class="am-date-select" @bind:get="ClinicDate" @bind:set="HandleDayChangedAsync" />
             }
             else
             {
@@ -46,14 +42,14 @@
             <button
                 type="button"
                 class="am-btn @(activeDrawer == "book" ? "am-btn-secondary" : "am-btn-primary")"
-                aria-expanded="@(activeDrawer == "book")"
+                aria-expanded="@(activeDrawer == "book" ? "true" : "false")"
                 @onclick='() => ToggleDrawer("book")'>
                 @(activeDrawer == "book" ? "Close Booking" : "+ Book Appointment")
             </button>
             <button
                 type="button"
                 class="am-btn @(activeDrawer == "requests" ? "am-btn-primary" : "am-btn-secondary")"
-                aria-expanded="@(activeDrawer == "requests")"
+                aria-expanded="@(activeDrawer == "requests" ? "true" : "false")"
                 @onclick='() => ToggleDrawer("requests")'>
                 Visit Requests (@VisitRequests.Count)
             </button>
@@ -118,10 +114,24 @@
                         </div>
                     </div>
 
+                    @if (RequireDentist)
+                    {
+                        <div class="am-field">
+                            <label for="am-book-dentist">Dentist</label>
+                            <select id="am-book-dentist" @bind="bookDentistId">
+                                <option value="">Choose a dentist</option>
+                                @foreach (var dentist in Dentists)
+                                {
+                                    <option value="@dentist.AccountId">@dentist.DisplayName</option>
+                                }
+                            </select>
+                        </div>
+                    }
+
                     <div class="am-field">
                         <label for="am-book-treatment">Treatment</label>
                         <select id="am-book-treatment" @bind="selectedTreatmentCode" @bind:after="ApplyTreatmentDuration">
-                            @foreach (var item in TreatmentPresets)
+                            @foreach (var item in Presets)
                             {
                                 <option value="@item.Code">@item.Label — @item.DurationMinutes min (Est. NPR @item.FeeNpr.ToString("N0", CultureInfo.InvariantCulture))</option>
                             }
@@ -217,7 +227,16 @@
                                     <button type="button" class="am-btn am-btn-secondary" @onclick="() => BeginReschedule(appt)" disabled="@IsBusy">
                                         @(reschedulingId == appt.AppointmentId ? "Close" : "Reschedule")
                                     </button>
-                                    <button type="button" class="am-btn am-btn-subtle" @onclick="() => ChangeStatusAsync(appt, AppointmentStatus.Cancelled)" disabled="@IsBusy">Cancel</button>
+                                    @if (confirmingCancelId == appt.AppointmentId)
+                                    {
+                                        <span role="status">Cancel this appointment?</span>
+                                        <button type="button" class="am-btn am-btn-primary" @onclick="() => ChangeStatusAsync(appt, AppointmentStatus.Cancelled)" disabled="@IsBusy">Yes, cancel it</button>
+                                        <button type="button" class="am-btn am-btn-secondary" @onclick="() => confirmingCancelId = null">Keep it</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="am-btn am-btn-subtle" @onclick="() => confirmingCancelId = appt.AppointmentId" disabled="@IsBusy">Cancel</button>
+                                    }
                                     <button type="button" class="am-btn am-btn-subtle" @onclick="() => ChangeStatusAsync(appt, AppointmentStatus.NoShow)" disabled="@IsBusy">No-Show</button>
                                 </div>
                             }
@@ -288,7 +307,7 @@
         string RequestedService,
         string Note);
 
-    private sealed record TreatmentPreset(string Code, string Label, int DurationMinutes, decimal FeeNpr);
+    private sealed record TreatmentPreset(string Code, string Label, int DurationMinutes, decimal FeeNpr, Guid? TreatmentId = null);
 
     private static readonly TimeSpan KathmanduOffset = TimeSpan.FromMinutes(345);
     private static readonly TreatmentPreset[] TreatmentPresets =
@@ -306,9 +325,10 @@
     [Parameter] public IReadOnlyList<AppointmentDto> Appointments { get; set; } = [];
     [Parameter] public IReadOnlyList<PublicVisitRequestDraft> VisitRequests { get; set; } = [];
     [Parameter] public DateOnly ClinicDate { get; set; }
-    [Parameter] public DateOnly? BaseClinicDate { get; set; }
-    [Parameter] public string SelectedDayKey { get; set; } = "day1";
-    [Parameter] public EventCallback<string> OnDayChanged { get; set; }
+    [Parameter] public EventCallback<DateOnly> OnDayChanged { get; set; }
+    [Parameter] public IReadOnlyList<BookableDentistDto> Dentists { get; set; } = [];
+    [Parameter] public IReadOnlyList<TreatmentSummaryDto> Treatments { get; set; } = [];
+    [Parameter] public bool RequireDentist { get; set; }
     [Parameter] public Guid CurrentActorId { get; set; }
     [Parameter] public bool IsBusy { get; set; }
     [Parameter] public string? StatusMessage { get; set; }
@@ -327,6 +347,17 @@
     private string? draftNotice;
     private string? localError;
 
+    private string bookDentistId = string.Empty;
+    private Guid? confirmingCancelId;
+
+    private TreatmentPreset[] Presets => Treatments.Count == 0
+        ? TreatmentPresets
+        : Treatments.Select(t => new TreatmentPreset(t.Code, t.Name, t.DefaultDurationMinutes, t.DefaultFeeNpr, t.TreatmentId)).ToArray();
+
+    private TreatmentPreset? SelectedPreset => Presets.FirstOrDefault(t => t.Code == selectedTreatmentCode);
+
+    private Guid? BookingDentist => !RequireDentist ? CurrentActorId : Guid.TryParse(bookDentistId, out var id) ? id : null;
+
     private Guid? reschedulingId;
     private int rescheduleChair = 1;
     private string rescheduleDateString = string.Empty;
@@ -335,6 +366,7 @@
 
     protected override void OnParametersSet()
     {
+        if (SelectedPreset is null) selectedTreatmentCode = Presets[0].Code;
         if (ClinicDate == syncedClinicDate) return;
         syncedClinicDate = ClinicDate;
         bookDateString = ClinicDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -344,7 +376,7 @@
 
     private void CloseDrawer() => activeDrawer = null;
 
-    private Task HandleDayChangedAsync(string dayKey) => OnDayChanged.InvokeAsync(dayKey);
+    private Task HandleDayChangedAsync(DateOnly day) => day == default ? Task.CompletedTask : OnDayChanged.InvokeAsync(day);
 
     private AppointmentDto[] DayAppointments() => JdcV14ClinicDay.Rows(Appointments, ClinicDate);
 
@@ -354,7 +386,7 @@
 
     private void ApplyTreatmentDuration()
     {
-        var preset = TreatmentPresets.FirstOrDefault(t => t.Code == selectedTreatmentCode);
+        var preset = SelectedPreset;
         if (preset is not null) bookDurationMinutes = preset.DurationMinutes;
     }
 
@@ -369,19 +401,20 @@
         draftNotice = $"Draft loaded from inquiry ({req.RequesterName} — {req.RequestedService}). Confirm chair availability before booking.";
     }
 
-    private static string MatchTreatmentCode(string service)
+    private string MatchTreatmentCode(string service)
     {
-        var match = TreatmentPresets.FirstOrDefault(t => service.Contains(t.Code, StringComparison.OrdinalIgnoreCase)
+        var match = Presets.FirstOrDefault(t => service.Contains(t.Code, StringComparison.OrdinalIgnoreCase)
             || service.Contains(t.Label.Split(' ')[0], StringComparison.OrdinalIgnoreCase));
-        return match?.Code ?? "EXAM";
+        return match?.Code ?? Presets[0].Code;
     }
 
     private async Task SubmitBookingAsync()
     {
         localError = ValidateBooking(out var startUtc, out var endUtc);
-        if (localError is not null || ActivePatient is null) return;
-        var slot = new AppointmentSlot(CurrentActorId, null, bookChair, startUtc, endUtc);
+        if (localError is not null || ActivePatient is null || BookingDentist is not { } dentist) return;
+        var slot = new AppointmentSlot(dentist, SelectedPreset?.TreatmentId, bookChair, startUtc, endUtc);
         await OnCreateAppointment.InvokeAsync(new CreateAppointmentRequest(Guid.NewGuid(), ActivePatient.PatientId, slot));
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
         draftNotice = null;
         activeDrawer = null;
     }
@@ -391,6 +424,7 @@
         startUtc = default;
         endUtc = default;
         if (ActivePatient is null) return "Select an active patient first.";
+        if (BookingDentist is null) return "Choose the dentist for this appointment.";
         if (!TryParseSlotWindow(bookDateString, bookStartTimeString, bookDurationMinutes, out startUtc, out endUtc))
             return "Enter a valid date, start time, and duration between 15 and 120 minutes.";
         if (FindChairConflict(bookChair, bookDateString, bookStartTimeString, bookDurationMinutes, null) is not null)
@@ -427,6 +461,7 @@
         if (localError is not null) return;
         var slot = new AppointmentSlot(appt.DentistAccountId, appt.TreatmentId, rescheduleChair, startUtc, endUtc);
         await OnRescheduleAppointment.InvokeAsync((appt.AppointmentId, new RescheduleAppointmentRequest(appt.RowVersion, slot)));
+        if (!string.IsNullOrWhiteSpace(ErrorMessage)) return;
         reschedulingId = null;
     }
 

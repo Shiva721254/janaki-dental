@@ -199,6 +199,7 @@ public sealed class ClinicalBillingApiTests
             b.ConfigureServices(s =>
             {
                 s.AddSingleton<IClinicClock>(new DeterministicClock());
+                s.AddSingleton<IClinicTransactionScope>(new InMemoryTestTransaction());
                 s.RemoveAll<IPatientSummaryPort>();
                 s.AddSingleton<IPatientSummaryPort>(new StubPatientSummaryPort(SeededPatientId));
             });

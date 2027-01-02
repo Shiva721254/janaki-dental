@@ -6,6 +6,7 @@ namespace Janaki.Modules.Appointments;
 internal sealed class RecallReminderService(
     IRecallReminderRepository repository,
     IPatientSummaryPort patients,
+    IPatientAssignmentPort assignments,
     IStaffAccountStore staffAccounts,
     IAuthorizationPort authorization,
     IActivityAuditPort audit,
@@ -20,20 +21,20 @@ internal sealed class RecallReminderService(
         Guid actorAccountId, DateOnly upToDate, CancellationToken cancellationToken)
     {
         var resource = upToDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        await RequirePermissionAsync(actorAccountId, ClinicPermissions.AppointmentsRead, "appointments.recall.list_due", resource, cancellationToken);
+        var actor = await RequirePermissionAsync(actorAccountId, ClinicPermissions.AppointmentsRead, "appointments.recall.list_due", resource, cancellationToken);
         var rows = await repository.ListDueUpToAsync(upToDate, cancellationToken);
         await AuditAsync(actorAccountId, "appointments.recall.list_due", resource, "allowed", cancellationToken);
-        return MapOrdered(rows);
+        return MapOrdered(await FilterReadableAsync(actor, rows, cancellationToken));
     }
 
     public async Task<IReadOnlyList<RecallReminderDto>> ListByPatientAsync(
         Guid actorAccountId, Guid patientId, CancellationToken cancellationToken)
     {
         var resource = patientId.ToString();
-        await RequirePermissionAsync(actorAccountId, ClinicPermissions.AppointmentsRead, "appointments.recall.list_patient", resource, cancellationToken);
+        var actor = await RequirePermissionAsync(actorAccountId, ClinicPermissions.AppointmentsRead, "appointments.recall.list_patient", resource, cancellationToken);
         var rows = await repository.ListByPatientAsync(patientId, cancellationToken);
         await AuditAsync(actorAccountId, "appointments.recall.list_patient", resource, "allowed", cancellationToken);
-        return MapOrdered(rows);
+        return MapOrdered(await FilterReadableAsync(actor, rows, cancellationToken));
     }
 
     public async Task<RecallMutationResult> CreateAsync(
@@ -88,6 +89,15 @@ internal sealed class RecallReminderService(
     private static string? TrimOrNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    private async Task<IReadOnlyList<RecallReminderRecord>> FilterReadableAsync(
+        StaffAccountRecord actor, IReadOnlyList<RecallReminderRecord> rows, CancellationToken ct)
+    {
+        var seesAll = !actor.Roles.Contains(ClinicRole.Dentist) || authorization.HasPermission(actor.Roles, ClinicPermissions.AppointmentsWrite);
+        if (seesAll) return rows;
+        var assigned = await assignments.GetAssignedPatientIdsAsync(actor.AccountId, ct);
+        return rows.Where(row => assigned.Contains(row.PatientId)).ToArray();
+    }
+
     private RecallReminderDto[] MapOrdered(IReadOnlyList<RecallReminderRecord> rows)
     {
         var todayNpt = TodayNpt();
@@ -103,12 +113,12 @@ internal sealed class RecallReminderService(
 
     private DateOnly TodayNpt() => DateOnly.FromDateTime(clock.ToClinicTime(clock.UtcNow).DateTime);
 
-    private async Task RequirePermissionAsync(
+    private async Task<StaffAccountRecord> RequirePermissionAsync(
         Guid actorAccountId, string permission, string action, string resourceId, CancellationToken ct)
     {
         var actor = await staffAccounts.FindByIdAsync(actorAccountId, ct);
         var allowed = actor is not null && actor.IsActive && authorization.HasPermission(actor.Roles, permission);
-        if (allowed) return;
+        if (allowed) return actor!;
         await AuditAsync(actorAccountId, action, resourceId, "denied", ct);
         throw new UnauthorizedAccessException("appointments_recall_access_denied");
     }

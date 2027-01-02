@@ -1,7 +1,8 @@
 -- Idempotent P01 PostgreSQL 18 Public Database Foundation (synthetic dev/CI only; no production credentials)
+-- Run with psql: see the notes in init-clinic-db.sql about the database name and role passwords.
 CREATE SCHEMA IF NOT EXISTS public_web;
 
-REVOKE CONNECT ON DATABASE janaki_public_dev FROM PUBLIC;
+REVOKE CONNECT ON DATABASE :"DBNAME" FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
 DO $$
@@ -14,7 +15,7 @@ BEGIN
     END IF;
 END $$;
 
-GRANT CONNECT ON DATABASE janaki_public_dev TO janaki_public_app;
-REVOKE CONNECT ON DATABASE janaki_public_dev FROM janaki_clinic_app;
+GRANT CONNECT ON DATABASE :"DBNAME" TO janaki_public_app;
+REVOKE CONNECT ON DATABASE :"DBNAME" FROM janaki_clinic_app;
 GRANT USAGE ON SCHEMA public_web TO janaki_public_app;
 REVOKE CREATE ON SCHEMA public_web FROM janaki_public_app;

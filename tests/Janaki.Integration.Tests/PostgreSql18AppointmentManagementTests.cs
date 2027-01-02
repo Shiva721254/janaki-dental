@@ -102,6 +102,17 @@ public sealed partial class PostgreSql18AppointmentRepositoryTests
         await AssertDentistAccessAsync(AppointmentService(scope), setup, own, other);
     }
 
+    [Fact]
+    public async Task ReceptionListsDentistsForBookingButDentistCannot()
+    {
+        using var provider = BuildProvider();
+        using var scope = provider.CreateScope();
+        var setup = await SeedBookingAsync(scope.ServiceProvider);
+        var service = AppointmentService(scope);
+        Assert.Contains(await service.ListBookableDentistsAsync(setup.Reception, CancellationToken.None), d => d.AccountId == setup.Dentist);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListBookableDentistsAsync(setup.Dentist, CancellationToken.None));
+    }
+
     private static async Task CreateTwoAsync(IAppointmentManagementPort service, Guid actor, CreateAppointmentRequest first, CreateAppointmentRequest second)
     {
         Assert.Equal("accepted", (await service.CreateAsync(actor, first, CancellationToken.None)).Outcome);

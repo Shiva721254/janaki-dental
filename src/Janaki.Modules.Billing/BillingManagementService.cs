@@ -8,6 +8,7 @@ internal sealed class BillingManagementService(
     BillingAuthorizationGuard guard,
     BillingAdjustmentProcessor adjustments,
     BillingExportService exports,
+    IClinicTransactionScope transaction,
     IClinicClock clock) : IBillingManagementPort
 {
     public async Task<IReadOnlyList<InvoiceDto>> ListPatientInvoicesAsync(
@@ -17,11 +18,7 @@ internal sealed class BillingManagementService(
             actorAccountId, ClinicPermissions.BillingPaymentWrite, ClinicPermissions.BillingDiscountOrReversal,
             "billing.invoice.list", patientId.ToString(), ct);
         var invoices = await repository.ListInvoicesByPatientAsync(patientId, ct);
-        var result = new List<InvoiceDto>(invoices.Count);
-        foreach (var invoice in invoices)
-        {
-            result.Add(await BuildInvoiceDtoAsync(invoice, ct));
-        }
+        var result = await exports.BuildInvoiceDtosAsync(invoices, ct);
         await guard.AuditAsync(actorAccountId, "billing.invoice.list", "patient", patientId.ToString(), "allowed", ct);
         return result;
     }
@@ -55,7 +52,13 @@ internal sealed class BillingManagementService(
     {
         await guard.RequirePermissionAsync(
             actorAccountId, ClinicPermissions.BillingPaymentWrite, "billing.invoice.issue", invoiceId.ToString(), ct);
-        var invoice = await repository.FindInvoiceAsync(invoiceId, ct);
+        return await transaction.ExecuteAsync(token => IssueLockedInvoiceAsync(actorAccountId, invoiceId, request, token), ct);
+    }
+
+    private async Task<BillingMutationResult<InvoiceDto>> IssueLockedInvoiceAsync(
+        Guid actorAccountId, Guid invoiceId, IssueInvoiceRequest request, CancellationToken ct)
+    {
+        var invoice = await repository.FindInvoiceForUpdateAsync(invoiceId, ct);
         if (invoice is null)
         {
             return await FinishInvoiceAsync(actorAccountId, "billing.invoice.issue", invoiceId, "not_found", null, ct);
@@ -68,14 +71,22 @@ internal sealed class BillingManagementService(
     {
         await guard.RequirePermissionAsync(
             actorAccountId, ClinicPermissions.BillingPaymentWrite, "billing.payment.record", request.PaymentId.ToString(), ct);
+        return await transaction.ExecuteAsync(token => RecordLockedPaymentAsync(actorAccountId, request, token), ct);
+    }
+
+    // The lock makes concurrent payments wait, so each one sees the amount that is really still due.
+    private async Task<BillingMutationResult<PaymentDto>> RecordLockedPaymentAsync(
+        Guid actorAccountId, RecordPaymentRequest request, CancellationToken ct)
+    {
+        var invoice = await repository.FindInvoiceForUpdateAsync(request.InvoiceId, ct);
         var replay = await TryHandleIdempotencyAsync(actorAccountId, request, ct);
         if (replay is not null) return replay;
-        var error = ValidatePaymentRequest(request);
+        var error = ValidatePaymentRequest(request) ?? ValidatePayableInvoice(invoice);
         if (error is not null)
         {
             return await FinishPaymentAsync(actorAccountId, "billing.payment.record", request.PaymentId, error, null, ct);
         }
-        return await RecordValidatedPaymentAsync(actorAccountId, request, ct);
+        return await PersistPaymentAsync(actorAccountId, invoice!, request, ct);
     }
 
     public async Task<BillingMutationResult<PaymentDto>> ReconcilePendingPaymentAsync(
@@ -88,7 +99,15 @@ internal sealed class BillingManagementService(
         {
             return await FinishPaymentAsync(actorAccountId, "billing.payment.reconcile", paymentId, "not_found", null, ct);
         }
-        return await ReconcileFoundPaymentAsync(actorAccountId, payment, request, ct);
+        return await transaction.ExecuteAsync(token => ReconcileLockedPaymentAsync(actorAccountId, payment, request, token), ct);
+    }
+
+    private async Task<BillingMutationResult<PaymentDto>> ReconcileLockedPaymentAsync(
+        Guid actorAccountId, PaymentRecord payment, ReconcilePaymentRequest request, CancellationToken ct)
+    {
+        await repository.FindInvoiceForUpdateAsync(payment.InvoiceId, ct);
+        var current = await repository.FindPaymentAsync(payment.PaymentId, ct);
+        return await ReconcileFoundPaymentAsync(actorAccountId, current!, request, ct);
     }
 
     public Task<BillingMutationResult<BillingAdjustmentDto>> RequestAdjustmentAsync(
@@ -188,11 +207,19 @@ internal sealed class BillingManagementService(
     {
         var existing = await repository.FindPaymentByOperationIdAsync(request.OperationId, ct);
         if (existing is null) return null;
-        var matched = string.Equals(existing.PayloadHash, request.PayloadHash, StringComparison.Ordinal);
+        var matched = IsSamePayment(existing, request);
         var outcome = matched ? "idempotent_replay" : "payload_hash_mismatch";
         var dto = matched ? BillingMoneyRules.ToPaymentDto(existing) : null;
         return await FinishPaymentAsync(actorAccountId, "billing.payment.record", existing.PaymentId, outcome, dto, ct);
     }
+
+    // The sender computes the hash, so equal hashes alone do not prove that the payment is the same.
+    private static bool IsSamePayment(PaymentRecord existing, RecordPaymentRequest request) =>
+        string.Equals(existing.PayloadHash, request.PayloadHash, StringComparison.Ordinal)
+        && existing.InvoiceId == request.InvoiceId
+        && string.Equals(existing.Method, request.Method, StringComparison.Ordinal)
+        && existing.AmountNpr == BillingMoneyRules.RoundNpr(request.AmountNpr)
+        && string.Equals(existing.Reference, BillingMoneyRules.NormalizeOptional(request.Reference), StringComparison.Ordinal);
 
     private static string? ValidatePaymentRequest(RecordPaymentRequest request)
     {
@@ -209,19 +236,10 @@ internal sealed class BillingManagementService(
         return null;
     }
 
-    private async Task<BillingMutationResult<PaymentDto>> RecordValidatedPaymentAsync(
-        Guid actorAccountId, RecordPaymentRequest request, CancellationToken ct)
+    private static string? ValidatePayableInvoice(InvoiceRecord? invoice)
     {
-        var invoice = await repository.FindInvoiceAsync(request.InvoiceId, ct);
-        if (invoice is null)
-        {
-            return await FinishPaymentAsync(actorAccountId, "billing.payment.record", request.PaymentId, "invoice_not_found", null, ct);
-        }
-        if (invoice.Status != InvoiceStatus.Issued)
-        {
-            return await FinishPaymentAsync(actorAccountId, "billing.payment.record", request.PaymentId, "invoice_not_issued", null, ct);
-        }
-        return await PersistPaymentAsync(actorAccountId, invoice, request, ct);
+        if (invoice is null) return "invoice_not_found";
+        return invoice.Status == InvoiceStatus.Issued ? null : "invoice_not_issued";
     }
 
     private async Task<BillingMutationResult<PaymentDto>> PersistPaymentAsync(
